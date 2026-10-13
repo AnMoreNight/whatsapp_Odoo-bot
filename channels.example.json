@@ -1,0 +1,28 @@
+{
+  "channels": [
+    {
+      "id": "sandbox",
+      "label": "360dialog Sandbox (dev only)",
+      "d360_api_key": "REPLACE_WITH_SANDBOX_API_KEY",
+      "phone_number": "551146733492",
+      "api_base_url": "https://waba-sandbox.360dialog.io/v1",
+      "send_read_receipts": false
+    },
+    {
+      "id": "REPLACE-WITH-UNGUESSABLE-SLUG-1",
+      "label": "Main number",
+      "d360_api_key": "REPLACE_WITH_360DIALOG_D360_API_KEY_FOR_NUMBER_1",
+      "phone_number": "+34600000001",
+      "api_base_url": "https://waba-v2.360dialog.io",
+      "send_read_receipts": false
+    },
+    {
+      "id": "REPLACE-WITH-UNGUESSABLE-SLUG-2",
+      "label": "Second number",
+      "d360_api_key": "REPLACE_WITH_360DIALOG_D360_API_KEY_FOR_NUMBER_2",
+      "phone_number": "+34600000002",
+      "api_base_url": "https://waba-v2.360dialog.io",
+      "send_read_receipts": false
+    }
+  ]
+}

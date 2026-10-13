@@ -1,0 +1,9 @@
+.env
+channels.json
+__pycache__/
+*.pyc
+.venv/
+venv/
+faq_docx
+uvicorn.log
+test_questions.json

@@ -1,0 +1,802 @@
+[
+  {
+    "id": "como-calculan-el-precio-para-limpiar",
+    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
+    "questions": [
+      "¿Cómo calculan el precio para limpiar una alfombra?"
+    ],
+    "answer": "Se calcula principalmente por metro cuadrado de superficie. Nos pasas las medidas (ancho por largo) y te damos presupuesto cerrado al instante."
+  },
+  {
+    "id": "el-servicio-de-recogida-y-entrega",
+    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
+    "questions": [
+      "¿El servicio de recogida y entrega a domicilio de la alfombra está incluido?"
+    ],
+    "answer": "Depende de la zona y del tamaño de la alfombra. Para servicios estándar o alfombras grandes, solemos incluirlo; si es una alfombra pequeña o muy alejada, te lo confirmamos al darte precio."
+  },
+  {
+    "id": "tienen-algun-tipo-de-tarifa-minima",
+    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
+    "questions": [
+      "¿Tienen algún tipo de tarifa mínima si la alfombra es muy pequeña (tipo felpudo)?"
+    ],
+    "answer": "Sí, aplicamos una tarifa mínima de servicio por desplazamiento y gestión en nave para que sea viable operativamente."
+  },
+  {
+    "id": "el-iva-esta-incluido-en-el",
+    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
+    "questions": [
+      "¿El IVA está incluido en el presupuesto que me dan?"
+    ],
+    "answer": "Nuestros presupuestos estándar están calculados para servicios a particulares, y te detallamos el desglose exacto según la modalidad de pago que prefieras realizar al recibirla de vuelta. (Respuesta inteligente)"
+  },
+  {
+    "id": "que-formas-de-pago-aceptan-cuando",
+    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
+    "questions": [
+      "¿Qué formas de pago aceptan cuando entregan la alfombra?"
+    ],
+    "answer": "Trabajamos preferiblemente con efectivo al finalizar el servicio para agilizar la entrega. El pago por tarjeta o TPV lo reservamos bajo aviso previo por temas de cobertura y agilidad en ruta."
+  },
+  {
+    "id": "me-pueden-hacer-una-factura-o",
+    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
+    "questions": [
+      "¿Me pueden hacer una factura o justificante del servicio?"
+    ],
+    "answer": "Para particulares emitimos un recibo o justificante de servicio conforme se ha realizado el trabajo. Si es para una empresa y necesitas factura fiscal reglada, me pasas los datos y te la gestionamos."
+  },
+  {
+    "id": "hay-cargos-extra-si-la-alfombra",
+    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
+    "questions": [
+      "¿Hay cargos extra si la alfombra tiene manchas muy difíciles (tinta, vino, orina)?"
+    ],
+    "answer": "El desmanchado técnico está incluido. Solo se presupuesta un extra si requiere un tratamiento químico de rescate extremo, avisándote siempre antes de tocarla."
+  },
+  {
+    "id": "hacen-descuentos-si-recogen-varias-alfombras",
+    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
+    "questions": [
+      "¿Hacen descuentos si recogen varias alfombras en la misma casa o comunidad?"
+    ],
+    "answer": "¡Sí! Aplicamos tarifas especiales o descuentos por volumen cuando se trata de lotes de dos o más alfombras."
+  },
+  {
+    "id": "cuanto-tiempo-tardan-en-devolver-la",
+    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
+    "questions": [
+      "¿Cuánto tiempo tardan en devolver la alfombra limpia a casa?"
+    ],
+    "answer": "El ciclo completo en nuestra nave (lavado, desinfección, secado controlado y embolsado) suele tardar entre 10 a 15 días laborables."
+  },
+  {
+    "id": "puedo-llevar-yo-mismo-la-alfombra",
+    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
+    "questions": [
+      "¿Puedo llevar yo mismo la alfombra a vuestra nave para ahorrarme días o costes?"
+    ],
+    "answer": "¡Por supuesto! Si prefieres traerla directamente a nuestras instalaciones, coordinamos el horario y suele estar lista antes."
+  },
+  {
+    "id": "que-proceso-le-hacen-a-la",
+    "category": "Proceso de Lavado en Nave (Alfombras)",
+    "questions": [
+      "¿Qué proceso le hacen a la alfombra desde que llega a vuestra nave?"
+    ],
+    "answer": "Pasá por varias fases: aspirado profundo de polvo y arena seca, batido, predesmanchado, lavado técnico por inyección-extracción o lavado en plano con rotativa, aclarado intensivo y secado en cámara especializada."
+  },
+  {
+    "id": "lavan-las-alfombras-por-inmersion-o",
+    "category": "Proceso de Lavado en Nave (Alfombras)",
+    "questions": [
+      "¿Lavan las alfombras por inmersión o de forma individual?"
+    ],
+    "answer": "Dependiendo del tipo de alfombra (lana, sintética, pelo largo), utilizamos lavado en plano con maquinaria especializada o sistemas de inyección-extracción profunda que cuidan el reverso."
+  },
+  {
+    "id": "se-corre-el-riesgo-de-que",
+    "category": "Proceso de Lavado en Nave (Alfombras)",
+    "questions": [
+      "¿Se corre el riesgo de que los flecos de la alfombra se pongan amarillos o se estropeen?"
+    ],
+    "answer": "No, aplicamos un tratamiento blanqueante y específico para los flecos de algodón de forma manual antes del lavado general para dejarlos impecables."
+  },
+  {
+    "id": "los-productos-que-usan-en-la",
+    "category": "Proceso de Lavado en Nave (Alfombras)",
+    "questions": [
+      "¿Los productos que usan en la nave son seguros si tengo mascotas en casa?"
+    ],
+    "answer": "Totalmente. Utilizamos jabones de pH neutro y bactericidas biodegradables totalmente seguros una vez seca y entregada."
+  },
+  {
+    "id": "se-eliminan-por-completo-los-malos",
+    "category": "Proceso de Lavado en Nave (Alfombras)",
+    "questions": [
+      "¿Se eliminan por completo los malos olores de mascotas (orina) en la alfombra?"
+    ],
+    "answer": "Sí, al lavarla en nave podemos aplicarle tratamientos enzimáticos en profundidad y un aclarado a fondo que elimina el ácido úrico desde la base de la trama."
+  },
+  {
+    "id": "pueden-encoger-las-alfombras-de-lana",
+    "category": "Proceso de Lavado en Nave (Alfombras)",
+    "questions": [
+      "¿Pueden encoger las alfombras de lana natural al lavarlas en agua?"
+    ],
+    "answer": "La lana requiere un control estricto de temperatura y secado horizontal. En nuestra nave aplicamos las técnicas adecuadas para evitar cualquier tipo de merma o encogimiento."
+  },
+  {
+    "id": "que-hacen-con-las-alfombras-persas",
+    "category": "Proceso de Lavado en Nave (Alfombras)",
+    "questions": [
+      "¿Qué hacen con las alfombras persas, orientales o de nudo fino?"
+    ],
+    "answer": "Reciben un trato 100% artesanal. Evaluamos el tinte y la procedencia para usar jabones especiales que no destiñan ni decoloren los motivos tradicionales."
+  },
+  {
+    "id": "se-pueden-lavar-alfombras-de-yute",
+    "category": "Proceso de Lavado en Nave (Alfombras)",
+    "questions": [
+      "¿Se pueden lavar alfombras de yute, esparto o fibras vegetales?"
+    ],
+    "answer": "Las fibras vegetales son muy sensibles al agua porque se manchan con cercos. Las limpiamos con sistemas de seco o humedad muy controlada para evitar que se pudran o deformen."
+  },
+  {
+    "id": "que-ocurre-con-las-alfombras-de",
+    "category": "Proceso de Lavado en Nave (Alfombras)",
+    "questions": [
+      "¿Qué ocurre con las alfombras de pelo largo o tipo Shaggy?"
+    ],
+    "answer": "Acumulan muchísima arena y polvo en el fondo. En la nave las pasamos por una máquina sacudidora previa antes del lavado para extraer toda la suciedad compactada."
+  },
+  {
+    "id": "devuelven-la-alfombra-completamente-seca-y",
+    "category": "Proceso de Lavado en Nave (Alfombras)",
+    "questions": [
+      "¿Devuelven la alfombra completamente seca y protegida?"
+    ],
+    "answer": "Sí, sale de nuestra cámara de secado con 0% de humedad residual y se entrega embolsada y lista para colocar en el suelo."
+  },
+  {
+    "id": "como-se-calcula-el-presupuesto-para",
+    "category": "Moquetas In Situ (Empresas, Oficinas y Comunidades)",
+    "questions": [
+      "¿Cómo se calcula el presupuesto para limpiar moquetas fijas en una oficina o local?"
+    ],
+    "answer": "Se calcula mediante los metros cuadrados totales de la superficie a tratar y el nivel de tránsito o suciedad que acumule."
+  },
+  {
+    "id": "tienen-que-retirar-los-muebles-de",
+    "category": "Moquetas In Situ (Empresas, Oficinas y Comunidades)",
+    "questions": [
+      "¿Tienen que retirar los muebles de la oficina para limpiar la moqueta?"
+    ],
+    "answer": "Lo ideal es que la estancia esté despejada, pero nuestros técnicos pueden ir moviendo el mobiliario ligero por zonas de forma ordenada durante el proceso."
+  },
+  {
+    "id": "que-metodo-utilizan-para-limpiar-moquetas",
+    "category": "Moquetas In Situ (Empresas, Oficinas y Comunidades)",
+    "questions": [
+      "¿Qué método utilizan para limpiar moquetas pegadas al suelo?"
+    ],
+    "answer": "Utilizamos máquinas de inyección-extracción de gran potencia y rotativas de baja humedad para limpiar las fibras sin despegar el adhesivo del suelo."
+  },
+  {
+    "id": "cuanto-tarda-en-secar-una-moqueta",
+    "category": "Moquetas In Situ (Empresas, Oficinas y Comunidades)",
+    "questions": [
+      "¿Cuánto tarda en secar una moqueta instalada en una oficina?"
+    ],
+    "answer": "El secado suele oscilar entre 4 y 8 horas, dependiendo de la ventilación del local y el uso de aire acondicionado o ventiladores de apoyo."
+  },
+  {
+    "id": "se-puede-caminar-sobre-la-moqueta",
+    "category": "Moquetas In Situ (Empresas, Oficinas y Comunidades)",
+    "questions": [
+      "¿Se puede caminar sobre la moqueta mientras se está secando?"
+    ],
+    "answer": "Recomendamos no pisarla con calzado de calle hasta que esté totalmente seca. Si es estrictamente necesario transitar, se pueden usar calzas de protección desechables."
+  },
+  {
+    "id": "trabajan-los-fines-de-semana-o",
+    "category": "Moquetas In Situ (Empresas, Oficinas y Comunidades)",
+    "questions": [
+      "¿Trabajan los fines de semana o por la noche para no interrumpir nuestra actividad laboral?"
+    ],
+    "answer": "¡Sí, es nuestro servicio estrella para oficinas y comercios! Nos adaptamos a horarios nocturnos o fines de semana completos para que vuestro negocio no pare."
+  },
+  {
+    "id": "retiran-las-manchas-de-cafe-tinta",
+    "category": "Moquetas In Situ (Empresas, Oficinas y Comunidades)",
+    "questions": [
+      "¿Retiran las manchas de café, tinta de impresora o chicles incrustados en la moqueta?"
+    ],
+    "answer": "Sí, aplicamos un pretratamiento manual específico para manchas difíciles antes de realizar la limpieza general de la superficie."
+  },
+  {
+    "id": "la-limpieza-de-moqueta-ayuda-a",
+    "category": "Moquetas In Situ (Empresas, Oficinas y Comunidades)",
+    "questions": [
+      "¿La limpieza de moqueta ayuda a eliminar ácaros y alérgenos en espacios cerrados?"
+    ],
+    "answer": "Totalmente. Al ser superficies textiles de gran tamaño que acumulan polvo, la inyección-extracción mejora drásticamente la calidad del aire interior de la oficina."
+  },
+  {
+    "id": "ofrecen-contratos-de-mantenimiento-periodico-para",
+    "category": "Moquetas In Situ (Empresas, Oficinas y Comunidades)",
+    "questions": [
+      "¿Ofrecen contratos de mantenimiento periódico para moquetas de hoteles o salas de cine?"
+    ],
+    "answer": "Sí, diseñamos planes de limpieza trimestrales o semestrales con tarifas especiales por volumen para grandes recintos."
+  },
+  {
+    "id": "emiten-certificados-de-desinfeccion-para-las",
+    "category": "Moquetas In Situ (Empresas, Oficinas y Comunidades)",
+    "questions": [
+      "¿Emiten certificados de desinfección para las instalaciones de la empresa?"
+    ],
+    "answer": "Para emitir certificados de desinfección adaptados a normativas de empresa o sanitarias, nuestro departamento técnico evalúa previamente los metros cuadrados y las necesidades específicas del local. Déjame tu teléfono y nombre, y te ponemos en contacto directo con el responsable para revisarlo hoy mismo"
+  },
+  {
+    "id": "que-pasa-si-mi-alfombra-tiene",
+    "category": "Logística, Incidencias y Daños (Alfombras y Moquetas)",
+    "questions": [
+      "¿Qué pasa si mi alfombra tiene los flecos rotos o descosidos además de sucia?"
+    ],
+    "answer": "Nosotros nos centramos en el lavado técnico profundo. Si requiere reparación de costuras o flecos, te avisamos, aunque para eso se derivaría a un taller de tapicería."
+  },
+  {
+    "id": "se-pueden-salvar-alfombras-que-han",
+    "category": "Logística, Incidencias y Daños (Alfombras y Moquetas)",
+    "questions": [
+      "¿Se pueden salvar alfombras que han sufrido una inundación en casa?"
+    ],
+    "answer": "Sí, hay que actuar rápido. Recogemos la alfombra, la desinfectamos en nave con fungicidas y la secamos de inmediato para evitar que fermente o coja olor a humedad."
+  },
+  {
+    "id": "que-ocurre-si-al-retirar-la",
+    "category": "Logística, Incidencias y Daños (Alfombras y Moquetas)",
+    "questions": [
+      "¿Qué ocurre si al retirar la alfombra de vuestra nave detectamos un daño oculto por polilla?"
+    ],
+    "answer": "Te llamamos de inmediato antes de lavarla para informarte del estado de las fibras y ver si el tejido soporta el proceso."
+  },
+  {
+    "id": "hacen-recogida-de-alfombras-en-pisos",
+    "category": "Logística, Incidencias y Daños (Alfombras y Moquetas)",
+    "questions": [
+      "¿Hacen recogida de alfombras en pisos altos sin ascensor?"
+    ],
+    "answer": "Sí, nuestros operarios se encargan de bajarla y subirla por la escalera con cuidado, sin que tengas que cargar con ella."
+  },
+  {
+    "id": "se-pueden-limpiar-alfombras-de-vinilo",
+    "category": "Logística, Incidencias y Daños (Alfombras y Moquetas)",
+    "questions": [
+      "¿Se pueden limpiar alfombras de vinilo o plástico para exterior?"
+    ],
+    "answer": "Sí, las alfombras vinílicas o de exterior se limpian con facilidad en nave mediante desengrasantes y aclarado a presión controlado."
+  },
+  {
+    "id": "que-hacen-si-una-mancha-de",
+    "category": "Logística, Incidencias y Daños (Alfombras y Moquetas)",
+    "questions": [
+      "¿Qué hacen si una mancha de vino tinto antigua no sale por completo en la alfombra?"
+    ],
+    "answer": "Te avisamos previamente si es una mancha oxidada que ha alterado el tinte de la fibra. Hacemos todo lo posible con químicos técnicos, pero priorizamos no quemar la alfombra."
+  },
+  {
+    "id": "las-moquetas-de-lana-en-hoteles",
+    "category": "Logística, Incidencias y Daños (Alfombras y Moquetas)",
+    "questions": [
+      "¿Las moquetas de lana en hoteles requieren un trato especial?"
+    ],
+    "answer": "Sí, empleamos champús de baja espuma y pH neutro para evitar apelmazar la lana de alto standing en pasillos de hoteles."
+  },
+  {
+    "id": "tienen-seguro-de-responsabilidad-civil-si",
+    "category": "Logística, Incidencias y Daños (Alfombras y Moquetas)",
+    "questions": [
+      "¿Tienen seguro de responsabilidad civil si ocurre algo durante la limpieza de moquetas in situ?"
+    ],
+    "answer": "Sí, disponemos de seguro de responsabilidad civil en regla para cubrir cualquier imprevisto en despachos u hogares."
+  },
+  {
+    "id": "se-pueden-limpiar-felpucos-empotrados-de",
+    "category": "Logística, Incidencias y Daños (Alfombras y Moquetas)",
+    "questions": [
+      "¿Se pueden limpiar felpucos empotrados de aluminio y moqueta en grandes superficies?"
+    ],
+    "answer": "Sí, realizamos la limpieza técnica de felpudos textiles técnicos de entrada en centros comerciales y portales."
+  },
+  {
+    "id": "puedo-guardar-la-alfombra-limpia-embolsada",
+    "category": "Logística, Incidencias y Daños (Alfombras y Moquetas)",
+    "questions": [
+      "¿Puedo guardar la alfombra limpia embolsada durante meses sin que coja olor?"
+    ],
+    "answer": "Sí, nuestras bolsas de entrega protegen el polvo, pero recomendamos abrir la bolsa si se va a almacenar en un sitio con humedad extrema durante mucho tiempo."
+  },
+  {
+    "id": "lavan-alfombras-de-piel-de-vaca",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Lavan alfombras de piel de vaca o de pelo natural?"
+    ],
+    "answer": "Las alfombras de piel o cuero natural requieren limpieza en seco especializada para no cuartear la badana posterior. Te confirmamos si la aceptamos al verla."
+  },
+  {
+    "id": "se-pueden-limpiar-moquetas-en-moquetas",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Se pueden limpiar moquetas en moquetas feriales o eventos de corta duración?"
+    ],
+    "answer": "En eventos solemos aconsejar sustitución si es moqueta de feria barata, pero si es una instalación permanente de calidad, realizamos el mantenimiento de limpieza."
+  },
+  {
+    "id": "que-pasa-si-la-moqueta-de",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Qué pasa si la moqueta de la oficina tiene manchas de grasa de las ruedas de las sillas de escritorio?"
+    ],
+    "answer": "Las tratamos de forma individualizada con desengrasantes específicos para liberar el rodamiento negro antes de pasar la máquina general."
+  },
+  {
+    "id": "el-lavado-en-nave-elimina-las",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿El lavado en nave elimina las bacterias de ácaros en alfombras gruesas?"
+    ],
+    "answer": "Sí, el caudal de agua caliente y los productos acaricidas penetran hasta la base de la urdimbre eliminando todo rastro."
+  },
+  {
+    "id": "cuanto-pesa-una-alfombra-mojada-cuando",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Cuánto pesa una alfombra mojada cuando la retiráis?"
+    ],
+    "answer": "Gracias por los detalles. Al tratarse de una alfombra mojada, el peso se dispara y necesitamos coordinar a varios operarios para la retirada. Dejo tu caso anotado con toda la información que nos has dado y en breve te llamamos para confirmarte cómo lo hacemos"
+  },
+  {
+    "id": "se-puede-cambiar-el-color-de",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Se puede cambiar el color de una alfombra con el lavado?"
+    ],
+    "answer": "No cambiamos el color, pero al retirar la capa de suciedad y polvo incrustado, los colores originales y vivos de la alfombra reviven de forma increíble."
+  },
+  {
+    "id": "atienden-limpiezas-de-moquetas-en-escaleras",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Atienden limpiezas de moquetas en escaleras de edificios o comunidades de vecinos?"
+    ],
+    "answer": "Sí, disponemos de accesorios de mano especiales para limpiar los peldaños y contrahuellas tapizadas de moqueta en comunidades."
+  },
+  {
+    "id": "que-tipo-de-vehiculos-utilizais-para",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Qué tipo de vehículos utilizáis para el transporte de alfombras a la nave?"
+    ],
+    "answer": "Furgonetas adaptadas para llevar las alfombras estiradas o enrolladas correctamente sin doblarlas en exceso para que no sufran marcas en la estructura."
+  },
+  {
+    "id": "se-pueden-limpiar-alfombras-infantiles-con",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Se pueden limpiar alfombras infantiles con dibujos animados y colores vivos?"
+    ],
+    "answer": "Sí, comprobamos la solidez del tinte para asegurarnos de que los colores infantiles no destiñan entre sí durante el lavado en nave."
+  },
+  {
+    "id": "es-necesario-aspirar-la-alfombra-antes",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Es necesario aspirar la alfombra antes de que la recojáis?"
+    ],
+    "answer": "No es obligatorio, nosotros realizamos un aspirado industrial potente de polvo y arena nada más llegar a la nave."
+  },
+  {
+    "id": "que-diferencia-hay-entre-una-limpieza",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Qué diferencia hay entre una limpieza superficial y vuestro lavado en profundidad en nave?"
+    ],
+    "answer": "La superficie solo quita el polvo visible; nuestro lavado en nave moja, desincrusta, desinfecta y aclara el corazón de la alfombra."
+  },
+  {
+    "id": "hacen-recogida-de-alfombras-los-fines",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Hacen recogida de alfombras los fines de semana?"
+    ],
+    "answer": "Generalmente operamos de lunes a sábado por la mañana para la logística de recogida y entrega."
+  },
+  {
+    "id": "se-pueden-desinfectar-moquetas-con-tratamientos",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Se pueden desinfectar moquetas con tratamientos antiestáticos?"
+    ],
+    "answer": "Sí, en oficinas con muchos ordenadores aplicamos aditivos que reducen la carga de electricidad estática en la moqueta."
+  },
+  {
+    "id": "cuanto-tiempo-puede-pasar-una-alfombra",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Cuánto tiempo puede pasar una alfombra terminada en vuestra nave si no puedo recibirla?"
+    ],
+    "answer": "Tenemos espacio de almacenamiento, pero pedimos un margen prudente de recogida para no saturar el stock de la nave."
+  },
+  {
+    "id": "que-ocurre-si-llueve-el-dia",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Qué ocurre si llueve el día que tengo que recoger mi alfombra?"
+    ],
+    "answer": "No pasa nada, nuestras furgonetas están preparadas y las alfombras viajan protegidas y embolsadas para que no se mojen en el trayecto."
+  },
+  {
+    "id": "se-pueden-limpiar-moquetas-en-habitaciones",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Se pueden limpiar moquetas en habitaciones de hospitales o residencias?"
+    ],
+    "answer": "Sí, pero en entornos sanitarios exigimos el uso de desinfectantes de nivel hospitalario y solemos programarlo en horarios de bajo tránsito."
+  },
+  {
+    "id": "atienden-alfombras-de-diseno-contemporaneo-o",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Atienden alfombras de diseño contemporáneo o alfombras de autor?"
+    ],
+    "answer": "Sí, tratamos con mimo piezas de diseño moderno analizando previamente la fibra y el tipo de teñido."
+  },
+  {
+    "id": "que-hago-si-se-me-cae",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Qué hago si se me cae una mancha líquida en la alfombra recién lavada?"
+    ],
+    "answer": "Absorbe rápido con papel de cocina sin frotar. Al estar limpia y con los poros libres, la mancha saldrá con mucha más facilidad."
+  },
+  {
+    "id": "se-pueden-limpiar-moquetas-en-yates",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Se pueden limpiar moquetas en yates o embarcaciones profesionales?"
+    ],
+    "answer": "Sí, realizamos limpiezas a medida de moquetas náuticas en camarortes y salones de barcos."
+  },
+  {
+    "id": "por-que-a-veces-una-alfombra",
+    "category": "Preguntas Adicionales sobre Tipos, Tejidos y Cuidados",
+    "questions": [
+      "¿Por qué a veces una alfombra huele bien recién lavada y luego al secar huele raro?"
+    ],
+    "answer": "Eso pasa si se seca mal en casa. Al lavarla nosotros en nave con secado técnico controlado, garantizamos que el olor sea totalmente neutro y fresco."
+  },
+  {
+    "id": "que-pasa-si-mi-alfombra-tiene-2",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Qué pasa si mi alfombra tiene quemaduras de cigarrillo?"
+    ],
+    "answer": "La quemadura quema la fibra físicamente. Podemos limpiar la zona y disimular el cerco negro, pero la fibra calcinada no vuelve a crecer."
+  },
+  {
+    "id": "se-pueden-limpiar-alfombras-de-pasillo",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Se pueden limpiar alfombras de pasillo muy largas (tipo alfombras camisero o ganchillo)?"
+    ],
+    "answer": "Sí, en la nave las desenrollamos por completo para lavarlas de extremo a extremo de forma uniforme."
+  },
+  {
+    "id": "tienen-servicio-express-si-necesito-una",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Tienen servicio express si necesito una alfombra limpia para un evento en pocos días?"
+    ],
+    "answer": "Sujeto a disponibilidad de la nave, intentamos acortar los plazos de secado para entregas urgentes."
+  },
+  {
+    "id": "las-moquetas-de-fieltro-o-punzonadas",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Las moquetas de fieltro o punzonadas se pueden lavar con agua?"
+    ],
+    "answer": "Las moquetas de fieltro barato de feria se deshacen con agua; evaluamos el material porque a veces solo admiten aspirado en seco o sustitución."
+  },
+  {
+    "id": "que-hacen-con-los-pelos-de",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Qué hacen con los pelos de animales incrustados en alfombras de nudo denso?"
+    ],
+    "answer": "El proceso de sacudido mecánico previo en nave elimina hasta el 90% del pelo incrustado antes de aplicar agua."
+  },
+  {
+    "id": "se-pueden-limpiar-alfombras-que-han",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Se pueden limpiar alfombras que han estado en contacto con orina de roedores o humedad de sótano?"
+    ],
+    "answer": "Sí, aplicamos baños de inmersión con potentes bactericidas y desodorizantes para rescatar la pieza de manera segura."
+  },
+  {
+    "id": "ofrecen-facilidades-de-pago-para-grandes",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Ofrecen facilidades de pago para grandes superficies de moquetas en empresas?"
+    ],
+    "answer": "Para presupuestos elevados en corporaciones, estudiamos condiciones de pago personalizadas previa aceptación del presupuesto."
+  },
+  {
+    "id": "como-garantizan-que-no-se-mezclen",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Cómo garantizan que no se mezclen las alfombras de distintos clientes en la nave?"
+    ],
+    "answer": "Cada alfombra recibe una etiqueta identificativa única con los datos del cliente y notas de servicio desde el mismo momento de la recogida."
+  },
+  {
+    "id": "se-puede-utilizar-la-calefaccion-por",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Se puede utilizar la calefacción por suelo radiante para secar moquetas in situ más rápido?"
+    ],
+    "answer": "¡Sí! El suelo radiante ayuda enormemente a acelerar el secado por la parte inferior de la moqueta pegada."
+  },
+  {
+    "id": "atienden-alfombras-de-importacion-delicadas-seda",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Atienden alfombras de importación delicadas (seda artificial o viscosa)?"
+    ],
+    "answer": "La viscosa (seda artificial) es extremadamente delicada con el agua y puede acartonarse. Lo evaluamos muy de cerca antes de aceptar el lavado en húmedo."
+  },
+  {
+    "id": "que-hago-si-detecto-una-incidencia",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Qué hago si detecto una incidencia con mi alfombra al recibirla de vuelta en casa?"
+    ],
+    "answer": "Nos llamas inmediatamente; revisamos cualquier detalle con el equipo de nave para solucionarlo de inmediato."
+  },
+  {
+    "id": "se-pueden-limpiar-alfombras-en-seco",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Se pueden limpiar alfombras en seco en vuestra nave si el fabricante lo exige?"
+    ],
+    "answer": "Sí, disponemos de alternativas de limpieza sin agua para tejidos que no toleren la humedad bajo ningún concepto."
+  },
+  {
+    "id": "las-moquetas-de-los-casinos-o",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Las moquetas de los casinos o salas de juego acumulan grasa corporal que se puede quitar?"
+    ],
+    "answer": "Sí, usamos desengrasantes textiles potentes combinados con agua caliente para recuperar el color original de la moqueta."
+  },
+  {
+    "id": "se-puede-contratar-solo-la-recogida",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Se puede contratar solo la recogida y devolución sin lavado (para guardar en verano)?"
+    ],
+    "answer": "Nuestro servicio principal es el lavado técnico integral, pero podemos coordinar la logística completa."
+  },
+  {
+    "id": "que-tipo-de-detergentes-de-nave",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Qué tipo de detergentes de nave utilizáis para las alfombras con manchas de barro seco?"
+    ],
+    "answer": "Jabones tensoactivos que rompen la arcilla seca y facilitan su extracción total durante el aclarado mecánico."
+  },
+  {
+    "id": "se-limpian-las-moquetas-de-los",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Se limpian las moquetas de los autobuses o autocares de transporte?"
+    ],
+    "answer": "Sí, realizamos limpiezas de moquetas en flotas de transporte y autocares de pasajeros."
+  },
+  {
+    "id": "es-obligatorio-vaciar-el-suelo-de",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Es obligatorio vaciar el suelo de una habitación entera para limpiar una moqueta residencial?"
+    ],
+    "answer": "Lo ideal es retirar objetos pequeños y frágiles; los muebles pesados se van apartando por zonas durante el trabajo del técnico."
+  },
+  {
+    "id": "que-temperatura-alcanza-el-agua-de",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Qué temperatura alcanza el agua de los equipos de inyección para moquetas?"
+    ],
+    "answer": "Trabajamos con agua templada/caliente controlada (entre 40°C y 50°C) para optimizar la acción del jabón sin dañar las fibras."
+  },
+  {
+    "id": "se-pueden-desmanchar-alfombras-con-cercos",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Se pueden desmanchar alfombras con cercos de humedad antiguos?"
+    ],
+    "answer": "Hacemos tratamientos de oxidación controlada para rebajar los cercos oscuros de humedad en la medida de lo posible."
+  },
+  {
+    "id": "atienden-pedidos-de-limpieza-de-moquetas",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Atienden pedidos de limpieza de moquetas en despachos profesionales particulares?"
+    ],
+    "answer": "Sí, muchos abogados, notarios o médicos contratan nuestro servicio en horario de tarde o fin de semana."
+  },
+  {
+    "id": "que-mantenimiento-casero-me-recomiendan-para",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Qué mantenimiento casero me recomiendan para mi alfombra recién lavada en nave?"
+    ],
+    "answer": "Pasar la aspiradora una vez a la semana en la dirección del pelo y evitar sacudirlas bruscamente por los balcones."
+  },
+  {
+    "id": "se-pueden-limpiar-alfombras-de-pasillo-2",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Se pueden limpiar alfombras de pasillo muy pesadas de estilo clásico?"
+    ],
+    "answer": "Sí, en la nave las manejamos con carros de transporte y las lavamos perfectamente en plano."
+  },
+  {
+    "id": "que-pasa-si-una-alfombra-tiene",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Qué pasa si una alfombra tiene una mancha de pegamento o chicle muy pegado?"
+    ],
+    "answer": "Lo congelamos y tratamos con disolventes especiales en nave para retirarlo por completo sin arrancar los hilos de la base."
+  },
+  {
+    "id": "las-moquetas-de-lana-natural-encogen",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Las moquetas de lana natural encogen si se limpian con agua caliente in situ?"
+    ],
+    "answer": "Por eso en moquetas de lana instaladas nunca usamos exceso de agua ni calor excesivo, controlando la humedad al milímetro."
+  },
+  {
+    "id": "se-pueden-perfumar-las-alfombras-antes",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Se pueden perfumar las alfombras antes de entregarlas?"
+    ],
+    "answer": "Sí, aplicamos un aroma limpio y muy agradable de larga duración antes de embolsarlas si el cliente lo solicita."
+  },
+  {
+    "id": "atienden-servicios-de-limpieza-de-moquetas",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Atienden servicios de limpieza de moquetas en cines o teatros con gran pendiente?"
+    ],
+    "answer": "Sí, con maquinaria portátil de mangueras largas nos adaptamos a gradas y desniveles de salas de espectáculos."
+  },
+  {
+    "id": "que-garantia-se-ofrece-tras-el",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Qué garantía se ofrece tras el lavado de una alfombra en nave?"
+    ],
+    "answer": "Garantizamos que se entrega limpia, desinfectada y sin alérgenos. Si hay algún fallo de proceso, lo revisamos al momento."
+  },
+  {
+    "id": "se-puede-caminar-descalzo-sobre-una",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Se puede caminar descalzo sobre una moqueta recién limpia y seca?"
+    ],
+    "answer": "¡Por supuesto! Queda suave, higiénica y totalmente lista para disfrutarla sin zapatos en casa o la oficina."
+  },
+  {
+    "id": "tienen-capacidad-para-lavar-alfombras-de",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Tienen capacidad para lavar alfombras de gran formato (ej. 4x5 metros)?"
+    ],
+    "answer": "Las alfombras de un formato tan grande como 4x5 metros requieren mesas de lavado especiales y un equipo de varios operarios tanto para el transporte como para el manipuleo en nave. ¿Podrías confirmarme las medidas exactas y el tipo de alfombra? Lo consulto con el equipo técnico y te confirmo si podemos gestionarla."
+  },
+  {
+    "id": "como-se-coordinan-las-citas-de",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Cómo se coordinan las citas de recogida y entrega a domicilio?"
+    ],
+    "answer": "Te escribimos con antelación para acordar una franja horaria cómoda tanto para la recogida en tu casa como para la devolución posterior."
+  },
+  {
+    "id": "se-pueden-limpiar-alfombras-de-fibra",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Se pueden limpiar alfombras de fibra de coco para entradas?"
+    ],
+    "answer": "El coco natural es muy duro y rústico; lo aspiramos a fondo y lavamos en seco o con humedad mínima para no estropear la fibra dura."
+  },
+  {
+    "id": "que-ocurre-si-la-moqueta-de",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Qué ocurre si la moqueta de la oficina tiene zonas muy pisadas y oscurecidas (pasillos)?"
+    ],
+    "answer": "Es lo más habitual. Aplicamos un refuerzo desengrasante en los pasillos de alto tránsito para igualar el tono con el resto de la sala."
+  },
+  {
+    "id": "se-pueden-desinfectar-alfombras-antiguas-de",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Se pueden desinfectar alfombras antiguas de herencia sin dañarlas?"
+    ],
+    "answer": "Sí, ajustamos la potencia y los productos neutros para proteger las piezas históricas o de valor sentimental."
+  },
+  {
+    "id": "hacen-presupuestos-sin-compromiso-enviando-fotos",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Hacen presupuestos sin compromiso enviando fotos por WhatsApp?"
+    ],
+    "answer": "¡Claro que sí! Con las medidas aproximadas y una foto de la alfombra o moqueta te damos precio cerrado al momento."
+  },
+  {
+    "id": "que-pasa-si-no-hay-ascensor",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Qué pasa si no hay ascensor para retirar una alfombra pesada de un piso alto?"
+    ],
+    "answer": "Al tratarse de un piso alto sin ascensor y una alfombra pesada, no podemos garantizar una bajada estándar, ya que requiere un operativo especial de personal para que sea seguro. Déjame que lo consulte con el equipo de logística y te confirmamos cómo lo podemos gestionar"
+  },
+  {
+    "id": "se-pueden-eliminar-manchas-de-oxido",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Se pueden eliminar manchas de óxido metálico en las alfombras?"
+    ],
+    "answer": "Sí, empleamos removedores de óxido específicos que neutralizan el metal oxidado (como patas de muebles) sin dañar el tinte."
+  },
+  {
+    "id": "las-moquetas-de-los-hoteles-pierden",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Las moquetas de los hoteles pierden el tratamiento ignífugo al lavarlas?"
+    ],
+    "answer": "No, nuestros productos profesionales de inyección-extracción son respetuosos con los aditivos ignífugos de los textiles certificados."
+  },
+  {
+    "id": "puedo-solicitar-que-me-avisen-una",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Puedo solicitar que me avisen una hora antes de pasar a recoger la alfombra?"
+    ],
+    "answer": "Sí, el chófer siempre te da un toque o llamada de cortesía antes de llegar al domicilio para que estés preparado."
+  },
+  {
+    "id": "que-diferencia-hay-entre-contratar-a",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Qué diferencia hay entre contratar a una empresa de limpieza y lavar la alfombra uno mismo en casa?"
+    ],
+    "answer": "Que en casa con manguera o productos de supermercado solo mojas la superficie y dejas humedad dentro; nosotros la aspiramos a fondo, la lavamos por completo y la secamos en nave con 0% de humedad."
+  },
+  {
+    "id": "por-que-es-recomendable-limpiar-las",
+    "category": "Casos Extremos y Logística Comercial Avanzada",
+    "questions": [
+      "¿Por qué es recomendable limpiar las moquetas o alfombras una vez al año?"
+    ],
+    "answer": "Porque acumulan polvo invisible, ácaros y alérgenos profundos que la aspiradora convencional no alcanza, mejorando la salud ambiental y alargando la vida útil del tejido."
+  }
+]

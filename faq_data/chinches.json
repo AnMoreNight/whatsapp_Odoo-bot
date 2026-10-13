@@ -1,0 +1,802 @@
+[
+  {
+    "id": "cuanto-cuesta-un-servicio-de-eliminacion",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿Cuánto cuesta un servicio de eliminación de chinches a domicilio?"
+    ],
+    "answer": "El precio varía según el número de habitaciones, camas y el nivel de infestación. Siempre te damos un presupuesto cerrado en cuanto nos cuentes los detalles."
+  },
+  {
+    "id": "en-que-provincias-o-zonas-prestan",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿En qué provincias o zonas prestan el servicio contra chinches?"
+    ],
+    "answer": "Actualmente estamos prestando este servicio especializado en las provincias de Málaga, Córdoba y Sevilla y sus alrededores."
+  },
+  {
+    "id": "el-desplazamiento-a-domicilio-esta-incluido",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿El desplazamiento a domicilio está incluido en el presupuesto?"
+    ],
+    "answer": "Sí, dentro de nuestras zonas habituales de cobertura en Málaga, Córdoba y Sevilla el desplazamiento va incluido en la tarifa."
+  },
+  {
+    "id": "el-iva-esta-incluido-en-la",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿El IVA está incluido en la tarifa que me comunican?"
+    ],
+    "answer": "Nuestros presupuestos estándar están calculados para particulares, y te detallamos el desglose exacto según la modalidad de pago que prefieras realizar al finalizar. (Respuesta inteligente)"
+  },
+  {
+    "id": "que-metodos-de-pago-aceptan-en",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿Qué métodos de pago aceptan en el domicilio?"
+    ],
+    "answer": "Trabajamos preferiblemente con efectivo al finalizar el servicio para agilizar la salida del técnico. El pago con tarjeta por TPV móvil lo reservamos bajo aviso previo por temas de cobertura y señal."
+  },
+  {
+    "id": "me-pueden-hacer-una-factura-o",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿Me pueden hacer una factura o justificante del servicio?"
+    ],
+    "answer": "Para particulares emitimos un recibo o justificante de servicio conforme se ha realizado el trabajo. Si es para una empresa y necesitas factura fiscal reglada, me pasas los datos y te la gestionamos."
+  },
+  {
+    "id": "el-precio-incluye-una-sola-visita",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿El precio incluye una sola visita o hay revisiones posteriores?"
+    ],
+    "answer": "¡Nuestra tarifa incluye el protocolo completo! Realizamos el tratamiento inicial y, de forma obligatoria, una segunda visita de monitoreo y repaso a los 15 días para asegurar el éxito total."
+  },
+  {
+    "id": "hay-cargos-extra-si-la-plaga",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿Hay cargos extra si la plaga de chinches está muy avanzada?"
+    ],
+    "answer": "El servicio es integral para la zona afectada. Solo se evalúa un suplemento si hay que tratar viviendas enteras con múltiples habitaciones o sofás adicionales, avisándote siempre antes."
+  },
+  {
+    "id": "ofrecen-descuentos-para-hoteles-hostales-o",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿Ofrecen descuentos para hoteles, hostales o pisos turísticos en Málaga, Córdoba o Sevilla?"
+    ],
+    "answer": "Sí, disponemos de tarifas especiales y planes de actuación rápida por volumen para alojamientos turísticos y empresas en toda la zona de cobertura."
+  },
+  {
+    "id": "puedo-contratar-el-servicio-de-chinches",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿Puedo contratar el servicio de chinches con urgencia?"
+    ],
+    "answer": "Intentamos encajar urgencias por la gravedad de las picaduras, sujetándonos a la disponibilidad de la ruta diaria"
+  },
+  {
+    "id": "necesito-pagar-alguna-senal-o-reserva",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿Necesito pagar alguna señal o reserva antes de que acuda el técnico?"
+    ],
+    "answer": "No es nesesario"
+  },
+  {
+    "id": "hacen-presupuestos-sin-compromiso-enviando-fotos",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿Hacen presupuestos sin compromiso enviando fotos de las picaduras o insectos?"
+    ],
+    "answer": "¡Claro que sí! Si nos mandas una foto del bicho o de las zonas afectadas, te orientamos y te damos precio al momento."
+  },
+  {
+    "id": "que-pasa-si-la-chinche-esta",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿Qué pasa si la chinche está en una segunda residencia o casa de campo apartada?"
+    ],
+    "answer": "Nos desplazamos sin problema dentro de nuestras áreas de trabajo en Málaga, Córdoba y Sevilla, confirmando previamente la ubicación exacta."
+  },
+  {
+    "id": "emiten-algun-tipo-de-garantia-por",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿Emiten algún tipo de garantía por escrito del servicio?"
+    ],
+    "answer": "Sí, garantizamos la aplicación de nuestro protocolo profesional de vapor, tierra de diatomeas y Provecthor, respaldado por la visita obligatoria de repaso a los 15 días."
+  },
+  {
+    "id": "se-puede-pagar-con-bizum-al",
+    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
+    "questions": [
+      "¿Se puede pagar con Bizum al terminar el servicio en casa?"
+    ],
+    "answer": "Sí, aceptamos Bizum al finalizar el trabajo como alternativa rápida y cómoda al efectivo."
+  },
+  {
+    "id": "que-metodo-utilizan-para-eliminar-las",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Qué método utilizan para eliminar las chinches sin usar químicos tóxicos agresivos?"
+    ],
+    "answer": "Utilizamos un sistema profesional basado en tratamiento térmico con nuestra máquina de vapor seco Polti, combinado con barreras físicas naturales y ecológicas."
+  },
+  {
+    "id": "por-que-utilizan-vapor-seco-a",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Por qué utilizan vapor seco a alta temperatura?"
+    ],
+    "answer": "Porque el vapor a alta temperatura mata instantáneamente tanto a las chinches adultas como a sus ninfas y huevos por choque térmico, sin mojar los colchones o mueble en exceso."
+  },
+  {
+    "id": "que-es-la-tierra-de-diatomeas",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Qué es la tierra de diatomeas y dónde la aplican?"
+    ],
+    "answer": "Es un polvo natural desecante. Lo aplicamos de forma estratégica en puntos clave como los enchufes y tomacorrientes, que son auténticas autopistas y nidos donde se esconden las chinches."
+  },
+  {
+    "id": "que-es-el-producto-provecthor-que",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Qué es el producto Provecthor que mencionan en el tratamiento?"
+    ],
+    "answer": "Es una silicona técnica especializada. Al aplicarla en los perímetros, zócalos y ranuras, el insecto pasa por encima, la silicona se adhiere y tapa sus fosas nasales, provocando que muera ahogado de forma mecánica."
+  },
+  {
+    "id": "el-producto-provecthor-o-la-tierra",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿El producto Provecthor o la tierra de diatomeas huelen mal o son tóxicos?"
+    ],
+    "answer": "No son tóxicos por vía respiratoria para humanos ni mascotas una vez asentados, y no desprenden olores químicos molestos en la habitación."
+  },
+  {
+    "id": "es-necesario-tirar-el-colchon-o",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Es necesario tirar el colchón o el sofá si tengo chinches?"
+    ],
+    "answer": "¡En absoluto! Gracias a nuestro tratamiento con vapor Polti y barreras, salvamos el 99% de los colchones y sofás sin necesidad de tirarlos a la basura."
+  },
+  {
+    "id": "el-vapor-polti-quema-o-dana",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿El vapor Polti quema o daña la tela de los colchones o cabeceros?"
+    ],
+    "answer": "No, nuestros técnicos controlan la distancia y la presión del vapor seco para higienizar profundamente sin deteriorar los tejidos."
+  },
+  {
+    "id": "las-chinches-mueren-al-instante-al",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Las chinches mueren al instante al pasarles la máquina Polti?"
+    ],
+    "answer": "Sí, el calor extremo destruye al insecto y sus huevos al contacto directo, y el resto queda frenado por las barreras de Provecthor y diatomeas."
+  },
+  {
+    "id": "por-que-se-esconden-las-chinches",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Por qué se esconden las chinches en los enchufes y cajas de luz?"
+    ],
+    "answer": "Porque buscan la oscuridad, el calor y la cercanía a la cama para picar de noche; los tubos del cableado eléctrico son sus escondites favoritos."
+  },
+  {
+    "id": "aplicais-la-tierra-de-diatomeas-dentro",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Aplicáis la tierra de diatomeas dentro de los enchufes con seguridad?"
+    ],
+    "answer": "Sí, se aplica en polvo microscópico en los marcos exteriores y cajas sin riesgo eléctrico, creando una barrera letal para ellas."
+  },
+  {
+    "id": "como-actua-exactamente-la-silicona-provecthor",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Cómo actúa exactamente la silicona Provecthor en los zócalos?"
+    ],
+    "answer": "Crea una película invisible de polímero siliconado. Cuando la chinche camina sobre ella, bloquea sus espiráculos (fosas nasales) impidiendo su respiración."
+  },
+  {
+    "id": "es-un-tratamiento-seguro-si-hay",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Es un tratamiento seguro si hay niños pequeños o mascotas en casa?"
+    ],
+    "answer": "Sí, es un método mucho más seguro que las fumigaciones químicas tradicionales de insecticida, al basarse en vapor y barreras físicas naturales."
+  },
+  {
+    "id": "se-puede-usar-la-habitacion-el",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Se puede usar la habitación el mismo día del tratamiento?"
+    ],
+    "answer": "Sí, una vez finalizado el proceso y transcurrido el tiempo prudencial de secado del vapor, la estancia es totalmente habitable."
+  },
+  {
+    "id": "manchan-las-paredes-o-los-muebles",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Manchan las paredes o los muebles la tierra de diatomeas o el Provecthor?"
+    ],
+    "answer": "No dejan manchas visibles permanentes; se aplican de forma milimétrica en ranuras, esquinas, zócalos y puntos ocultos."
+  },
+  {
+    "id": "por-que-combinan-tres-sistemas-diferentes",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Por qué combinan tres sistemas diferentes (Polti + Diatomeas + Provecthor)?"
+    ],
+    "answer": "Porque es el método de choque definitivo: el vapor elimina lo visible al momento, los enchufes quedan protegidos con diatomeas, y las rutas de escape se tapan con la silicona Provecthor."
+  },
+  {
+    "id": "las-chinches-pueden-volverse-inmunes-a",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Las chinches pueden volverse inmunes a este tratamiento?"
+    ],
+    "answer": "No, porque al tratarse de métodos físicos (calor térmico, desecación por diatomeas y ahogamiento mecánico por silicona), el insecto no puede desarrollar resistencia química."
+  },
+  {
+    "id": "el-vapor-penetra-dentro-de-las",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿El vapor penetra dentro de las costuras y los botones del colchón?"
+    ],
+    "answer": "¡Exacto! La boquilla de alta precisión de la Polti llega hasta las costuras, pliegues y capitoné donde se acumulan los huevos."
+  },
+  {
+    "id": "atacan-tambien-a-las-estructuras-de",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Atacan también a las estructuras de madera de las camas (canapés o cabeceros)?"
+    ],
+    "answer": "Sí, las chinches adoran la madera. Tratamos las lamas, las juntas del canapé y el cabecero con vapor y Provecthor exhaustivamente."
+  },
+  {
+    "id": "que-pasa-si-tengo-un-cabecero",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Qué pasa si tengo un cabecero tapizado de tela?"
+    ],
+    "answer": "Lo tratamos íntegramente con el vapor Polti a alta temperatura, ya que es uno de sus refugios preferidos detrás de la cama."
+  },
+  {
+    "id": "la-maquina-polti-elimina-tambien-los",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿La máquina Polti elimina también los huevos de las chinches?"
+    ],
+    "answer": "Sí, el calor por encima de los 60-80°C coagula las proteínas de los huevos al instante, evitando que nazcan nuevas crías."
+  },
+  {
+    "id": "debo-retirar-los-protectores-de-los",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Debo retirar los protectores de los enchufes antes de que llegue el técnico?"
+    ],
+    "answer": "No es necesario; nuestros técnicos llevan las herramientas adecuadas para abrir con seguridad las tapas y aplicar la tierra de diatomeas en el interior."
+  },
+  {
+    "id": "el-provecthor-se-aplica-en-todo",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿El Provecthor se aplica en todo el suelo de la habitación?"
+    ],
+    "answer": "No, se aplica exclusivamente en forma de cordón barrera en los zócalos, perimetros de la cama, patas y ranuras críticas."
+  },
+  {
+    "id": "la-tierra-de-diatomeas-es-peligrosa",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿La tierra de diatomeas es peligrosa si se respira?"
+    ],
+    "answer": "Durante la aplicación el técnico usa mascarilla de protección. Una vez depositada en los rincones y enchufes, no representa ningún peligro para la vida diaria."
+  },
+  {
+    "id": "cuanto-tiempo-dura-activa-la-barrera",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Cuánto tiempo dura activa la barrera de diatomeas y Provecthor?"
+    ],
+    "answer": "Permanece activa durante semanas protegiendo el perímetro, actuando como escudo permanente frente a cualquier insecto rezagado."
+  },
+  {
+    "id": "por-que-es-obligatorio-hacer-una",
+    "category": "El Método y la Maquinaria: Vapor Polti, Diatomeas y Provecthor",
+    "questions": [
+      "¿Por qué es obligatorio hacer una visita de repaso a los 15 días?"
+    ],
+    "answer": "Porque ningún tratamiento en el mundo es 100% infalible en una sola pasada si algún huevo microscópico eclosiona más tarde. La visita de los 15 días corta por lo sano cualquier ciclo restante."
+  },
+  {
+    "id": "en-que-consiste-exactamente-la-visita",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿En qué consiste exactamente la visita de monitoreo a los 15 días?"
+    ],
+    "answer": "El técnico regresa a la vivienda a las dos semanas para revisar los puntos críticos, comprobar si hay actividad residual, repasar con vapor y asegurar la erradicación total."
+  },
+  {
+    "id": "tengo-que-pagar-un-extra-por",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Tengo que pagar un extra por esa segunda visita a los 15 días?"
+    ],
+    "answer": "No, esta visita de seguimiento y repaso está completamente incluida dentro del precio inicial del servicio."
+  },
+  {
+    "id": "por-que-se-eligen-exactamente-15",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Por qué se eligen exactamente 15 días para el repaso?"
+    ],
+    "answer": "Es el tiempo biológico exacto que tardan en eclosionar los posibles huevos remanentes que no hayan muerto en el primer tratamiento. Así los pillamos antes de que puedan reproducirse."
+  },
+  {
+    "id": "que-hace-el-tecnico-durante-el",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Qué hace el técnico durante el monitoreo de los 15 días?"
+    ],
+    "answer": "Inspecciona los colchones, revisa los enchufes, comprueba las barreras de Provecthor y vuelve a aplicar vapor caliente en las zonas donde hubo mayor infestación."
+  },
+  {
+    "id": "y-si-a-los-15-dias",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Y si a los 15 días ya no veo ninguna chinche ni tengo picaduras?"
+    ],
+    "answer": "Aunque no veas nada, la visita de monitoreo es obligatoria e innegociable para garantizar que no quede ningún huevo oculto que arruine el trabajo anterior."
+  },
+  {
+    "id": "que-pasa-si-a-los-10",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Qué pasa si a los 10 días del tratamiento me vuelve a picar una chinche?"
+    ],
+    "answer": "Es normal notar alguna picadura aislada durante los primeros días mientras las chinches entran en contacto con el Provecthor y las diatomeas. Se anota la incidencia para revisarla a fondo en la visita de los 15 días."
+  },
+  {
+    "id": "tengo-que-volver-a-preparar-la",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Tengo que volver a preparar la casa para la visita de los 15 días?"
+    ],
+    "answer": "Únicamente mantener el orden y permitir el acceso al técnico; no hace falta vaciar armarios de nuevo, ya que es una revisión de control perimetral y repaso."
+  },
+  {
+    "id": "cuanto-dura-la-visita-de-monitoreo",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Cuánto dura la visita de monitoreo a las dos semanas?"
+    ],
+    "answer": "Suele ser más rápida que la primera intervención, durando entre 30 y 45 minutos según el tamaño de la vivienda."
+  },
+  {
+    "id": "el-mismo-tecnico-que-hizo-el",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿El mismo técnico que hizo el primer día acude a la revisión de los 15 días?"
+    ],
+    "answer": "Intentamos que sea el mismo profesional para que haga un seguimiento continuo y conozca exactamente los puntos calientes de la casa."
+  },
+  {
+    "id": "que-ocurre-si-tras-la-visita",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Qué ocurre si tras la visita de los 15 días aún persistiera algún insecto?"
+    ],
+    "answer": "Se valoraría un protocolo extraordinario de refuerzo, aunque con la combinación de Polti, diatomeas, Provecthor y el repaso a los 15 días el éxito es altísimo."
+  },
+  {
+    "id": "puedo-cambiar-la-fecha-de-la",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Puedo cambiar la fecha de la visita de los 15 días si me surge un viaje?"
+    ],
+    "answer": "Sí, podemos adaptarla unos días arriba o abajo, aunque recomendamos ceñirnos lo máximo posible al plazo de las dos semanas por biología del insecto."
+  },
+  {
+    "id": "durante-el-monitoreo-se-vuelve-a",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Durante el monitoreo se vuelve a aplicar tierra de diatomeas en los enchufes?"
+    ],
+    "answer": "Si el técnico observa que se ha limpiado la zona o aspirado el polvo, repone la capa de diatomeas en los tomacorrientes sin problema."
+  },
+  {
+    "id": "la-silicona-provecthor-se-retira-en",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿La silicona Provecthor se retira en la visita de los 15 días?"
+    ],
+    "answer": "No, se deja actuando como escudo protector continuo en los zócalos y rincones de la habitación."
+  },
+  {
+    "id": "es-obligatorio-estar-presente-en-la",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Es obligatorio estar presente en la casa durante la visita de repaso?"
+    ],
+    "answer": "Sí, es necesario que haya alguien en el domicilio para abrir al técnico y comentarle cómo han ido estos 15 días tras el primer lavado."
+  },
+  {
+    "id": "se-revisan-otras-habitaciones-de-la",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Se revisan otras habitaciones de la casa en la visita de los 15 días aunque no tuvieran chinches al principio?"
+    ],
+    "answer": "Sí, el técnico echa un vistazo rápido preventivo a las habitaciones colindantes para descartar que la plaga se haya mudado de cuarto."
+  },
+  {
+    "id": "que-preguntas-me-hara-el-tecnico",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Qué preguntas me hará el técnico cuando venga a los 15 días?"
+    ],
+    "answer": "Te preguntará si has vuelto a notar picaduras por las mañanas, si has visto insectos vivos o muertos, y en qué zonas específicas has sentido molestias."
+  },
+  {
+    "id": "el-repaso-de-los-15-dias",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿El repaso de los 15 días incluye también sofás o solo camas?"
+    ],
+    "answer": "Incluye cualquier elemento que se tratara en la primera intervención (camas, sofás, sillones o cunas)."
+  },
+  {
+    "id": "por-que-otras-empresas-no-suelen",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Por qué otras empresas no suelen hacer esta visita de los 15 días y vosotros sí?"
+    ],
+    "answer": "Porque muchas empresas buscan solo una pasada rápida y barata. Nosotros garantizamos un trabajo profesional y real, y sabemos que el ciclo de la chinche exige este repaso a las dos semanas."
+  },
+  {
+    "id": "puedo-limpiar-o-pasar-la-fregona",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Puedo limpiar o pasar la fregona en los zócalos antes de la visita de los 15 días?"
+    ],
+    "answer": "Recomendamos evitar fregar justo encima de los cordones de Provecthor o aspirar los enchufes en exceso para que las barreras sigan activas hasta la revisión."
+  },
+  {
+    "id": "que-sucede-una-vez-superada-con",
+    "category": "La Visita de Monitoreo y Repaso a los 15 Días",
+    "questions": [
+      "¿Qué sucede una vez superada con éxito la visita de los 15 días?"
+    ],
+    "answer": "¡Problema resuelto! Se da por concluido el protocolo y tu casa queda completamente limpia, higienizada y libre de chinches."
+  },
+  {
+    "id": "que-tengo-que-hacer-en-casa",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Qué tengo que hacer en casa antes de que llegue el técnico a eliminar las chinches?"
+    ],
+    "answer": "Debes retirar la ropa de cama (sábanas y fundas) para lavarlas a más de 60°C, despejar un poco el entorno de la cama y no usar insecticidas en spray antes de nuestra llegada."
+  },
+  {
+    "id": "tengo-que-vaciar-los-armarios-de",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Tengo que vaciar los armarios de ropa por completo?"
+    ],
+    "answer": "Solo si hay indicios de que las chinches han colonizado el interior del armario. Si están localizadas en la cama y el cabecero, no suele ser necesario vaciar toda la ropa."
+  },
+  {
+    "id": "que-hago-con-la-ropa-de",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Qué hago con la ropa de cama y las sábanas infectadas?"
+    ],
+    "answer": "Deben introducirse en bolsas cerradas y lavarse en la lavadora a una temperatura mínima de 60 grados, o secarse en secadora a calor fuerte."
+  },
+  {
+    "id": "debo-desmontar-la-cama-o-el",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Debo desmontar la cama o el canapé antes de que llegue el servicio?"
+    ],
+    "answer": "No hace falta que la desmontes tú; nuestro técnico se encarga de abrir el canapé, revisar las lamas y aplicar el vapor Polti directamente."
+  },
+  {
+    "id": "cuanto-tiempo-dura-la-intervencion-principal",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Cuánto tiempo dura la intervención principal en el domicilio?"
+    ],
+    "answer": "Suele llevar entre 1 hora y media y 3 horas, dependiendo de las dimensiones de la vivienda y la cantidad de camas o sofás afectados."
+  },
+  {
+    "id": "pueden-acudir-a-realizar-el-servicio",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Pueden acudir a realizar el servicio en horario de tarde o fin de semana?"
+    ],
+    "answer": "Operamos de lunes a sábado, adaptándonos en la medida de lo posible a los horarios que mejor le convengan al cliente en Málaga, Córdoba y Sevilla."
+  },
+  {
+    "id": "es-necesario-que-las-mascotas-salgan",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Es necesario que las mascotas salgan de la casa durante el tratamiento?"
+    ],
+    "answer": "Recomendamos sacar a las mascotas de la habitación exacta mientras el técnico trabaja con la máquina de vapor y aplica los productos, por comodidad y seguridad."
+  },
+  {
+    "id": "que-pasa-si-vivo-en-un",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Qué pasa si vivo en un piso sin ascensor?"
+    ],
+    "answer": "No hay problema, nuestros equipos de vapor Polti son portátiles y los técnicos se desplazan a cualquier planta sin inconveniente."
+  },
+  {
+    "id": "se-puede-hacer-el-tratamiento-en",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Se puede hacer el tratamiento en un hotel o apartamento turístico con clientes dentro?"
+    ],
+    "answer": "Para tratar una habitación con chinches, es obligatorio que esté vacía de huéspedes durante el tratamiento y el tiempo posterior de secado."
+  },
+  {
+    "id": "dejo-las-ventanas-abiertas-o-cerradas",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Dejo las ventanas abiertas o cerradas al marchar el técnico?"
+    ],
+    "answer": "Es muy recomendable dejar una buena ventilación o corriente de aire en la habitación para que el vapor residual se evapore con rapidez."
+  },
+  {
+    "id": "puedo-dormir-en-la-misma-cama",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Puedo dormir en la misma cama la misma noche del tratamiento?"
+    ],
+    "answer": "Sí, una vez que el colchón esté seco al tacto y el producto del perímetro haya asentado, puedes volver a dormir en tu cama con total tranquilidad y protegida."
+  },
+  {
+    "id": "que-hago-si-veo-chinches-muertas",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Qué hago si veo chinches muertas o aturdidas al día siguiente?"
+    ],
+    "answer": "Es totalmente normal; significa que el vapor y las barreras han empezado a hacer efecto. Puedes pasar la aspiradora con cuidado alrededor de la zona."
+  },
+  {
+    "id": "las-chinches-pueden-picar-a-traves",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Las chinches pueden picar a través de la ropa en la lavadora?"
+    ],
+    "answer": "No, el ciclo de lavado a alta temperatura o el calor de la secadora las mata de forma inmediata."
+  },
+  {
+    "id": "pueden-las-chinches-saltar-de-una",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Pueden las chinches saltar de una habitación a otra de la casa?"
+    ],
+    "answer": "Las chinches no vuelan ni saltan, pero caminan muy rápido y pueden desplazarse por el suelo, pasillos o paredes hacia habitaciones contiguas si la plaga avanza."
+  },
+  {
+    "id": "como-entran-las-chinches-normalmente-en",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Cómo entran las chinches normalmente en una casa?"
+    ],
+    "answer": "Suelen colarse en las maletas tras viajar en hoteles, en muebles de segunda mano comprados online, o a través de ropa de personas que han estado en zonas infestadas."
+  },
+  {
+    "id": "las-chinches-transmiten-enfermedades-graves-a",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Las chinches transmiten enfermedades graves a los humanos?"
+    ],
+    "answer": "Afortunadamente no transmiten enfermedades infecciosas, pero sus picaduras producen picores intensos, ronchas molestas y graves problemas de ansiedad y descanso."
+  },
+  {
+    "id": "por-que-los-remedios-caseros-o",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Por qué los remedios caseros o sprays del supermercado no eliminan las chinches?"
+    ],
+    "answer": "Porque solo matan a cuatro chinches superficiales que ves, pero no destruyen los huevos ocultos ni penetran en los enchufes y costuras donde se esconde la verdadera plaga."
+  },
+  {
+    "id": "atienden-urgencias-de-chinches-durante-los",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Atienden urgencias de chinches durante los fines de semana?"
+    ],
+    "answer": "Intentamos dar respuesta rápida en Málaga, Córdoba y Sevilla según la urgencia del caso y la disponibilidad de nuestros técnicos."
+  },
+  {
+    "id": "como-se-asegura-el-tecnico-de",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Cómo se asegura el técnico de que no quedan chinches antes de irse el primer día?"
+    ],
+    "answer": "Realiza una inspección visual minuciosa con linterna de alta potencia por cada rincón, costura de colchón, cabecero y caja de enchufe."
+  },
+  {
+    "id": "es-un-servicio-discreto",
+    "category": "Preparación del Hogar y Logística a Domicilio",
+    "questions": [
+      "¿Es un servicio discreto?"
+    ],
+    "answer": "Totalmente. Nuestros técnicos acuden sin rótulos llamativos estridentes en la ropa o vehículos que puedan alertar a los vecinos de la comunidad."
+  },
+  {
+    "id": "que-diferencia-hay-entre-vuestro-sistema",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Qué diferencia hay entre vuestro sistema de vapor y las fumigaciones tradicionales de químicos?"
+    ],
+    "answer": "La fumigación clásica llena la casa de químicos tóxicos y muchas veces las chinches se han vuelto resistentes; nuestro vapor Polti las mata por calor físico inmediato y las diatomeas/Provecthor actúan de forma mecánica."
+  },
+  {
+    "id": "se-pueden-tratar-sofas-de-tela",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Se pueden tratar sofás de tela complejos con el mismo sistema de vapor?"
+    ],
+    "answer": "Sí, los sofás son el segundo objetivo favorito de las chinches. Los desarmamos visualmente y aplicamos vapor y barreras con el mismo rigor que en la cama."
+  },
+  {
+    "id": "que-pasa-si-tengo-alfombras-en",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Qué pasa si tengo alfombras en la habitación afectada por chinches?"
+    ],
+    "answer": "Las alfombras cercanas a la cama también reciben tratamiento con vapor y aspiración profunda para eliminar cualquier insecto refugiado en las fibras."
+  },
+  {
+    "id": "las-chinches-pican-a-todas-las",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Las chinches pican a todas las personas por igual?"
+    ],
+    "answer": "No; a veces en una pareja a uno le acribillan y a otro no le rozan, debido a la reacción cutánea personal ante la saliva que inyectan al picar."
+  },
+  {
+    "id": "como-puedo-saber-con-certeza-si",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Cómo puedo saber con certeza si lo que tengo en casa son chinches y no pulgas o mosquitos?"
+    ],
+    "answer": "Las chinches dejan picaduras alineadas en \"fila de indios\", manchan las sábanas con pequeños puntos negros de excrementos y se pueden ver sus pieles mudadas en las costuras del colchón."
+  },
+  {
+    "id": "se-pueden-tratar-las-cunas-de",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Se pueden tratar las cunas de los bebés con este método ecológico?"
+    ],
+    "answer": "¡Es el mejor método posible! Al no usar insecticidas químicos tóxicos de fumigación, la cuna queda segura y limpia para el bebé."
+  },
+  {
+    "id": "el-vapor-polti-deja-la-habitacion",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿El vapor Polti deja la habitación con exceso de humedad ambiental?"
+    ],
+    "answer": "Al ser vapor seco, la cantidad de agua aportada es mínima, y con una simple ventilación cruzada la estancia recupera su sequedad normal en minutos."
+  },
+  {
+    "id": "que-hago-si-he-comprado-un",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Qué hago si he comprado un mueble de segunda mano y sospecho que trae chinches?"
+    ],
+    "answer": "No lo metas en la habitación principal; consúltanos, lo aislamos y le aplicamos un tratamiento preventivo de vapor y barreras antes de que contagie tu casa."
+  },
+  {
+    "id": "el-provecthor-dana-los-zocalos-de",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿El Provecthor daña los zócalos de madera o pintura de la pared?"
+    ],
+    "answer": "No, es una silicona inocua formulada específicamente para uso técnico perimetral en interiores sin dañar superficies."
+  },
+  {
+    "id": "la-tierra-de-diatomeas-caduca-o",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿La tierra de diatomeas caduca o pierde efectividad con el tiempo?"
+    ],
+    "answer": "Mientras no se retire físicamente aspirando o fregando encima, mantiene sus propiedades desecantes de forma indefinida."
+  },
+  {
+    "id": "atendeis-a-pisos-de-estudiantes-en",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Atendéis a pisos de estudiantes en Málaga, Córdoba o Sevilla?"
+    ],
+    "answer": "Sí, realizamos intervenciones frecuentes en pisos de estudiantes, residencias y alquileres temporales donde las rotaciones de inquilinos generan brotes."
+  },
+  {
+    "id": "que-ocurre-si-la-chinche-ha",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Qué ocurre si la chinche ha pasado al somier metálico de láminas?"
+    ],
+    "answer": "El somier metálico se desmonta y se repasa a fondo con la máquina Polti, ya que las tuercas y los anclajes de plástico son escondites muy comunes."
+  },
+  {
+    "id": "es-necesario-retirar-los-cuadros-de",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Es necesario retirar los cuadros de las paredes de la habitación?"
+    ],
+    "answer": "Si están colgados cerca de la cabecera de la cama, el técnico los revisará, ya que a las chinches les gusta meterse detrás de los marcos de madera."
+  },
+  {
+    "id": "que-pasa-si-tengo-tarima-flotante",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Qué pasa si tengo tarima flotante en el suelo?"
+    ],
+    "answer": "Sí, por eso el cordón de Provecthor y las diatomeas en los perfiles de los zócalos son vitales para bloquear los bordes de la tarima."
+  },
+  {
+    "id": "se-pueden-esconder-las-chinches-dentro",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Se pueden esconder las chinches dentro de los enchufes de la luz y quemar el cableado?"
+    ],
+    "answer": "No queman el cableado, pero viven dentro de las cajas de registro y huecos de los mecanismos. La tierra de diatomeas actúa ahí de forma totalmente segura."
+  },
+  {
+    "id": "por-que-es-tan-importante-la",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Por qué es tan importante la constancia y el orden al preparar la habitación para vuestra llegada?"
+    ],
+    "answer": "Porque cuanta menos acumulación de objetos innecesarios haya alrededor de la cama, mejor acceso tendrá el técnico para aplicar el vapor y las barreras sin dejar puntos ciegos."
+  },
+  {
+    "id": "atienden-a-comunidades-de-vecinos-o",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Atienden a comunidades de vecinos o bloques enteros afectados?"
+    ],
+    "answer": "Sí, evaluamos bloques de viviendas en Málaga, Córdoba o Sevilla donde el problema se esté pasando de un piso colindante a otro."
+  },
+  {
+    "id": "que-garantia-tengo-de-que-el",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Qué garantía tengo de que el técnico es un profesional cualificado?"
+    ],
+    "answer": "Nuestro personal cuenta con formación técnica específica en manejo de maquinaria de vapor industrial, biología de la plaga y protocolos de bioseguridad doméstica."
+  },
+  {
+    "id": "por-que-vuestro-servicio-con-vapor",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Por qué vuestro servicio con vapor, diatomeas, Provecthor y visita a los 15 días es la solución definitiva?"
+    ],
+    "answer": "Porque ataca el problema por los cuatro Costados: mata adultos al momento, destruye huevos por calor, blinda enchufes y ahoga a los rezagados en las barreras, rematando el ciclo a las dos semanas con el monitoreo."
+  },
+  {
+    "id": "como-puedo-reservar-ya-mi-cita",
+    "category": "Preguntas Técnicas y Casos Específicos",
+    "questions": [
+      "¿Cómo puedo reservar ya mi cita para eliminar las chinches en Málaga, Córdoba o Sevilla?"
+    ],
+    "answer": "¡Muy fácil! Cuéntanos tu ciudad y tu problema, y te organizamos la visita técnica de inmediato."
+  }
+]

@@ -1,0 +1,722 @@
+[
+  {
+    "id": "cuanto-cuesta-en-total-limpiar-un",
+    "category": "Presupuesto y Tarifas",
+    "questions": [
+      "¿Cuánto cuesta en total limpiar un sofá?"
+    ],
+    "answer": "El precio varía según el tamaño y la configuración. Por ejemplo, un sofá estándar de 3 plazas ronda una tarifa base accesible, mientras que los modelos con chaise longue o rinconeras requieren más tiempo y producto. Siempre te damos presupuesto cerrado de antemano en cuanto nos envíes una foto."
+  },
+  {
+    "id": "el-precio-incluye-el-desplazamiento-a",
+    "category": "Presupuesto y Tarifas",
+    "questions": [
+      "¿El precio incluye el desplazamiento a domicilio o hay que pagar un extra por vivir fuera del centro?"
+    ],
+    "answer": "El desplazamiento está incluido dentro de nuestra zona habitual de cobertura y radio de trabajo. Si te encuentras en una zona muy alejada o en otra provincia, te lo avisamos previamente, pero sin sorpresas de última hora."
+  },
+  {
+    "id": "tienen-alguna-tarifa-fija-o-el",
+    "category": "Presupuesto y Tarifas",
+    "questions": [
+      "¿Tienen alguna tarifa fija o el precio varía según el tipo de tela y el nivel de suciedad?"
+    ],
+    "answer": "Manejamos tarifas fijas según el número de plazas o módulos. El nivel de suciedad general ya está contemplado en el servicio, aunque casos extremos de abandono o inundación pueden requerir un tratamiento especial que se presupuesta antes de empezar."
+  },
+  {
+    "id": "el-iva-esta-incluido-en-el",
+    "category": "Presupuesto y Tarifas",
+    "questions": [
+      "¿El IVA está incluido en el presupuesto que me dan o hay que sumarlo después?"
+    ],
+    "answer": "¡Todos nuestros precios son finales y llevan el IVA incluido! No te llevaremos sorpresas al final del servicio."
+  },
+  {
+    "id": "que-formas-de-pago-aceptan-efectivo",
+    "category": "Presupuesto y Tarifas",
+    "questions": [
+      "¿Qué formas de pago aceptan (efectivo, bizum, tarjeta, transferencia)?"
+    ],
+    "answer": "Puedes pagar cómodamente en efectivo, mediante Bizum al finalizar el trabajo, o con tarjeta de crédito/débito a través de nuestro TPV móvil."
+  },
+  {
+    "id": "me-pueden-hacer-una-factura-o",
+    "category": "Presupuesto y Tarifas",
+    "questions": [
+      "¿Me pueden hacer una factura o justificante del servicio para mi empresa o control personal?"
+    ],
+    "answer": "Por supuesto. Emitimos factura legal tanto para particulares como para empresas. Solo necesitamos que nos facilites tus datos fiscales (DNI o NIF y domicilio)."
+  },
+  {
+    "id": "hay-algun-cargo-adicional-si-el",
+    "category": "Presupuesto y Tarifas",
+    "questions": [
+      "¿Hay algún cargo adicional si el sofá tiene manchas muy difíciles como tinta, vino o grasa?"
+    ],
+    "answer": "No cobramos un extra por cada mancha común. El tratamiento de desmanchado específico forma parte de nuestro servicio integral. Solo se hablaría de un coste extra en casos muy extremos de daños químicos severos o tintas imposibles, avisándote siempre antes."
+  },
+  {
+    "id": "que-metodo-de-limpieza-utilizan-inyeccion",
+    "category": "Proceso y Técnicas de Limpieza",
+    "questions": [
+      "¿Qué método de limpieza utilizan (inyección-extracción, vapor, espuma seca)?"
+    ],
+    "answer": "Utilizamos un sistema profesional de inyección-extracción profunda, combinado con productos desincrustantes específicos y maquinaria de alta potencia que extrae la suciedad desde la base del relleno."
+  },
+  {
+    "id": "los-productos-que-utilizan-son-seguros",
+    "category": "Proceso y Técnicas de Limpieza",
+    "questions": [
+      "¿Los productos que utilizan son seguros para niños y mascotas?"
+    ],
+    "answer": "Totalmente. Trabajamos con productos profesionales de pH neutro, biodegradables, totalmente seguros una vez finalizado el proceso."
+  },
+  {
+    "id": "el-producto-de-limpieza-deja-algun",
+    "category": "Proceso y Técnicas de Limpieza",
+    "questions": [
+      "¿El producto de limpieza deja algún olor fuerte o químico en la casa después del servicio?"
+    ],
+    "answer": "Para nada. Utilizamos productos con aromas muy suaves y frescos que desaparecen rápidamente, dejando el ambiente limpio sin olores molestos a químicos."
+  },
+  {
+    "id": "sirve-este-lavado-tambien-para-desinfectar",
+    "category": "Proceso y Técnicas de Limpieza",
+    "questions": [
+      "¿Sirve este lavado también para desinfectar y eliminar ácaros o malos olores?"
+    ],
+    "answer": "¡Ese es uno de nuestros mayores fuertes! La combinación de la acción mecánica, la temperatura del agua y los bactericidas elimina ácaros, alérgenos y neutraliza los malos olores incrustados (humedad, mascotas, tabaco)."
+  },
+  {
+    "id": "el-sistema-que-usan-puede-encoger",
+    "category": "Proceso y Técnicas de Limpieza",
+    "questions": [
+      "¿El sistema que usan puede encoger, desteñir o dañar las fibras de la tapicería?"
+    ],
+    "answer": "No. Antes de aplicar cualquier producto, realizamos una prueba de solidez del color en una zona oculta y seleccionamos el agente químico adecuado según el tipo de fibra (algodón, poliéster, microfibra, etc.)."
+  },
+  {
+    "id": "tratan-las-manchas-dificiles-como-aceite",
+    "category": "Proceso y Técnicas de Limpieza",
+    "questions": [
+      "¿Tratan las manchas difíciles (como aceite o café) con algún producto previo antes de la limpieza general?"
+    ],
+    "answer": "Sí. Aplicamos un pretratamiento localizado con desmanchadores específicos según la naturaleza de la mancha (orgánica, grasa, etc.) para ablandarla antes de pasar la máquina de inyección-extracción."
+  },
+  {
+    "id": "los-cojines-y-respaldos-sueltos-tambien",
+    "category": "Proceso y Técnicas de Limpieza",
+    "questions": [
+      "¿Los cojines y respaldos sueltos también se limpian por ambas caras?"
+    ],
+    "answer": "¡Por supuesto! Desmontamos todos los cojines y respaldos que sean móviles para lavarlos de forma íntegra por todas sus caras y rincones."
+  },
+  {
+    "id": "cuanto-tiempo-dura-aproximadamente-el-proceso",
+    "category": "Logística y Tiempos",
+    "questions": [
+      "¿Cuánto tiempo dura aproximadamente el proceso de lavado del sofá en casa?"
+    ],
+    "answer": "Por lo general, un sofá de tamaño estándar toma entre 1 hora y media y 2 horas y media, dependiendo de lo castigado que esté y su tamaño."
+  },
+  {
+    "id": "tengo-que-desmontar-o-mover-algo",
+    "category": "Logística y Tiempos",
+    "questions": [
+      "¿Tengo que desmontar o mover algo del salón antes de que lleguen, o ustedes se encargan de todo?"
+    ],
+    "answer": "No tienes que preocuparte por nada pesado. Solo te pedimos que retires objetos decorativos, mantas o cojines pequeños. Nosotros nos encargamos de mover el sofá si es necesario para acceder a los alrededores."
+  },
+  {
+    "id": "cuanto-tiempo-tarda-el-sofa-en",
+    "category": "Logística y Tiempos",
+    "questions": [
+      "¿Cuánto tiempo tarda el sofá en secarse por completo después de la limpieza?"
+    ],
+    "answer": "El tiempo de secado estimado oscila entre 6 a 24 horas, dependiendo de la ventilación de la estancia, la humedad ambiental y el grosor del acolchado del sofá."
+  },
+  {
+    "id": "se-puede-usar-el-sofa-mientras",
+    "category": "Logística y Tiempos",
+    "questions": [
+      "¿Se puede usar el sofá mientras se está secando o hay que esperar a que esté 100% seco?"
+    ],
+    "answer": "Recomendamos no sentarse hasta que esté completamente seco para evitar marcarlo o fijar humedad residual. Si es estrictamente necesario, puedes colocar una sábana limpia encima, pero es mejor dejarlo reposar."
+  },
+  {
+    "id": "trabajan-tambien-los-fines-de-semana",
+    "category": "Logística y Tiempos",
+    "questions": [
+      "¿Trabajan también los fines de semana o solo entre semana?"
+    ],
+    "answer": "Principalmente operamos de lunes a sábado, adaptándonos en la medida de lo posible a los horarios que mejor le convengan a tu familia."
+  },
+  {
+    "id": "con-cuanta-antelacion-necesito-reservar-la",
+    "category": "Logística y Tiempos",
+    "questions": [
+      "¿Con cuánta antelación necesito reservar la cita para asegurar el día que me viene bien?"
+    ],
+    "answer": "Lo ideal es avisarnos con 48 a 72 horas de antelación, especialmente si quieres reservar para un viernes o un sábado, que son los días con mayor demanda."
+  },
+  {
+    "id": "que-pasa-si-el-dia-de",
+    "category": "Logística y Tiempos",
+    "questions": [
+      "¿Qué pasa si el día de la cita tengo que cancelarla o cambiarla a última hora?"
+    ],
+    "answer": "Entendemos que pueden surgir imprevistos de fuerza mayor. Solo te pedimos que nos avises con al menos unas horas de antelación para poder reorganizar la ruta sin inconvenientes."
+  },
+  {
+    "id": "que-ocurre-si-alguna-mancha-no",
+    "category": "Garantía y Profesionalidad",
+    "questions": [
+      "¿Qué ocurre si alguna mancha no sale del todo después del servicio?"
+    ],
+    "answer": "Si una mancha está arraigada en la fibra desde hace años o ha dañado el color original del tejido (decoloración), te lo advertimos antes de empezar. Si es una mancha tratable y persiste, revisamos el área en el momento para intentar un segundo pase."
+  },
+  {
+    "id": "ofrecen-algun-tipo-de-garantia-de",
+    "category": "Garantía y Profesionalidad",
+    "questions": [
+      "¿Ofrecen algún tipo de garantía de satisfacción si el resultado no es el esperado?"
+    ],
+    "answer": "Sí, trabajamos bajo un estándar de máxima exigencia. Si hay algún detalle que no haya quedado bien por un despiste nuestro, volvemos a revisarlo sin coste adicional."
+  },
+  {
+    "id": "el-personal-que-acude-a-domicilio",
+    "category": "Garantía y Profesionalidad",
+    "questions": [
+      "¿El personal que acude a domicilio es empleado propio de la empresa o subcontratado?"
+    ],
+    "answer": "Todo nuestro personal es propio, está debidamente formado en técnicas de lavado textil y cuenta con amplia experiencia en el sector."
+  },
+  {
+    "id": "tienen-seguro-de-responsabilidad-civil-por",
+    "category": "Garantía y Profesionalidad",
+    "questions": [
+      "¿Tienen seguro de responsabilidad civil por si ocurre algún desperfecto en casa o con el mobiliario?"
+    ],
+    "answer": "Sí, contamos con un seguro de responsabilidad civil en regla que cubre cualquier eventualidad imprevista durante la prestación del servicio en tu domicilio."
+  },
+  {
+    "id": "tienen-experiencia-limpiando-este-tipo-especifico",
+    "category": "Garantía y Profesionalidad",
+    "questions": [
+      "¿Tienen experiencia limpiando este tipo específico de tejido (terciopelo, lino, piel sintética, etc.)?"
+    ],
+    "answer": "¡Claro que sí! Tratamos desde microfibras comunes y tapicerías aquaclean hasta tejidos delicados como el terciopelo o pieles sintéticas, aplicando las técnicas de cepillado y succión adecuadas para cada uno."
+  },
+  {
+    "id": "tambien-limpian-las-fundas-si-son",
+    "category": "Servicios Adicionales y Mantenimiento",
+    "questions": [
+      "¿También limpian las fundas si son desmontables o es mejor no quitarlas?"
+    ],
+    "answer": "Si las fundas son desmontables y aptas para lavadora, puedes lavarlas tú, pero nuestro sistema lava todo el bloque estructurado (incluyendo espuma y costuras internas) donde se acumula el verdadero foco de ácaros y suciedad que la lavadora no alcanza. Lo ideal es lavar el sofá montado."
+  },
+  {
+    "id": "ofrecen-algun-servicio-de-proteccion-antimanchas",
+    "category": "Servicios Adicionales y Mantenimiento",
+    "questions": [
+      "¿Ofrecen algún servicio de protección antimanchas o hidrófugo para después de la limpieza?"
+    ],
+    "answer": "Sí, disponemos de tratamientos protectores opcionales que se aplican al terminar el secado para crear una capa invisible que repele líquidos y facilita futuras limpiezas."
+  },
+  {
+    "id": "ademas-del-sofa-aprovechan-para-limpiar",
+    "category": "Servicios Adicionales y Mantenimiento",
+    "questions": [
+      "¿Además del sofá, aprovechan para limpiar los cojines decorativos que vienen con él o se cobran aparte?"
+    ],
+    "answer": "Los cojines pequeños de adorno que van a juego con el sofá suelen incluirse en el pack general si van tapizados en la misma tela, ¡así todo queda impecable!"
+  },
+  {
+    "id": "limpian-tambien-sillones-individuales-o-solo",
+    "category": "Servicios Adicionales y Mantenimiento",
+    "questions": [
+      "¿Limpian también sillones individuales o solo sofás grandes?"
+    ],
+    "answer": "¡Limpiamos todo tipo de asientos tapizados! Sillas de comedor, butacas, orejeros, pufs y sillones relax individuales."
+  },
+  {
+    "id": "hacen-descuentos-si-aprovecho-para-limpiar",
+    "category": "Servicios Adicionales y Mantenimiento",
+    "questions": [
+      "¿Hacen descuentos si aprovecho para limpiar el colchón o las alfombras el mismo día?"
+    ],
+    "answer": "Sí, al desplazar nuestro equipo técnico al domicilio, ofrecemos tarifas combinadas muy ventajosas si aprovechas para limpiar colchones, alfombras o sillas en la misma visita."
+  },
+  {
+    "id": "tienen-servicio-de-limpieza-de-sofas",
+    "category": "Servicios Adicionales y Mantenimiento",
+    "questions": [
+      "¿Tienen servicio de limpieza de sofás de piel o solo de tela?"
+    ],
+    "answer": "Realizamos ambos servicios. En el caso de la piel, utilizamos limpiadores nutritivos especiales que limpian los poros sin cuartearla y finalizamos con una crema hidratante protectora."
+  },
+  {
+    "id": "que-recomendaciones-me-dan-para-mantener",
+    "category": "Dudas sobre el Cuidado Posterior",
+    "questions": [
+      "¿Qué recomendaciones me dan para mantener el sofá limpio durante más tiempo en casa?"
+    ],
+    "answer": "Te aconsejamos pasar la aspiradora de forma semanal para retirar el polvo superficial, evitar comer en el sofá sin protección y actuar rápido con papel absorbente si se derrama algún líquido, sin frotar con fuerza."
+  },
+  {
+    "id": "puedo-pasar-la-aspiradora-normal-al",
+    "category": "Dudas sobre el Cuidado Posterior",
+    "questions": [
+      "¿Puedo pasar la aspiradora normal al día siguiente de la limpieza?"
+    ],
+    "answer": "Es mejor esperar a que el sofá esté 100% seco antes de pasarle la aspiradora, lo cual suele ser a las 24 horas de haber terminado el servicio."
+  },
+  {
+    "id": "es-recomendable-usar-algun-spray-repelente",
+    "category": "Dudas sobre el Cuidado Posterior",
+    "questions": [
+      "¿Es recomendable usar algún spray repelente de polvo después de que se seque?"
+    ],
+    "answer": "No es estrictamente necesario si el sofá ha quedado bien tratado, pero si lo deseas, puedes usar productos específicos repelentes de uso textil siempre que sean de calidad neutra."
+  },
+  {
+    "id": "que-debo-hacer-si-se-me",
+    "category": "Dudas sobre el Cuidado Posterior",
+    "questions": [
+      "¿Qué debo hacer si se me cae una mancha justo el día después de que lo limpien?"
+    ],
+    "answer": "Absorbe el líquido inmediatamente con papel de cocina haciendo presión (sin frotar) y, si queda cerco, puedes limpiar suavemente con un paño húmedo con un toque de jabón neutro. ¡Al estar limpio, la mancha saldrá mucho más fácil!"
+  },
+  {
+    "id": "a-los-cuantos-meses-recomiendan-repetir",
+    "category": "Dudas sobre el Cuidado Posterior",
+    "questions": [
+      "¿A los cuántos meses recomiendan repetir una limpieza profunda de mantenimiento?"
+    ],
+    "answer": "Recomendamos realizar una limpieza técnica profunda al menos una vez al año, o cada 6 meses si hay mascotas en casa, niños pequeños o un uso muy intensivo del salón."
+  },
+  {
+    "id": "afecta-en-algo-a-la-humedad",
+    "category": "Dudas sobre el Cuidado Posterior",
+    "questions": [
+      "¿Afecta en algo a la humedad de la habitación o del salón el proceso de secado?"
+    ],
+    "answer": "La cantidad de agua residual que queda en el ambiente es mínima, pero en días muy fríos o cerrados puede aumentar ligeramente la sensación de humedad."
+  },
+  {
+    "id": "necesito-dejar-alguna-ventana-abierta-para",
+    "category": "Dudas sobre el Cuidado Posterior",
+    "questions": [
+      "¿Necesito dejar alguna ventana abierta para ayudar a que circule el aire y seque antes?"
+    ],
+    "answer": "¡Exacto! Es muy recomendable dejar una ventana entreabierta o encender la calefacción/aire acondicionado a temperatura moderada para favorecer la corriente y acelerar notablemente el secado."
+  },
+  {
+    "id": "me-pueden-enviar-un-recordatorio-por",
+    "category": "Dudas sobre el Cuidado Posterior",
+    "questions": [
+      "¿Me pueden enviar un recordatorio por WhatsApp o mensaje cuando se acerque la fecha de la cita?"
+    ],
+    "answer": "Por supuesto. El día anterior a la cita te escribimos para confirmarte la franja horaria de llegada de nuestro técnico y recordarte los detalles."
+  },
+  {
+    "id": "que-pasa-si-mi-perro-o",
+    "category": "Casos Extremos, Mascotas y Olores",
+    "questions": [
+      "¿Qué pasa si mi perro o gato se ha orinado varias veces en el mismo cojín del sofá?"
+    ],
+    "answer": "Aplicamos un tratamiento enzimático específico que destruye las moléculas de ácido úrico, no solo tapando el olor, sino neutralizándolo desde la base del relleno."
+  },
+  {
+    "id": "se-pueden-eliminar-por-completo-las",
+    "category": "Casos Extremos, Mascotas y Olores",
+    "questions": [
+      "¿Se pueden eliminar por completo las manchas y pelos de mascotas incrustados en la tela?"
+    ],
+    "answer": "Sí. Utilizamos cepillos de fricción especiales y boquillas de alta succión diseñadas precisamente para desprender y arrastrar todo el pelo acumulado en las costuras."
+  },
+  {
+    "id": "tienen-solucion-los-sofas-que-huelen",
+    "category": "Casos Extremos, Mascotas y Olores",
+    "questions": [
+      "¿Tienen solución los sofás que huelen a humedad por haber estado guardados en un trastero?"
+    ],
+    "answer": "Perfectamente. El lavado técnico con bactericidas y una correcta fase de secado con ventilación eliminan por completo el olor a humedad y moho superficial."
+  },
+  {
+    "id": "que-ocurre-si-el-sofa-tiene",
+    "category": "Casos Extremos, Mascotas y Olores",
+    "questions": [
+      "¿Qué ocurre si el sofá tiene manchas de sangre seca de hace meses?"
+    ],
+    "answer": "Las tratamos con productos específicos desproteinizados antes de la inyección-extracción. Muchas salen por completo, aunque si la tela ha sufrido una oxidación profunda, te lo advertimos antes de empezar."
+  },
+  {
+    "id": "se-pueden-quitar-las-manchas-de",
+    "category": "Casos Extremos, Mascotas y Olores",
+    "questions": [
+      "¿Se pueden quitar las manchas de bolígrafo o rotulador permanente de los niños?"
+    ],
+    "answer": "Las de bolígrafo (tinta) suelen salir muy bien con disolventes técnicos controlados. Los rotuladores permanentes (indelebles) son más complejos y pueden dejar una ligera sombra, pero intentamos minimizarla al máximo sin dañar el tejido."
+  },
+  {
+    "id": "es-posible-limpiar-un-sofa-que",
+    "category": "Casos Extremos, Mascotas y Olores",
+    "questions": [
+      "¿Es posible limpiar un sofá que se ha manchado con vómito?"
+    ],
+    "answer": "Sí, es un servicio de higienización urgente muy habitual. Desinfectamos en profundidad, eliminamos los restos orgánicos y aplicamos desodorizante bactericida para que quede impecable y sin rastro de olor."
+  },
+  {
+    "id": "que-hacen-si-el-sofa-tiene",
+    "category": "Casos Extremos, Mascotas y Olores",
+    "questions": [
+      "¿Qué hacen si el sofá tiene cercos de haber intentado limpiarlo yo mismo con productos de supermercado?"
+    ],
+    "answer": "Es muy común. Esos cercos suelen ser restos de jabón seco que no se aclararon. Nuestro proceso de inyección y aclarado profundo disuelve esos residuos y unifica de nuevo el tono de la tela."
+  },
+  {
+    "id": "el-humo-del-tabaco-muy-impregnado",
+    "category": "Casos Extremos, Mascotas y Olores",
+    "questions": [
+      "¿El humo del tabaco muy impregnado en las fibras del sofá se quita con la limpieza?"
+    ],
+    "answer": "Sí, los productos desodorizantes profesionales que inyectamos neutralizan los compuestos volátiles del humo del tabaco, devolviendo un olor neutro y fresco al salón."
+  },
+  {
+    "id": "se-puede-limpiar-un-sofa-que",
+    "category": "Casos Extremos, Mascotas y Olores",
+    "questions": [
+      "¿Se puede limpiar un sofá que tiene manchas de grasa de comida o aceite de coche?"
+    ],
+    "answer": "Sí, aplicamos desengrasantes textiles específicos que ablandan la grasa antes de la succión con la máquina de inyección-extracción."
+  },
+  {
+    "id": "las-manchas-de-humedad-o-puntos",
+    "category": "Casos Extremos, Mascotas y Olores",
+    "questions": [
+      "¿Las manchas de humedad o puntos negros de moho por condensación desaparecen?"
+    ],
+    "answer": "Las manchas superficiales de moho se eliminan con tratamientos antifúngicos. Si el moho ha podrido o manchado químicamente la fibra de forma permanente, mejoramos el aspecto visual pero puede quedar una ligera marca."
+  },
+  {
+    "id": "se-pueden-limpiar-los-sofas-de",
+    "category": "Tipos de Tejidos y Materiales Delicados",
+    "questions": [
+      "¿Se pueden limpiar los sofás de terciopelo sin que se aplasten o estropeen los pelitos?"
+    ],
+    "answer": "Sí, requiere una técnica muy delicada con cepillado en dirección contraria tras el secado y productos específicos para que el terciopelo recupere su brillo y textura original."
+  },
+  {
+    "id": "los-sofas-de-lino-natural-encogen",
+    "category": "Tipos de Tejidos y Materiales Delicados",
+    "questions": [
+      "¿Los sofás de lino natural encogen al mojarse durante la limpieza?"
+    ],
+    "answer": "El lino es delicado y tiende a contraerse si se empapa en exceso. Por eso, utilizamos la técnica de humedad controlada y secado rápido para evitar cualquier deformación."
+  },
+  {
+    "id": "como-se-limpian-los-sofas-de",
+    "category": "Tipos de Tejidos y Materiales Delicados",
+    "questions": [
+      "¿Cómo se limpian los sofás de polipiel o cuerina que están agrietándose?"
+    ],
+    "answer": "Se limpian con productos de PH muy suave mediante paños de microfibra (sin saturar de agua) y se finaliza con un acondicionador que hidrata la superficie sintética."
+  },
+  {
+    "id": "atienden-sofas-de-alcantara-o-microfibra",
+    "category": "Tipos de Tejidos y Materiales Delicados",
+    "questions": [
+      "¿Atienden sofás de Alcántara o microfibra acanalada?"
+    ],
+    "answer": "¡Claro que sí! Son materiales fantásticos que responden muy bien a la inyección-extracción, recuperando una suavidad increíble tras retirar la suciedad acumulada."
+  },
+  {
+    "id": "que-pasa-si-mi-sofa-combina",
+    "category": "Tipos de Tejidos y Materiales Delicados",
+    "questions": [
+      "¿Qué pasa si mi sofá combina tela en la estructura y detalles de cuero en los reposabrazos?"
+    ],
+    "answer": "Adaptamos el tratamiento por zonas: aplicamos inyección-extracción en la parte textil y limpieza en seco/hidratación en los apliques de cuero de forma diferenciada."
+  },
+  {
+    "id": "se-pueden-lavar-los-sofas-de",
+    "category": "Tipos de Tejidos y Materiales Delicados",
+    "questions": [
+      "¿Se pueden lavar los sofás de lana o mezclas de lana virgen?"
+    ],
+    "answer": "Sí, pero empleando obligatoriamente agua tibia/fría y jabones de pH neutro específicos para lana para evitar que el tejido enfurezca o se apelmace."
+  },
+  {
+    "id": "los-hilos-metalizados-o-bordados-decorativos",
+    "category": "Tipos de Tejidos y Materiales Delicados",
+    "questions": [
+      "¿Los hilos metalizados o bordados decorativos del sofá corren peligro con la máquina?"
+    ],
+    "answer": "No si se trabaja con cuidado. Los revisamos previamente; los hilos sintéticos o metalizados aguantan perfectamente el proceso de lavado estándar."
+  },
+  {
+    "id": "que-hacen-con-las-etiquetas-del",
+    "category": "Tipos de Tejidos y Materiales Delicados",
+    "questions": [
+      "¿Qué hacen con las etiquetas del fabricante que están cosidas al sofá?"
+    ],
+    "answer": "Las respetamos por completo. De hecho, a menudo las consultamos antes de empezar para ver la composición exacta recomendada por el fabricante."
+  },
+  {
+    "id": "se-limpian-igual-los-sofas-vintage",
+    "category": "Tipos de Tejidos y Materiales Delicados",
+    "questions": [
+      "¿Se limpian igual los sofás vintage o antiguos de herencia familiar?"
+    ],
+    "answer": "Requieren un tacto mucho más artesanal. Reducimos la presión de la máquina y usamos menor caudal de agua para proteger los rellenos antiguos de lana, plumas o crin vegetal."
+  },
+  {
+    "id": "tratan-sofas-de-exterior-o-de",
+    "category": "Tipos de Tejidos y Materiales Delicados",
+    "questions": [
+      "¿Tratan sofás de exterior o de jardín (terrazas, porches)?"
+    ],
+    "answer": "Sí, siempre que estén bajo cubierta o sean aptos para intemperie. Es ideal limpiarlos al inicio o final de la temporada de verano para retirar polvo, polen y humedad acumulada."
+  },
+  {
+    "id": "necesitan-toma-de-corriente-o-agua",
+    "category": "Aspectos Operativos y Logísticos Avanzados",
+    "questions": [
+      "¿Necesitan toma de corriente o agua caliente en casa para conectar sus máquinas?"
+    ],
+    "answer": "Solo necesitamos un enchufe convencional de 220V cerca. Nuestras máquinas profesionales de inyección-extracción calientan el agua de manera autónoma si es necesario."
+  },
+  {
+    "id": "manchan-el-suelo-o-las-paredes",
+    "category": "Aspectos Operativos y Logísticos Avanzados",
+    "questions": [
+      "¿Manchan el suelo o las paredes de alrededor al utilizar la máquina de agua?"
+    ],
+    "answer": "Para nada. Somos extremadamente limpios: colocamos protectores o jarras bajo los elementos y controlamos la pulverización para que el agua no salpique fuera del perímetro del sofá."
+  },
+  {
+    "id": "que-pasa-si-vivo-en-un",
+    "category": "Aspectos Operativos y Logísticos Avanzados",
+    "questions": [
+      "¿Qué pasa si vivo en un piso alto sin ascensor o con un portal muy estrecho?"
+    ],
+    "answer": "No hay problema. Nuestras máquinas son portátiles, compactas y fáciles de transportar por cualquier escalera o rellano sin molestar a los vecinos."
+  },
+  {
+    "id": "pueden-hacer-el-servicio-en-un",
+    "category": "Aspectos Operativos y Logísticos Avanzados",
+    "questions": [
+      "¿Pueden hacer el servicio en un local comercial, oficina o despacho fuera del horario laboral?"
+    ],
+    "answer": "Sí, nos adaptamos a horarios de tarde, noche o fines de semana para oficinas, clínicas o salas de espera donde no se puede interrumpir la actividad diurna."
+  },
+  {
+    "id": "que-ocurre-si-el-sofa-esta",
+    "category": "Aspectos Operativos y Logísticos Avanzados",
+    "questions": [
+      "¿Qué ocurre si el sofá está en una planta baja o sótano con poca ventilación?"
+    ],
+    "answer": "En esos casos, recomendamos encarecidamente dejar un ventilador o un deshumidificador portátil encendido, o bien abrir puertas cruzadas para agilizar el secado al faltar corriente de aire natural."
+  },
+  {
+    "id": "cuantos-tecnicos-acuden-normalmente-a-realizar",
+    "category": "Aspectos Operativos y Logísticos Avanzados",
+    "questions": [
+      "¿Cuántos técnicos acuden normalmente a realizar la limpieza a domicilio?"
+    ],
+    "answer": "Habitualmente acude un técnico especialista cualificado, que se encarga de todo el proceso de forma autónoma, rápida y ordenada."
+  },
+  {
+    "id": "tengo-que-vaciar-los-arcones-o",
+    "category": "Aspectos Operativos y Logísticos Avanzados",
+    "questions": [
+      "¿Tengo que vaciar los arcones o cajones si mi sofá tiene espacio de almacenamiento inferior?"
+    ],
+    "answer": "Es preferible que retires objetos de valor o ropa guardada en los arcones para evitar que la humedad ambiental del proceso afecte a lo que hay dentro."
+  },
+  {
+    "id": "se-puede-utilizar-el-sofa-parcialmente",
+    "category": "Aspectos Operativos y Logísticos Avanzados",
+    "questions": [
+      "¿Se puede utilizar el sofá parcialmente (por ejemplo, sentarse solo en un lado mientras seca el otro)?"
+    ],
+    "answer": "No es aconsejable, ya que el agua migra por capilaridad durante el secado y puedes dejar marcas de presión o rodales irregulares. ¡Es mejor esperar a que seque por completo de manera uniforme!"
+  },
+  {
+    "id": "que-hacen-si-al-mover-el",
+    "category": "Aspectos Operativos y Logísticos Avanzados",
+    "questions": [
+      "¿Qué hacen si al mover el sofá encuentran mucha suciedad acumulada debajo en el suelo?"
+    ],
+    "answer": "Siempre dejamos el perímetro limpio, y si el suelo está accesible al mover el sofá, le pasamos una pasada rápida con la aspiradora o mopa para dejarlo mejor que como lo encontramos."
+  },
+  {
+    "id": "se-desplazan-a-segundas-residencias-o",
+    "category": "Aspectos Operativos y Logísticos Avanzados",
+    "questions": [
+      "¿Se desplazan a segundas residencias o casas de campo apartadas?"
+    ],
+    "answer": "Sí, realizamos rutas fuera de los cascos urbanos principales. Solo concretamos previamente el desplazamiento si se encuentra a una distancia muy considerable."
+  },
+  {
+    "id": "ofrecen-contratos-de-mantenimiento-periodico-para",
+    "category": "Facturación, Empresa y Garantías Comerciales",
+    "questions": [
+      "¿Ofrecen contratos de mantenimiento periódico para empresas (hoteles, restaurantes, clínicas)?"
+    ],
+    "answer": "Sí, disponemos de planes de limpieza trimestrales o semestrales para negocios con alto tránsito de público a precios muy ventajosos."
+  },
+  {
+    "id": "puedo-regalar-una-limpieza-de-sofa",
+    "category": "Facturación, Empresa y Garantías Comerciales",
+    "questions": [
+      "¿Puedo regalar una limpieza de sofá a un familiar mediante un bono o tarjeta regalo?"
+    ],
+    "answer": "¡Es una gran idea! Emitimos bonos regalo digitales personalizados para que puedas sorprendérselo a tus padres o amigos en su cumpleaños o mudanza."
+  },
+  {
+    "id": "que-datos-necesitan-de-mi-empresa",
+    "category": "Facturación, Empresa y Garantías Comerciales",
+    "questions": [
+      "¿Qué datos necesitan de mi empresa para emitir una factura intracomunitaria o con recargo de equivalencia?"
+    ],
+    "answer": "Necesitamos el nombre fiscal completo, el CIF/NIF, la dirección fiscal exacta y el régimen fiscal aplicable para generarla correctamente desde nuestro sistema de gestión."
+  },
+  {
+    "id": "que-pasa-si-tengo-una-reclamacion",
+    "category": "Facturación, Empresa y Garantías Comerciales",
+    "questions": [
+      "¿Qué pasa si tengo una reclamación formal sobre el servicio prestado?"
+    ],
+    "answer": "Disponemos de hojas de reclamaciones oficiales a disposición del cliente y un canal de atención directa de gerencia para resolver cualquier incidencia en menos de 24 horas."
+  },
+  {
+    "id": "aceptan-pagos-fraccionados-o-aplazados-para",
+    "category": "Facturación, Empresa y Garantías Comerciales",
+    "questions": [
+      "¿Aceptan pagos fraccionados o aplazados para presupuestos grandes de colectividades?"
+    ],
+    "answer": "Para particulares el pago es al contado o tarjeta al finalizar; para grandes presupuestos de empresas o comunidades, estudiamos condiciones de pago personalizadas."
+  },
+  {
+    "id": "trabajan-con-seguros-de-hogar-en",
+    "category": "Facturación, Empresa y Garantías Comerciales",
+    "questions": [
+      "¿Trabajan con seguros de hogar en caso de inundaciones o siniestros que afecten al sofá?"
+    ],
+    "answer": "Sí, podemos emitir informes técnicos de peritaje y presupuestos homologados para que los presentes a tu compañía aseguradora y te reembolsen el costo del lavado."
+  },
+  {
+    "id": "tienen-tarifas-especiales-para-comunidades-de",
+    "category": "Facturación, Empresa y Garantías Comerciales",
+    "questions": [
+      "¿Tienen tarifas especiales para comunidades de vecinos, residencias o centros de día?"
+    ],
+    "answer": "Sí, aplicamos escalas de descuento por volumen cuando se trata de limpiar lotes grandes de sillones o sofás comunitarios en un mismo edificio."
+  },
+  {
+    "id": "puedo-cancelar-o-modificar-una-cita",
+    "category": "Facturación, Empresa y Garantías Comerciales",
+    "questions": [
+      "¿Puedo cancelar o modificar una cita corporativa de última hora si cierra el local?"
+    ],
+    "answer": "Entendemos la dinámica empresarial. Pedimos un margen de 24 horas para reprogramar sin penalización económica alguna."
+  },
+  {
+    "id": "emiten-certificados-de-desinfeccion-validos-para",
+    "category": "Facturación, Empresa y Garantías Comerciales",
+    "questions": [
+      "¿Emiten certificados de desinfección válidos para inspecciones de sanidad en hostelería?"
+    ],
+    "answer": "Sí, al finalizar trabajos en hoteles o restaurantes, entregamos un certificado que acredita el tratamiento bactericida y antiácaros aplicado al mobiliario tapizado."
+  },
+  {
+    "id": "como-garantizan-la-discrecion-y-profesionalidad",
+    "category": "Facturación, Empresa y Garantías Comerciales",
+    "questions": [
+      "¿Cómo garantizan la discreción y profesionalidad del operario en domicilios particulares?"
+    ],
+    "answer": "Todo nuestro equipo pasa por filtros de selección estrictos, firma acuerdos de confidencialidad y acude debidamente identificado con uniforme corporativo."
+  },
+  {
+    "id": "es-bueno-colocar-fundas-protectoras-elasticas",
+    "category": "Consejos Técnicos y Prevención Posterior",
+    "questions": [
+      "¿Es bueno colocar fundas protectoras elásticas encima del sofá recién limpio?"
+    ],
+    "answer": "Solo cuando esté 100% seco. Si pones una funda elástica con el sofá húmedo, atraparás la humedad y propiciarás la aparición de hongos o mal olor."
+  },
+  {
+    "id": "dana-el-sol-directo-de-la",
+    "category": "Consejos Técnicos y Prevención Posterior",
+    "questions": [
+      "¿Daña el sol directo de la ventana al color del sofá después de lavarlo?"
+    ],
+    "answer": "El sol directo no daña la limpieza en sí, pero los rayos UV decoloran las fibras con el tiempo. Recomendamos usar estores o cortinas en las horas de máxima insolación."
+  },
+  {
+    "id": "se-puede-usar-un-secador-de",
+    "category": "Consejos Técnicos y Prevención Posterior",
+    "questions": [
+      "¿Se puede usar un secador de pelo para secar una mancha puntual que me acabo de hacer?"
+    ],
+    "answer": "Con cuidado y a temperatura media-baja sí, manteniendo una distancia prudente para no quemar o fundir las fibras sintéticas de la tapicería."
+  },
+  {
+    "id": "por-que-a-veces-al-secarse",
+    "category": "Consejos Técnicos y Prevención Posterior",
+    "questions": [
+      "¿Por qué a veces al secarse el sofá quedan pequeños cercos de agua en los bordes?"
+    ],
+    "answer": "Se debe al fenómeno de \"aureola\" o migración de suciedad interna hacia el borde al evaporarse el agua. Si ocurre, se pasa un paño húmedo rápido y desaparece por completo."
+  },
+  {
+    "id": "es-recomendable-cepillar-el-sofa-en",
+    "category": "Consejos Técnicos y Prevención Posterior",
+    "questions": [
+      "¿Es recomendable cepillar el sofá en seco semanalmente?"
+    ],
+    "answer": "Sí, con un cepillo de cerdas suaves ayuda a levantar el polvo superficial y revitaliza la dirección del pelo en tejidos como la chenilla o el terciopelo."
+  },
+  {
+    "id": "que-tipo-de-aspirador-es-mejor",
+    "category": "Consejos Técnicos y Prevención Posterior",
+    "questions": [
+      "¿Qué tipo de aspirador es mejor pasarle al sofá en casa?"
+    ],
+    "answer": "Uno que cuente con boquilla de tapicerías (plana y con felpa) y que tenga una potencia de succión moderada-alta para no estirar las costuras."
+  },
+  {
+    "id": "se-pueden-usar-toallitas-humedas-de",
+    "category": "Consejos Técnicos y Prevención Posterior",
+    "questions": [
+      "¿Se pueden usar toallitas húmedas de bebé para limpiar una mancha rápida en el sofá?"
+    ],
+    "answer": "Para una emergencia de última hora sirven, pero ¡cuidado! Muchas llevan aceites o lociones que dejan cercos grasos difíciles de quitar después. Es mejor agua con una gota de jabón neutro."
+  },
+  {
+    "id": "afecta-la-calefaccion-por-suelo-radiante",
+    "category": "Consejos Técnicos y Prevención Posterior",
+    "questions": [
+      "¿Afecta la calefacción por suelo radiante al proceso de secado del sofá?"
+    ],
+    "answer": "¡Al contrario! Le beneficia enormemente, ya que el calor que asciende desde el suelo acelera de forma natural y muy uniforme el secado de la parte inferior del cojín."
+  },
+  {
+    "id": "es-aconsejable-dar-la-vuelta-a",
+    "category": "Consejos Técnicos y Prevención Posterior",
+    "questions": [
+      "¿Es aconsejable dar la vuelta a los cojines del asiento de vez en cuando?"
+    ],
+    "answer": "¡Totalmente! Intercambiar los cojines de posición cada pocos meses ayuda a que el desgaste del relleno y de la tela sea homogéneo en todo el sofá."
+  },
+  {
+    "id": "que-debo-hacer-si-noto-que",
+    "category": "Consejos Técnicos y Prevención Posterior",
+    "questions": [
+      "¿Qué debo hacer si noto que el sofá pierde firmeza en los asientos además de estar sucio?"
+    ],
+    "answer": "Aunque nosotros nos centramos en la limpieza técnica y lavado profundo, podemos aconsejarte sobre cómo rellenar de nuevo las espumas o derivarte con un tapicero artesano si necesita reparación estructural."
+  }
+]

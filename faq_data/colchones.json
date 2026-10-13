@@ -1,0 +1,803 @@
+[
+  {
+    "id": "cuanto-cuesta-limpiar-un-colchon-a",
+    "category": "Presupuesto, Tarifas y Facturación",
+    "questions": [
+      "¿Cuánto cuesta limpiar un colchón a domicilio?"
+    ],
+    "answer": "El precio varía según el tamaño del colchón (individual, de matrimonio. Siempre te damos un presupuesto cerrado en cuanto nos indiques las medidas."
+  },
+  {
+    "id": "el-precio-de-la-limpieza-varia",
+    "category": "Presupuesto, Tarifas y Facturación",
+    "questions": [
+      "¿El precio de la limpieza varía si el colchón es de una o dos caras?"
+    ],
+    "answer": "No, nuestra tarifa estándar siempre incluye el lavado integral de ambas caras del colchón, además de los laterales y el perímetro."
+  },
+  {
+    "id": "el-desplazamiento-a-domicilio-esta-incluido",
+    "category": "Presupuesto, Tarifas y Facturación",
+    "questions": [
+      "¿El desplazamiento a domicilio está incluido en el precio o se cobra aparte?"
+    ],
+    "answer": "El desplazamiento está incluido dentro de nuestra zona habitual de cobertura. Te avisamos previamente si te encuentras fuera del radio base."
+  },
+  {
+    "id": "el-iva-esta-incluido-en-la",
+    "category": "Presupuesto, Tarifas y Facturación",
+    "questions": [
+      "¿El IVA está incluido en la tarifa que me comunican?"
+    ],
+    "answer": "Nuestros presupuestos estándar están calculados para servicios a particulares, y te detallamos el desglose exacto según la modalidad de pago que prefieras utilizar al finalizar el trabajo."
+  },
+  {
+    "id": "que-metodos-de-pago-aceptan-en",
+    "category": "Presupuesto, Tarifas y Facturación",
+    "questions": [
+      "¿Qué métodos de pago aceptan en el domicilio?"
+    ],
+    "answer": "Trabajamos preferiblemente con efectivo al finalizar el servicio para agilizar la entrega y la salida del técnico hacia el siguiente domicilio. El pago con tarjeta por TPV móvil lo reservamos bajo aviso previo, ya que los sistemas bancarios a veces demoran la autorización o hay poca señal en el domicilio"
+  },
+  {
+    "id": "emiten-factura-legal-por-el-servicio",
+    "category": "Presupuesto, Tarifas y Facturación",
+    "questions": [
+      "¿Emiten factura legal por el servicio de limpieza del colchón?"
+    ],
+    "answer": "Para particulares emitimos un recibo o justificante de servicio conforme se ha realizado el trabajo. Si es para una empresa y necesitas factura fiscal reglada, me pasas los datos y te la gestionamos"
+  },
+  {
+    "id": "hay-cargos-extra-si-el-colchon",
+    "category": "Presupuesto, Tarifas y Facturación",
+    "questions": [
+      "¿Hay cargos extra si el colchón tiene manchas muy difíciles de sangre o humedad?"
+    ],
+    "answer": "El tratamiento de manchas orgánicas habituales está incluido. Solo se presupuesta un extra si el colchón requiere un rescate químico extremo por daños masivos, avisándote antes de empezar."
+  },
+  {
+    "id": "hacen-descuentos-si-se-limpian-varios",
+    "category": "Presupuesto, Tarifas y Facturación",
+    "questions": [
+      "¿Hacen descuentos si se limpian varios colchones en la misma casa?"
+    ],
+    "answer": "¡Sí! Al desplazar nuestro equipo técnico, aplicamos tarifas reducidas o packs promocionales a partir del segundo colchón (ideal para casas con varias habitaciones)."
+  },
+  {
+    "id": "ofrecen-bonos-o-tarifas-especiales-para",
+    "category": "Presupuesto, Tarifas y Facturación",
+    "questions": [
+      "¿Ofrecen bonos o tarifas especiales para hoteles, hostales o apartamentos turísticos?"
+    ],
+    "answer": "Sí, disponemos de tarifas especiales por volumen para alojamientos turísticos y planes de mantenimiento periódico."
+  },
+  {
+    "id": "puedo-contratar-el-servicio-como-un",
+    "category": "Presupuesto, Tarifas y Facturación",
+    "questions": [
+      "¿Puedo contratar el servicio como un regalo para otra persona?"
+    ],
+    "answer": "Sí, emitimos bonos regalo digitales personalizados para que puedas encargárselo a un familiar o amigo."
+  },
+  {
+    "id": "que-metodo-utilizan-para-limpiar-un",
+    "category": "Proceso Técnico, Salud y Ácaros",
+    "questions": [
+      "¿Qué método utilizan para limpiar un colchón en profundidad?",
+      "¿Cómo funciona la limpieza de colchones?"
+    ],
+    "answer": "Utilizamos un sistema combinado de aspiración industrial de alta potencia (para extraer polvo y ácaros secos) seguido de inyección-extracción con agua caliente y productos bactericidas."
+  },
+  {
+    "id": "los-productos-que-utilizan-son-seguros",
+    "category": "Proceso Técnico, Salud y Ácaros",
+    "questions": [
+      "¿Los productos que utilizan son seguros para la salud?"
+    ],
+    "answer": "Totalmente. Trabajamos con productos profesionales de pH neutro, hipoalergénicos, biodegradables y totalmente seguros para personas y mascotas."
+  },
+  {
+    "id": "queda-algun-olor-quimico-fuerte-en",
+    "category": "Proceso Técnico, Salud y Ácaros",
+    "questions": [
+      "¿Queda algún olor químico fuerte en la habitación después de limpiar el colchón?"
+    ],
+    "answer": "No. Usamos desodorizantes de aroma muy suave y fresco que desaparecen rápidamente, dejando el ambiente limpio y sin olores molestos."
+  },
+  {
+    "id": "sirve-este-lavado-para-eliminar-los",
+    "category": "Proceso Técnico, Salud y Ácaros",
+    "questions": [
+      "¿Sirve este lavado para eliminar los ácaros del polvo y sus alérgenos?"
+    ],
+    "answer": "¡Es su función principal! La combinación de temperatura, succión profunda y agentes acaricidas elimina hasta el 99% de ácaros, reduciendo drásticamente las alergias respiratorias."
+  },
+  {
+    "id": "se-eliminan-los-malos-olores-acumulados",
+    "category": "Proceso Técnico, Salud y Ácaros",
+    "questions": [
+      "¿Se eliminan los malos olores acumulados en el colchón (sudor, humedad, mascotas)?"
+    ],
+    "answer": "Sí, neutralizamos los compuestos orgánicos volátiles que causan el mal olor, devolviendo al colchón una frescura total."
+  },
+  {
+    "id": "el-sistema-de-inyeccion-extraccion-puede",
+    "category": "Proceso Técnico, Salud y Ácaros",
+    "questions": [
+      "¿El sistema de inyección-extracción puede dañar los materiales internos del colchón?"
+    ],
+    "answer": "No. Controlamos rigurosamente el nivel de humedad para que el agua actúe en la superficie y la capa de acogida sin inundar el núcleo de muelles o espumas sensibles."
+  },
+  {
+    "id": "tratan-las-manchas-de-sudor-amarillentas",
+    "category": "Proceso Técnico, Salud y Ácaros",
+    "questions": [
+      "¿Tratan las manchas de sudor amarillentas que aparecen con el tiempo?"
+    ],
+    "answer": "Sí, aplicamos agentes blanqueantes y desoxidantes seguros para desvanecer o eliminar por completo los cercos amarillos de sudor."
+  },
+  {
+    "id": "que-hacen-con-las-manchas-de",
+    "category": "Proceso Técnico, Salud y Ácaros",
+    "questions": [
+      "¿Qué hacen con las manchas de sangre seca en el colchón?"
+    ],
+    "answer": "Las tratamos con productos enzimáticos específicos que descomponen las proteínas de la sangre antes de la inyección-extracción para lograr el mejor resultado posible."
+  },
+  {
+    "id": "se-pueden-eliminar-las-manchas-de",
+    "category": "Proceso Técnico, Salud y Ácaros",
+    "questions": [
+      "¿Se pueden eliminar las manchas de orina (de niños o mascotas)?"
+    ],
+    "answer": "Sí, aplicamos tratamientos enzimáticos que rompen el ácido úrico, eliminando tanto la mancha visual como el olor profundo a orina."
+  },
+  {
+    "id": "ayuda-este-servicio-a-prevenir-la",
+    "category": "Proceso Técnico, Salud y Ácaros",
+    "questions": [
+      "¿Ayuda este servicio a prevenir la aparición de hongos y moho?"
+    ],
+    "answer": "Sí, la higienización incluye componentes fungicidas y un secado adecuado que previene la proliferación de moho por condensación."
+  },
+  {
+    "id": "se-pueden-limpiar-colchones-de-espuma",
+    "category": "Tipos de Colchones y Materiales",
+    "questions": [
+      "¿Se pueden limpiar colchones de espuma viscoelástica (visco)?"
+    ],
+    "answer": "Sí, tratamos la viscoelástica con un control estricto de humedad para no alterar sus propiedades de adaptabilidad ni dañar el material."
+  },
+  {
+    "id": "atienden-colchones-de-muelles-ensacados",
+    "category": "Tipos de Colchones y Materiales",
+    "questions": [
+      "¿Atienden colchones de muelles ensacados?"
+    ],
+    "answer": "Perfectamente. Los muelles ensacados soportan muy bien el proceso de inyección-extracción y quedan impecables."
+  },
+  {
+    "id": "limpian-colchones-de-latex-natural-o",
+    "category": "Tipos de Colchones y Materiales",
+    "questions": [
+      "¿Limpian colchones de látex natural o sintético?"
+    ],
+    "answer": "Sí, pero con extrema precaución. El látex es muy delicado con la humedad, por lo que utilizamos un sistema de secado exprés y menor caudal de agua."
+  },
+  {
+    "id": "que-pasa-con-los-colchones-antiguos",
+    "category": "Tipos de Colchones y Materiales",
+    "questions": [
+      "¿Qué pasa con los colchones antiguos de lana o algodón tradicionales?"
+    ],
+    "answer": "Requieren un proceso más artesanal y tiempos de secado más prolongados debido al grosor de su relleno natural, pero se pueden higienizar con éxito."
+  },
+  {
+    "id": "se-pueden-limpiar-colchones-ortopedicos-o",
+    "category": "Tipos de Colchones y Materiales",
+    "questions": [
+      "¿Se pueden limpiar colchones ortopédicos o especiales para hospitales en domicilio?"
+    ],
+    "answer": "Sí, aplicamos protocolos de desinfección de grado clínico ideales para este tipo de soportes de descanso."
+  },
+  {
+    "id": "tratan-colchones-infantiles-o-de-cuna",
+    "category": "Tipos de Colchones y Materiales",
+    "questions": [
+      "¿Tratan colchones infantiles o de cuna?"
+    ],
+    "answer": "¡Por supuesto! De hecho, es muy recomendable mantener higienizados los colchones de los más pequeños para cuidar su sistema respiratorio."
+  },
+  {
+    "id": "se-limpian-igual-los-colchones-individuales",
+    "category": "Tipos de Colchones y Materiales",
+    "questions": [
+      "¿Se limpian igual los colchones individuales pequeños que los king size?"
+    ],
+    "answer": "El proceso técnico es idéntico, pero el tiempo de ejecución y la cantidad de producto varían según las dimensiones de la superficie."
+  },
+  {
+    "id": "que-ocurre-si-mi-colchon-tiene",
+    "category": "Tipos de Colchones y Materiales",
+    "questions": [
+      "¿Qué ocurre si mi colchón tiene una funda fija con acolchado especial?"
+    ],
+    "answer": "Se lava todo el conjunto montado. La máquina penetra a través de los acolchados para extraer la suciedad interna que la superficie absorbe."
+  },
+  {
+    "id": "se-pueden-limpiar-colchones-redondos-o",
+    "category": "Tipos de Colchones y Materiales",
+    "questions": [
+      "¿Se pueden limpiar colchones redondos o de formas irregulares?"
+    ],
+    "answer": "Sí, nuestras herramientas de succión manual se adaptan a cualquier geometría de colchón sin problema."
+  },
+  {
+    "id": "atienden-colchones-nauticos-de-barcos-o",
+    "category": "Tipos de Colchones y Materiales",
+    "questions": [
+      "¿Atienden colchones náuticos (de barcos o yates)?"
+    ],
+    "answer": "Sí, realizamos servicios especiales en embarcaciones y caravanas donde la humedad suele ser un problema recurrente."
+  },
+  {
+    "id": "cuanto-tiempo-dura-el-proceso-de",
+    "category": "Logística, Tiempos y Secado",
+    "questions": [
+      "¿Cuánto tiempo dura el proceso de limpieza de un colchón?"
+    ],
+    "answer": "Aproximadamente entre 45 y 75 minutos por colchón, dependiendo de su tamaño y del nivel de suciedad acumulada."
+  },
+  {
+    "id": "tengo-que-mover-el-colchon-o",
+    "category": "Logística, Tiempos y Secado",
+    "questions": [
+      "¿Tengo que mover el colchón o desmontar la cama antes de que lleguen?"
+    ],
+    "answer": "Solo te pedimos que retires la ropa de cama (sábanas y fundas). Nosotros nos encargamos de voltear o apartar el colchón si es necesario para acceder a ambos lados."
+  },
+  {
+    "id": "cuanto-tiempo-tarda-el-colchon-en",
+    "category": "Logística, Tiempos y Secado",
+    "questions": [
+      "¿Cuánto tiempo tarda el colchón en secarse por completo después del lavado?"
+    ],
+    "answer": "El tiempo de secado oscila entre 6 y 12 horas, dependiendo de la ventilación de la habitación, la humedad ambiental y el grosor del colchón."
+  },
+  {
+    "id": "se-puede-dormir-en-el-colchon",
+    "category": "Logística, Tiempos y Secado",
+    "questions": [
+      "¿Se puede dormir en el colchón la misma noche de la limpieza?"
+    ],
+    "answer": "Solo si está 100% seco al tocarlo. Si aún se nota ligeramente húmedo, es preferible esperar a la mañana siguiente para evitar fijar humedad."
+  },
+  {
+    "id": "que-puedo-hacer-para-acelerar-el",
+    "category": "Logística, Tiempos y Secado",
+    "questions": [
+      "¿Qué puedo hacer para acelerar el secado del colchón en casa?"
+    ],
+    "answer": "Dejar la ventana abierta para crear corriente, encender el aire acondicionado en modo seco o colocar un ventilador enfocado hacia el colchón."
+  },
+  {
+    "id": "se-puede-usar-una-sabana-bajera",
+    "category": "Logística, Tiempos y Secado",
+    "questions": [
+      "¿Se puede usar una sábana bajera impermeable mientras termina de secar?"
+    ],
+    "answer": "No es aconsejable, ya que bloquearía la salida natural de la humedad residual. Es mejor dejar el colchón al aire libre."
+  },
+  {
+    "id": "necesitan-toma-de-agua-especial-en",
+    "category": "Logística, Tiempos y Secado",
+    "questions": [
+      "¿Necesitan toma de agua especial en la vivienda?"
+    ],
+    "answer": "No, solo un enchufe convencional de 220V para conectar nuestra maquinaria profesional."
+  },
+  {
+    "id": "manchan-el-suelo-de-la-habitacion",
+    "category": "Logística, Tiempos y Secado",
+    "questions": [
+      "¿Manchan el suelo de la habitación o la tarima flotante al lavar el colchón?"
+    ],
+    "answer": "Para nada. Colocamos protectores impermeables bajo el colchón y controlamos el agua para que no escurra al suelo."
+  },
+  {
+    "id": "trabajan-en-fines-de-semana-para",
+    "category": "Logística, Tiempos y Secado",
+    "questions": [
+      "¿Trabajan en fines de semana para no interferir con mi horario laboral?"
+    ],
+    "answer": "Sí, operamos de lunes a sábado, adaptándonos al horario que mejor te convenga."
+  },
+  {
+    "id": "con-cuanta-antelacion-debo-reservar-la",
+    "category": "Logística, Tiempos y Secado",
+    "questions": [
+      "¿Con cuánta antelación debo reservar la cita para limpiar los colchones?"
+    ],
+    "answer": "Lo ideal es avisar con 48 a 72 horas de antelación, especialmente si buscas hueco para un viernes o un sábado."
+  },
+  {
+    "id": "que-hacen-si-un-colchon-tiene",
+    "category": "Casos Extremos y Situaciones Especiales",
+    "questions": [
+      "¿Qué hacen si un colchón tiene una plaga de chinches de cama?"
+    ],
+    "answer": "¿En qué parte de la casa los has visto? ¡Sí, nosotros ofrecemos el servicio especializado de eliminación de chinches! Para estos casos no sirve un lavado convencional, por lo que aplicamos un tratamiento térmico profesional con vapor seco de alta temperatura que destruye los insectos y sus huevos de forma ecológica, sin químicos agresivos, dejándolo todo completamente higienizado"
+  },
+  {
+    "id": "se-puede-recuperar-un-colchon-que",
+    "category": "Casos Extremos y Situaciones Especiales",
+    "questions": [
+      "¿Se puede recuperar un colchón que se ha mojado por una gotera o inundación?"
+    ],
+    "answer": "No se puede porque su interior ya esta afectado"
+  },
+  {
+    "id": "que-ocurre-si-el-colchon-tiene",
+    "category": "Casos Extremos y Situaciones Especiales",
+    "questions": [
+      "¿Qué ocurre si el colchón tiene manchas de café o tinta de bolígrafo?"
+    ],
+    "answer": "Aplicamos disolventes y desmanchadores específicos antes de la succión. La tinta suele mejorar notablemente aunque a veces deja una mínima sombra."
+  },
+  {
+    "id": "se-pueden-limpiar-colchones-que-han",
+    "category": "Casos Extremos y Situaciones Especiales",
+    "questions": [
+      "¿Se pueden limpiar colchones que han estado almacenados en un local húmedo o cochera?"
+    ],
+    "answer": "Sí, eliminamos el olor a rancio y las esporas superficiales de moho con bactericidas potentes y un secado intensivo."
+  },
+  {
+    "id": "que-hacer-si-mi-mascota-se",
+    "category": "Casos Extremos y Situaciones Especiales",
+    "questions": [
+      "¿Qué hacer si mi mascota se ha subido y ha vomitado en el colchón?"
+    ],
+    "answer": "Es un caso de higienización urgente muy común. Retiramos los restos, aplicamos desinfectante enzimático y el colchón queda como nuevo y sin olor."
+  },
+  {
+    "id": "eliminan-las-manchas-de-pintura-o",
+    "category": "Casos Extremos y Situaciones Especiales",
+    "questions": [
+      "¿Eliminan las manchas de pintura o pegamento accidental en la tela del colchón?"
+    ],
+    "answer": "Depende del compuesto químico, pero intentamos disolverlo con productos técnicos inocuos para el tejido exterior."
+  },
+  {
+    "id": "que-pasa-si-el-colchon-tiene",
+    "category": "Casos Extremos y Situaciones Especiales",
+    "questions": [
+      "¿Qué pasa si el colchón tiene más de 10 años y nunca se ha limpiado?"
+    ],
+    "answer": "Saldrá muchísima suciedad acumulada (piel muerta, ácaros). La mejoría en higiene y frescor será radical desde el primer momento."
+  },
+  {
+    "id": "se-pueden-limpiar-colchones-que-estan",
+    "category": "Casos Extremos y Situaciones Especiales",
+    "questions": [
+      "¿Se pueden limpiar colchones que están en literas altas de difícil acceso?"
+    ],
+    "answer": "Sí, nuestros operarios se adaptan a espacios reducidos o literas sin problema, desmontando o trabajando en altura con seguridad."
+  },
+  {
+    "id": "atienden-colchones-ubicados-en-caravanas-autocaravanas",
+    "category": "Casos Extremos y Situaciones Especiales",
+    "questions": [
+      "¿Atienden colchones ubicados en caravanas, autocaravanas o furgonetas camper?"
+    ],
+    "answer": "Sí, nos desplazamos donde esté el vehículo para realizar la limpieza in situ."
+  },
+  {
+    "id": "que-ocurre-si-al-terminar-la",
+    "category": "Casos Extremos y Situaciones Especiales",
+    "questions": [
+      "¿Qué ocurre si al terminar la limpieza detectamos que la mancha no salió del todo por desgaste del tejido?"
+    ],
+    "answer": "Te lo explicamos con total transparencia antes de empezar y valoramos un segundo pase si el tejido lo tolera."
+  },
+  {
+    "id": "cada-cuanto-tiempo-se-recomienda-limpiar",
+    "category": "Mantenimiento y Cuidados Posteriores",
+    "questions": [
+      "¿Cada cuánto tiempo se recomienda limpiar un colchón profesionalmente?"
+    ],
+    "answer": "Se recomienda realizar una limpieza y desinfección profunda al menos una vez al año, o cada 6 meses si hay alergias severas o mascotas."
+  },
+  {
+    "id": "es-bueno-pasar-la-aspiradora-al",
+    "category": "Mantenimiento y Cuidados Posteriores",
+    "questions": [
+      "¿Es bueno pasar la aspiradora al colchón de forma casera?"
+    ],
+    "answer": "Sí, pasar la aspiradora convencional una vez al mes ayuda a retirar el polvo superficial y los ácaros muertos."
+  },
+  {
+    "id": "se-deben-usar-protectores-de-colchon",
+    "category": "Mantenimiento y Cuidados Posteriores",
+    "questions": [
+      "¿Se deben usar protectores de colchón transpirables?"
+    ],
+    "answer": "¡Absolutamente! Un buen protector impermeable pero transpirable alarga la vida útil del colchón y evita que el sudor llegue al tejido interno."
+  },
+  {
+    "id": "es-recomendable-voltear-el-colchon-de",
+    "category": "Mantenimiento y Cuidados Posteriores",
+    "questions": [
+      "¿Es recomendable voltear el colchón de posición periódicamente?"
+    ],
+    "answer": "Sí, girarlo de cabeza a pies y de arriba a abajo (si es de doble cara) cada 3 o 4 meses ayuda a un desgaste homogéneo."
+  },
+  {
+    "id": "se-puede-ventilar-el-colchon-quitando",
+    "category": "Mantenimiento y Cuidados Posteriores",
+    "questions": [
+      "¿Se puede ventilar el colchón quitando la ropa de cama a diario?"
+    ],
+    "answer": "Es una gran costumbre; dejar la cama sin hacer durante 30 minutos al despertar ayuda a evaporar la humedad corporal nocturna."
+  },
+  {
+    "id": "es-aconsejable-usar-perfumes-o-ambientadores",
+    "category": "Mantenimiento y Cuidados Posteriores",
+    "questions": [
+      "¿Es aconsejable usar perfumes o ambientadores directamente sobre el colchón?"
+    ],
+    "answer": "No es recomendable, ya que muchos llevan aceites que ensucian la tela o atraen humedad y polvo."
+  },
+  {
+    "id": "que-pasa-si-le-cae-agua",
+    "category": "Mantenimiento y Cuidados Posteriores",
+    "questions": [
+      "¿Qué pasa si le cae agua limpia al colchón de forma accidental un día normal?"
+    ],
+    "answer": "Presiona con papel absorbente o toallas secas para retirar el exceso y deja la ventana abierta para que seque rápido."
+  },
+  {
+    "id": "se-puede-usar-la-plancha-o",
+    "category": "Mantenimiento y Cuidados Posteriores",
+    "questions": [
+      "¿Se puede usar la plancha o vaporizador casero para quitar arrugas del colchón?"
+    ],
+    "answer": "No es necesario ni aconsejable, ya que puedes quemar los tratamientos ignífugos o el acolchado sintético superficial."
+  },
+  {
+    "id": "los-rayos-del-sol-directo-desinfectan",
+    "category": "Mantenimiento y Cuidados Posteriores",
+    "questions": [
+      "¿Los rayos del sol directo desinfectan el colchón si lo saco al balcón?"
+    ],
+    "answer": "Ayudan a secar humedad superficial, pero no eliminan los ácaros internos ni la suciedad acumulada en el fondo del acolchado."
+  },
+  {
+    "id": "como-se-si-mi-colchon-necesita",
+    "category": "Mantenimiento y Cuidados Posteriores",
+    "questions": [
+      "¿Cómo sé si mi colchón necesita una limpieza urgente?"
+    ],
+    "answer": "Si notas picores al acostarte, congestión nasal matutina, o ves cercos visibles de sudor y manchas, es el momento idóneo."
+  },
+  {
+    "id": "el-personal-que-acude-a-limpiar",
+    "category": "Empresa, Garantías y Logística Comercial",
+    "questions": [
+      "¿El personal que acude a limpiar el colchón es de plantilla propia?"
+    ],
+    "answer": "Sí, son técnicos propios formados específicamente en higienización textil y de descanso."
+  },
+  {
+    "id": "tienen-seguro-de-responsabilidad-civil-por",
+    "category": "Empresa, Garantías y Logística Comercial",
+    "questions": [
+      "¿Tienen seguro de responsabilidad civil por cualquier imprevisto?"
+    ],
+    "answer": "Sí, contamos con un seguro en regla que cubre cualquier eventualidad en el domicilio del cliente."
+  },
+  {
+    "id": "ofrecen-garantia-de-satisfaccion-en-la",
+    "category": "Empresa, Garantías y Logística Comercial",
+    "questions": [
+      "¿Ofrecen garantía de satisfacción en la limpieza de colchones?"
+    ],
+    "answer": "Sí, si hay algún detalle de limpieza que no cumple con nuestros estándares por un despiste, lo revisamos sin coste."
+  },
+  {
+    "id": "puedo-cancelar-o-cambiar-mi-cita",
+    "category": "Empresa, Garantías y Logística Comercial",
+    "questions": [
+      "¿Puedo cancelar o cambiar mi cita de limpieza con poca antelación?"
+    ],
+    "answer": "Pedimos un margen mínimo de un día para reorganizar la ruta técnica sin inconvenientes."
+  },
+  {
+    "id": "que-datos-necesito-facilitar-para-que",
+    "category": "Empresa, Garantías y Logística Comercial",
+    "questions": [
+      "¿Qué datos necesito facilitar para que me emitan una factura de empresa?"
+    ],
+    "answer": "Nombre fiscal, NIF/CIF y domicilio fiscal completo."
+  },
+  {
+    "id": "atienden-pedidos-urgentes-para-el-mismo",
+    "category": "Empresa, Garantías y Logística Comercial",
+    "questions": [
+      "¿Atienden pedidos urgentes para el mismo día?"
+    ],
+    "answer": "Sujeto a disponibilidad de la ruta diaria, intentamos encajar urgencias por imprevistos (como vómitos o accidentes con líquidos)."
+  },
+  {
+    "id": "trabajan-con-administradores-de-fincas-o",
+    "category": "Empresa, Garantías y Logística Comercial",
+    "questions": [
+      "¿Trabajan con administradores de fincas o residencias geriátricas?"
+    ],
+    "answer": "Sí, realizamos campañas de higienización de camas para colectividades e instituciones."
+  },
+  {
+    "id": "emiten-certificados-de-desinfeccion-validos-para",
+    "category": "Empresa, Garantías y Logística Comercial",
+    "questions": [
+      "¿Emiten certificados de desinfección válidos para normativas sanitarias?"
+    ],
+    "answer": "Sí, podemos emitir certificados técnicos de tratamiento bactericida e higiénico para negocios."
+  },
+  {
+    "id": "como-puedo-solicitar-un-presupuesto-rapido",
+    "category": "Empresa, Garantías y Logística Comercial",
+    "questions": [
+      "¿Cómo puedo solicitar un presupuesto rápido sin llamar por teléfono?"
+    ],
+    "answer": "Puedes mandarnos una foto del colchón y sus medidas, y te damos precio al momento."
+  },
+  {
+    "id": "disponen-de-hojas-de-reclamaciones-oficiales",
+    "category": "Empresa, Garantías y Logística Comercial",
+    "questions": [
+      "¿Disponen de hojas de reclamaciones oficiales a disposición del cliente?"
+    ],
+    "answer": "Sí, cumplimos con todas las normativas vigentes de consumo en España."
+  },
+  {
+    "id": "que-temperatura-alcanza-el-agua-que",
+    "category": "Detalles Técnicos Avanzados",
+    "questions": [
+      "¿Qué temperatura alcanza el agua que utiliza la máquina de inyección-extracción?"
+    ],
+    "answer": "Trabajamos con agua templada/caliente controlada (entre 40°C y 60°C) para disolver la grasa sin dañar las fibras textiles."
+  },
+  {
+    "id": "los-productos-eliminan-las-esporas-de",
+    "category": "Detalles Técnicos Avanzados",
+    "questions": [
+      "¿Los productos eliminan las esporas de hongos invisibles?"
+    ],
+    "answer": "Sí, los bactericidas de uso profesional tienen espectro fungicida que neutraliza esporas latentes."
+  },
+  {
+    "id": "se-pueden-limpiar-colchones-con-tratamientos",
+    "category": "Detalles Técnicos Avanzados",
+    "questions": [
+      "¿Se pueden limpiar colchones con tratamientos ignífugos especiales (hoteles)?"
+    ],
+    "answer": "Sí, nuestros productos respetan y no desactivan las propiedades ignífugas de los tejidos certificados."
+  },
+  {
+    "id": "la-maquina-deja-residuos-jabonosos-pegajosos",
+    "category": "Detalles Técnicos Avanzados",
+    "questions": [
+      "¿La máquina deja residuos jabonosos pegajosos en la tela del colchón?"
+    ],
+    "answer": "No, realizamos una fase exhaustiva de aclarado mediante succión pura para retirar el 100% del jabón utilizado."
+  },
+  {
+    "id": "que-potencia-de-succion-tienen-sus",
+    "category": "Detalles Técnicos Avanzados",
+    "questions": [
+      "¿Qué potencia de succión tienen sus equipos de extracción?"
+    ],
+    "answer": "Utilizamos extractores profesionales de doble motor que generan una depresión muy alta, garantizando que el colchón quede solo con humedad residual mínima."
+  },
+  {
+    "id": "los-bordes-y-costuras-del-colchon",
+    "category": "Detalles Técnicos Avanzados",
+    "questions": [
+      "¿Los bordes y costuras del colchón también reciben tratamiento?"
+    ],
+    "answer": "Sí, las costuras perimetrales son los nidos principales de acumulación de polvo; pasamos boquillas específicas de precisión por todo el reborde."
+  },
+  {
+    "id": "que-diferencia-hay-entre-limpiar-un",
+    "category": "Detalles Técnicos Avanzados",
+    "questions": [
+      "¿Qué diferencia hay entre limpiar un colchón en seco y con inyección-extracción?"
+    ],
+    "answer": "La limpieza en seco solo aspira polvo superficial; la inyección-extracción es el único método que lava, desincrusta y purifica el interior del acolchado."
+  },
+  {
+    "id": "se-pueden-limpiar-colchones-con-hilos",
+    "category": "Detalles Técnicos Avanzados",
+    "questions": [
+      "¿Se pueden limpiar colchones con hilos de plata o carbono antiestático?"
+    ],
+    "answer": "Sí, los hilos técnicos conductores de alta gama soportan perfectamente el proceso sin perder sus propiedades."
+  },
+  {
+    "id": "el-colchon-pierde-firmeza-tras-ser",
+    "category": "Detalles Técnicos Avanzados",
+    "questions": [
+      "¿El colchón pierde firmeza tras ser lavado con agua?"
+    ],
+    "answer": "No. Al secar por completo, los materiales recuperan exactamente la misma elasticidad y firmeza original."
+  },
+  {
+    "id": "se-puede-utilizar-ozono-de-forma",
+    "category": "Detalles Técnicos Avanzados",
+    "questions": [
+      "¿Se puede utilizar ozono de forma complementaria para desinfectar el colchón?"
+    ],
+    "answer": "En algunos casos avanzados o bajo petición, podemos complementar el servicio con choque de ozono para eliminar olores extremos en la estancia."
+  },
+  {
+    "id": "puedo-hacer-la-cama-justo-despues",
+    "category": "Preguntas Frecuentes del Día a Día",
+    "questions": [
+      "¿Puedo hacer la cama justo después de que se vayan los técnicos?"
+    ],
+    "answer": "Debes esperar a que el colchón esté completamente seco. Hacer la cama con humedad atrapada genera condensación y hongos."
+  },
+  {
+    "id": "es-normal-que-el-colchon-huela",
+    "category": "Preguntas Frecuentes del Día a Día",
+    "questions": [
+      "¿Es normal que el colchón huela un poco a limpio/desinfectante los primeros días?"
+    ],
+    "answer": "Sí, un aroma limpio y tenue que se disipa por completo a las pocas horas de ventilar la habitación."
+  },
+  {
+    "id": "tengo-que-limpiar-tambien-la-base",
+    "category": "Preguntas Frecuentes del Día a Día",
+    "questions": [
+      "¿Tengo que limpiar también la base tapizada o el canapé?"
+    ],
+    "answer": "Si la base está tapizada en tela, también podemos limpiarla en el mismo servicio con un pequeño suplemento."
+  },
+  {
+    "id": "los-acaros-mueren-al-instante-con",
+    "category": "Preguntas Frecuentes del Día a Día",
+    "questions": [
+      "¿Los ácaros mueren al instante con vuestro proceso?"
+    ],
+    "answer": "Sí, mueren tanto por el choque térmico y químico como por la extracción mecánica que los extrae del interior."
+  },
+  {
+    "id": "que-hago-si-se-mancha-el",
+    "category": "Preguntas Frecuentes del Día a Día",
+    "questions": [
+      "¿Qué hago si se mancha el colchón a la semana de haberlo limpiado?"
+    ],
+    "answer": "Al estar limpio por dentro, absorber el líquido con papel y dar un toque con agua y jabón neutro hará que la mancha salga sin esfuerzo."
+  },
+  {
+    "id": "puedo-aspirar-el-colchon-al-dia",
+    "category": "Preguntas Frecuentes del Día a Día",
+    "questions": [
+      "¿Puedo aspirar el colchón al día siguiente de la limpieza?"
+    ],
+    "answer": "Sí, una vez que estés seguro de que está 100% seco al tacto, puedes pasarle la aspiradora con total tranquilidad."
+  },
+  {
+    "id": "es-un-servicio-ruidoso-que-pueda",
+    "category": "Preguntas Frecuentes del Día a Día",
+    "questions": [
+      "¿Es un servicio ruidoso que pueda molestar a los vecinos?"
+    ],
+    "answer": "El ruido es similar al de una aspiradora industrial potente, pero dura poco tiempo y solo se realiza en horario diurno respetuoso."
+  },
+  {
+    "id": "cuanta-agua-le-entra-realmente-a",
+    "category": "Preguntas Frecuentes del Día a Día",
+    "questions": [
+      "¿Cuánta agua le entra realmente a un colchón durante la limpieza?"
+    ],
+    "answer": "Muy poca; la máquina pulveriza una bruma controlada y succiona de inmediato, por lo que el colchón no se \"inunda\" por dentro."
+  },
+  {
+    "id": "se-pueden-eliminar-los-cercos-de",
+    "category": "Preguntas Frecuentes del Día a Día",
+    "questions": [
+      "¿Se pueden eliminar los cercos de humedad antiguos que dejaron los niños?"
+    ],
+    "answer": "En la gran mayoría de los casos logramos desvanecerlos por completo o disimularlos notablemente."
+  },
+  {
+    "id": "por-que-es-mas-importante-limpiar",
+    "category": "Preguntas Frecuentes del Día a Día",
+    "questions": [
+      "¿Por qué es más importante limpiar el colchón que un sofá?"
+    ],
+    "answer": "Porque pasamos entre 7 y 8 horas diarias en contacto directo con él, respirando los ácaros y el polvo acumulado a pocos centímetros de las vías respiratorias."
+  },
+  {
+    "id": "que-garantia-tengo-de-que-el",
+    "category": "Casos Extremos de Clientes Exigentes",
+    "questions": [
+      "¿Qué garantía tengo de que el colchón no cogerá mal olor por secarse lento?"
+    ],
+    "answer": "Nuestros productos llevan agentes antibacterianos que evitan la fermentación durante el secado, garantizando un secado higiénico."
+  },
+  {
+    "id": "atienden-colchones-de-diseno-o-marcas",
+    "category": "Casos Extremos de Clientes Exigentes",
+    "questions": [
+      "¿Atienden colchones de diseño o marcas de alta gama (Tempur, Flex, Pikolin)?"
+    ],
+    "answer": "Sí, conocemos las especificaciones de las principales marcas del mercado y adaptamos la presión y productos a cada fabricante."
+  },
+  {
+    "id": "se-puede-fumar-en-la-habitacion",
+    "category": "Casos Extremos de Clientes Exigentes",
+    "questions": [
+      "¿Se puede fumar en la habitación mientras se limpia el colchón?"
+    ],
+    "answer": "Por seguridad y respeto al técnico, pedimos no fumar en la estancia durante la prestación del servicio."
+  },
+  {
+    "id": "pueden-limpiar-el-colchon-si-hay",
+    "category": "Casos Extremos de Clientes Exigentes",
+    "questions": [
+      "¿Pueden limpiar el colchón si hay personas durmiendo en la misma casa en otra habitación?"
+    ],
+    "answer": "¡Claro que sí! De hecho, no interrumpimos para nada el funcionamiento del resto de la vivienda."
+  },
+  {
+    "id": "que-pasa-si-vivo-en-una",
+    "category": "Casos Extremos de Clientes Exigentes",
+    "questions": [
+      "¿Qué pasa si vivo en una zona de costa con mucha humedad ambiental?"
+    ],
+    "answer": "En zonas costeras húmedas, recomendamos encarecidamente utilizar un deshumidificador en la habitación durante las horas posteriores al lavado."
+  },
+  {
+    "id": "se-puede-desinfectar-la-almohada-junto",
+    "category": "Casos Extremos de Clientes Exigentes",
+    "questions": [
+      "¿Se puede desinfectar la almohada junto con el colchón?"
+    ],
+    "answer": "¡Sí! Aprovechamos para higienizar las almohadas de fibra o plumas en el mismo paquete, dejándolas totalmente renovadas."
+  },
+  {
+    "id": "los-productos-dejan-residuos-que-puedan",
+    "category": "Casos Extremos de Clientes Exigentes",
+    "questions": [
+      "¿Los productos dejan residuos que puedan dar alergia en la piel?"
+    ],
+    "answer": "No, nuestros jabones tienen certificación de aclarado total y son aptos para pieles atópicas o sensibles."
+  },
+  {
+    "id": "atienden-urgencias-los-domingos-o-dias",
+    "category": "Casos Extremos de Clientes Exigentes",
+    "questions": [
+      "¿Atienden urgencias los domingos o días festivos?"
+    ],
+    "answer": "Principalmente trabajamos de lunes a sábado, pero para urgencias justificadas de inundación o desastres valoramos la disponibilidad."
+  },
+  {
+    "id": "que-hago-si-tengo-dudas-sobre",
+    "category": "Casos Extremos de Clientes Exigentes",
+    "questions": [
+      "¿Qué hago si tengo dudas sobre cómo cuidar mi colchón después de la limpieza?"
+    ],
+    "answer": "Al finalizar el servicio, nuestro técnico te da pautas personalizadas y consejos de mantenimiento para tu modelo exacto."
+  },
+  {
+    "id": "por-que-deberia-contratar-a-vuestra",
+    "category": "Casos Extremos de Clientes Exigentes",
+    "questions": [
+      "¿Por qué debería contratar a vuestra empresa en lugar de comprar un spray de supermercado?"
+    ],
+    "answer": "Porque los sprays solo tapan el olor y humedecen la superficie. Nuestro lavado técnico extrae físicamente la suciedad, la piel muerta y los ácaros desde el fondo, logrando una verdadera desinfección profesional."
+  }
+]

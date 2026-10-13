@@ -1,0 +1,8 @@
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+httpx==0.27.2
+python-dotenv==1.0.1
+rapidfuzz==3.9.7
+nltk==3.10.3
+openai==3.27.0
+tzdata==2026.5
