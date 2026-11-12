@@ -1,0 +1,176 @@
+{
+  "_help": "One entry per service. 'patterns' detect it in a message (regex, lowercase). Only 'required' details are asked; the rest are recorded when the customer mentions them. 'ask' lists the order to ask in: a group's 'text' is used when all its details are missing, otherwise each missing detail's own 'question'. Detail types: photo, integer, number, boolean, text, choice. A detail's 'label' is shown on the summary card and also tells the rule-based reader (used when the AI is down) what customers call it - '3 plazas', 'sin chaise', '120 m²' - so keep their words in it. 'from_photo': true marks a detail a photo shows reliably (seats, chaise longue, colour, dirt level...): when the customer sends a photo, what it shows fills that detail in - unless the customer has said it, their words always win - so it isn't asked, and the price is worked out from it. The AI reads every marked detail it can see in the photo - counts of the items shown too - and only what it couldn't read is then asked. Sizes and measurements aren't marked: a photo can't measure.",
+  "_sources": {
+    "details": "client_reference.json: service_data",
+    "price_variables": "client_reference.json: pricing_rules",
+    "questions": "client's own wording - client_reference.json: wording, conversations",
+    "pending": "'toldos' (awnings) not added - the client hasn't confirmed whether it's in scope (client_reference.json: pending)"
+  },
+  "services": [
+    {
+      "key": "sofa",
+      "label": "sofá",
+      "patterns": ["\\bsof[aá]s?\\b"],
+      "faq_topic": "sofas",
+      "details": {
+        "photo": {"label": "foto", "type": "photo", "required": true,
+                  "question": "¿Nos podría mandar una foto del sofá, donde se vean bien las dimensiones y el nivel de suciedad?"},
+        "quantity": {"label": "cantidad de sofás", "from_photo": true, "type": "integer"},
+        "seats": {"label": "número de plazas", "type": "integer", "required": true, "from_photo": true,
+                  "question": "¿Cuántas plazas tiene el sofá?"},
+        "chaise_longue": {"label": "tiene chaise longue", "type": "boolean", "required": true, "from_photo": true,
+                          "question": "¿Tiene chaise longue?"},
+        "colour": {"label": "color de la tapicería", "type": "text", "from_photo": true},
+        "material": {"label": "material de la tapicería", "type": "text", "from_photo": true},
+        "dirt_level": {"label": "nivel de suciedad", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
+      },
+      "ask": [
+        {"details": ["photo"]},
+        {"details": ["seats", "chaise_longue"], "text": "¿Cuántas plazas tiene el sofá y tiene chaise longue?"}
+      ]
+    },
+    {
+      "key": "armchair",
+      "label": "sillón",
+      "patterns": ["\\bsill[oó]n(es)?\\b", "\\bbutacas?\\b"],
+      "faq_topic": "sofas",
+      "details": {
+        "photo": {"label": "foto", "type": "photo", "required": true,
+                  "question": "¿Nos podría mandar una foto del sillón, donde se vean bien las dimensiones y el nivel de suciedad?"},
+        "quantity": {"label": "cantidad de sillones", "from_photo": true, "type": "integer", "required": true,
+                     "question": "¿Cuántos sillones son?"},
+        "colour": {"label": "color de la tapicería", "type": "text", "from_photo": true},
+        "dirt_level": {"label": "nivel de suciedad", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
+      },
+      "ask": [
+        {"details": ["photo", "quantity"], "text": "¿Nos podría mandar una foto de los sillones, indicando también cuántos son?"}
+      ]
+    },
+    {
+      "key": "chairs",
+      "label": "sillas",
+      "patterns": ["\\bsillas?\\b"],
+      "faq_topic": "sofas",
+      "details": {
+        "photo": {"label": "foto", "type": "photo", "required": true,
+                  "question": "¿Nos podría mandar una foto de las sillas?"},
+        "quantity": {"label": "número de sillas", "from_photo": true, "type": "integer", "required": true,
+                     "question": "¿Cuántas sillas son?"},
+        "upholstery": {"label": "tapizado", "type": "choice",
+                       "choices": ["solo asiento", "tapizada entera", "tipo butaca con brazos tapizados"], "from_photo": true},
+        "dirt_level": {"label": "nivel de suciedad", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
+      },
+      "ask": [
+        {"details": ["photo", "quantity"], "text": "¿Nos podría mandar una foto de las sillas, indicando también cuántas son?"}
+      ]
+    },
+    {
+      "key": "mattress",
+      "label": "colchón",
+      "patterns": ["\\bcolch[oó]n(es)?\\b"],
+      "faq_topic": "colchones",
+      "details": {
+        "photo": {"label": "foto", "type": "photo", "required": true,
+                  "question": "¿Nos podría mandar una foto del colchón para ver su estado?"},
+        "quantity": {"label": "número de colchones", "from_photo": true, "type": "integer", "required": true,
+                     "question": "¿Cuántos colchones serían?"},
+        "size": {"label": "medida (cm)", "type": "choice", "choices": ["90", "105", "135", "150", "180"], "required": true,
+                 "question": "¿Qué medida tiene el colchón: 90, 105, 135, 150 o 180 cm?"},
+        "dirt_level": {"label": "nivel de suciedad", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
+      },
+      "ask": [
+        {"details": ["quantity", "size", "photo"],
+         "text": "¿Cuántos colchones serían y qué medida tienen: 90, 105, 135, 150 o 180 cm? Envíenos también una foto para ver su estado."}
+      ]
+    },
+    {
+      "key": "rug",
+      "label": "alfombra",
+      "patterns": ["\\balfombr\\w*"],
+      "faq_topic": "alfombras_moquetas",
+      "details": {
+        "photo": {"label": "foto", "type": "photo", "required": true,
+                  "question": "¿Nos podría mandar una foto de la alfombra?"},
+        "measurements": {"label": "medidas aproximadas (ancho x largo)", "type": "text", "required": true,
+                         "question": "¿Qué medidas aproximadas tiene la alfombra (ancho x largo)?"},
+        "quantity": {"label": "número de alfombras", "from_photo": true, "type": "integer"},
+        "material": {"label": "material", "from_photo": true, "type": "choice", "choices": ["sintética", "lana", "seda", "persa", "no lo sabe"],
+                     "required": true, "question": "¿Sabe de qué material es (sintética, lana, seda, persa...)?"},
+        "pet_urine": {"label": "orina u orines de mascotas", "type": "boolean", "required": true,
+                      "question": "¿Tiene orines de perro o gato?"},
+        "dirt_level": {"label": "estado o suciedad", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
+      },
+      "ask": [
+        {"details": ["photo", "measurements"], "text": "¿Nos podría mandar una foto de la alfombra junto con sus medidas aproximadas (ancho x largo)?"},
+        {"details": ["material", "pet_urine"], "text": "¿Sabe de qué material es (sintética, lana, seda, persa...)? ¿Tiene orines de perro o gato?"}
+      ]
+    },
+    {
+      "key": "office_carpet",
+      "label": "moqueta",
+      "patterns": ["\\bmoquet\\w*"],
+      "faq_topic": "alfombras_moquetas",
+      "details": {
+        "photo": {"label": "foto", "type": "photo"},
+        "square_metres": {"label": "metros cuadrados (m²)", "type": "number", "required": true,
+                          "question": "¿Cuántos metros cuadrados aproximados tiene la moqueta?"},
+        "colour": {"label": "color", "type": "text", "required": true, "from_photo": true,
+                   "question": "¿De qué color es la moqueta?"},
+        "dirt_level": {"label": "nivel de suciedad", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
+      },
+      "ask": [
+        {"details": ["square_metres", "colour"],
+         "text": "¿Cuántos metros cuadrados aproximados tiene la moqueta y de qué color es? Si puede, envíenos también alguna foto."}
+      ]
+    },
+    {
+      "key": "post_construction",
+      "label": "limpieza de fin de obra",
+      "patterns": ["\\bfin(al)? de obras?\\b", "\\bpost ?obras?\\b", "\\blimpieza de obras?\\b", "\\breformas?\\b"],
+      "faq_topic": null,
+      "details": {
+        "photo": {"label": "fotos", "type": "photo"},
+        "property_type": {"label": "tipo de inmueble", "type": "choice", "choices": ["piso", "casa", "local", "oficina", "otro"],
+                          "required": true, "question": "¿Qué tipo de inmueble es (piso, casa, local...)?"},
+        "surface_m2": {"label": "superficie en metros cuadrados (m²)", "type": "number", "required": true,
+                       "question": "¿Cuántos metros cuadrados aproximados tiene?"},
+        "condition": {"label": "estado actual", "type": "text", "from_photo": true},
+        "scope": {"label": "qué hay que limpiar", "type": "text"}
+      },
+      "ask": [
+        {"details": ["property_type", "surface_m2"], "text": "¿Qué tipo de inmueble es (piso, casa, local...) y cuántos metros cuadrados aproximados tiene? Si tiene fotos del estado actual, también nos ayudan."}
+      ]
+    },
+    {
+      "key": "bedbugs",
+      "label": "eliminación de chinches",
+      "patterns": ["\\bchinch\\w*"],
+      "faq_topic": "chinches",
+      "human_review": true,
+      "details": {
+        "photo": {"label": "fotos de picaduras o de la zona", "type": "photo"},
+        "rooms_affected": {"label": "habitaciones o camas afectadas", "type": "integer", "required": true,
+                           "question": "¿Cuántas habitaciones o camas están afectadas por las chinches, y tiene alguna foto de las picaduras o la zona?"},
+        "situation": {"label": "descripción de la situación", "type": "text"}
+      },
+      "ask": [{"details": ["rooms_affected"]}]
+    },
+    {
+      "key": "solar_panels",
+      "label": "limpieza de placas solares",
+      "patterns": ["\\b(placas?|paneles?|m[oó]dulos?) (solares?|fotovoltaic\\w*)", "\\bfotovoltaic\\w*"],
+      "faq_topic": null,
+      "details": {
+        "photo": {"label": "fotos", "type": "photo"},
+        "panels": {"label": "número de placas o superficie", "from_photo": true, "type": "text", "required": true,
+                   "question": "¿Cuántas placas son aproximadamente (o qué superficie ocupan)?"},
+        "accessibility": {"label": "acceso (tejado, altura, suelo...)", "from_photo": true, "type": "text", "required": true,
+                          "question": "¿Dónde están instaladas (tejado, suelo...) y cómo es el acceso?"}
+      },
+      "ask": [
+        {"details": ["panels", "accessibility"],
+         "text": "¿Cuántas placas son aproximadamente y dónde están instaladas (tejado, suelo...)? Si puede, envíenos también una foto."}
+      ]
+    }
+  ]
+}

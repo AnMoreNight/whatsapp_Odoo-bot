@@ -7,3 +7,4 @@ venv/
 faq_docx
 uvicorn.log
 test_questions.json
+data/

@@ -1,0 +1,116 @@
+[
+  {
+    "id": "el-iva-esta-incluido-en-el",
+    "category": "Preguntas Generales (Todos los Servicios)",
+    "questions": [
+      "¿El IVA está incluido en el presupuesto que me dan?",
+      "¿El IVA está incluido en la tarifa que me comunican?",
+      "¿El IVA está incluido en el presupuesto que me dan o hay que sumarlo después?"
+    ],
+    "answer": "¡Todos nuestros precios son finales y llevan el IVA incluido! No se llevará ninguna sorpresa al final del servicio."
+  },
+  {
+    "id": "el-desplazamiento-a-domicilio-esta-incluido",
+    "category": "Preguntas Generales (Todos los Servicios)",
+    "questions": [
+      "¿El desplazamiento a domicilio está incluido en el presupuesto?",
+      "¿El desplazamiento a domicilio está incluido en el precio o se cobra aparte?",
+      "¿El precio incluye el desplazamiento a domicilio o hay que pagar un extra por vivir fuera del centro?"
+    ],
+    "answer": "El desplazamiento está incluido dentro de nuestra zona habitual de cobertura y radio de trabajo. Si te encuentras en una zona muy alejada o en otra provincia, te lo avisamos previamente, pero sin sorpresas de última hora."
+  },
+  {
+    "id": "que-metodos-de-pago-aceptan",
+    "category": "Preguntas Generales (Todos los Servicios)",
+    "questions": [
+      "¿Qué métodos de pago aceptan en el domicilio?",
+      "¿Qué formas de pago aceptan cuando entregan la alfombra?",
+      "¿Qué formas de pago aceptan (efectivo, bizum, tarjeta, transferencia)?",
+      "¿Se puede pagar con Bizum al terminar el servicio en casa?"
+    ],
+    "answer": "Puedes pagar cómodamente en efectivo, mediante Bizum al finalizar el trabajo, o con tarjeta de crédito/débito a través de nuestro TPV móvil."
+  },
+  {
+    "id": "me-pueden-hacer-una-factura-o",
+    "category": "Preguntas Generales (Todos los Servicios)",
+    "questions": [
+      "¿Me pueden hacer una factura o justificante del servicio?",
+      "¿Emiten factura legal por el servicio?"
+    ],
+    "answer": "Para particulares emitimos un recibo o justificante de servicio conforme se ha realizado el trabajo. Si es para una empresa y necesitas factura fiscal reglada, me pasas los datos y te la gestionamos."
+  },
+  {
+    "id": "que-datos-necesito-facilitar-para-la-factura",
+    "category": "Preguntas Generales (Todos los Servicios)",
+    "questions": [
+      "¿Qué datos necesito facilitar para que me emitan una factura de empresa?",
+      "¿Qué datos necesitan de mi empresa para emitir una factura intracomunitaria o con recargo de equivalencia?"
+    ],
+    "answer": "Necesitamos el nombre fiscal completo, el CIF/NIF, la dirección fiscal exacta y el régimen fiscal aplicable para generarla correctamente desde nuestro sistema de gestión."
+  },
+  {
+    "id": "trabajan-los-fines-de-semana",
+    "category": "Preguntas Generales (Todos los Servicios)",
+    "questions": [
+      "¿Trabajan en fines de semana para no interferir con mi horario laboral?",
+      "¿Trabajan también los fines de semana o solo entre semana?",
+      "¿Pueden acudir a realizar el servicio en horario de tarde o fin de semana?"
+    ],
+    "answer": "Sí, operamos de lunes a sábado, adaptándonos en la medida de lo posible al horario que mejor te convenga."
+  },
+  {
+    "id": "tienen-seguro-de-responsabilidad-civil",
+    "category": "Preguntas Generales (Todos los Servicios)",
+    "questions": [
+      "¿Tienen seguro de responsabilidad civil por cualquier imprevisto?",
+      "¿Tienen seguro de responsabilidad civil por si ocurre algún desperfecto en casa o con el mobiliario?",
+      "¿Tienen seguro de responsabilidad civil si ocurre algo durante la limpieza?"
+    ],
+    "answer": "Sí, contamos con un seguro de responsabilidad civil en regla que cubre cualquier eventualidad imprevista durante la prestación del servicio."
+  },
+  {
+    "id": "el-personal-es-de-plantilla-propia",
+    "category": "Preguntas Generales (Todos los Servicios)",
+    "questions": [
+      "¿El personal que acude es de plantilla propia?",
+      "¿El personal que acude a domicilio es empleado propio de la empresa o subcontratado?"
+    ],
+    "answer": "Sí, todo nuestro personal es propio (no subcontratamos), con formación específica y amplia experiencia en el sector."
+  },
+  {
+    "id": "con-cuanta-antelacion-debo-reservar-la-cita",
+    "category": "Preguntas Generales (Todos los Servicios)",
+    "questions": [
+      "¿Con cuánta antelación debo reservar la cita?",
+      "¿Con cuánta antelación necesito reservar la cita para asegurar el día que me viene bien?"
+    ],
+    "answer": "Lo ideal es avisarnos con 48 a 72 horas de antelación, especialmente si quieres reservar para un viernes o un sábado, que son los días con mayor demanda."
+  },
+  {
+    "id": "puedo-cancelar-o-cambiar-mi-cita",
+    "category": "Preguntas Generales (Todos los Servicios)",
+    "questions": [
+      "¿Puedo cancelar o cambiar mi cita de limpieza con poca antelación?",
+      "¿Qué pasa si el día de la cita tengo que cancelarla o cambiarla a última hora?"
+    ],
+    "answer": "Entendemos que pueden surgir imprevistos de fuerza mayor. Solo te pedimos que nos avises con la mayor antelación posible para poder reorganizar la ruta sin inconvenientes."
+  },
+  {
+    "id": "ofrecen-garantia-de-satisfaccion",
+    "category": "Preguntas Generales (Todos los Servicios)",
+    "questions": [
+      "¿Ofrecen garantía de satisfacción en el servicio?",
+      "¿Ofrecen algún tipo de garantía de satisfacción si el resultado no es el esperado?"
+    ],
+    "answer": "Sí, trabajamos bajo un estándar de máxima exigencia. Si hay algún detalle que no haya quedado bien por un despiste nuestro, lo revisamos sin coste adicional."
+  },
+  {
+    "id": "disponen-de-hojas-de-reclamaciones",
+    "category": "Preguntas Generales (Todos los Servicios)",
+    "questions": [
+      "¿Disponen de hojas de reclamaciones oficiales a disposición del cliente?",
+      "¿Qué pasa si tengo una reclamación formal sobre el servicio prestado?"
+    ],
+    "answer": "Sí, disponemos de hojas de reclamaciones oficiales a disposición del cliente, cumpliendo con toda la normativa vigente de consumo en España, además de un canal de atención directa para resolver cualquier incidencia."
+  }
+]

@@ -24,30 +24,6 @@
     "answer": "Sí, aplicamos una tarifa mínima de servicio por desplazamiento y gestión en nave para que sea viable operativamente."
   },
   {
-    "id": "el-iva-esta-incluido-en-el",
-    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
-    "questions": [
-      "¿El IVA está incluido en el presupuesto que me dan?"
-    ],
-    "answer": "Nuestros presupuestos estándar están calculados para servicios a particulares, y te detallamos el desglose exacto según la modalidad de pago que prefieras realizar al recibirla de vuelta. (Respuesta inteligente)"
-  },
-  {
-    "id": "que-formas-de-pago-aceptan-cuando",
-    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
-    "questions": [
-      "¿Qué formas de pago aceptan cuando entregan la alfombra?"
-    ],
-    "answer": "Trabajamos preferiblemente con efectivo al finalizar el servicio para agilizar la entrega. El pago por tarjeta o TPV lo reservamos bajo aviso previo por temas de cobertura y agilidad en ruta."
-  },
-  {
-    "id": "me-pueden-hacer-una-factura-o",
-    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
-    "questions": [
-      "¿Me pueden hacer una factura o justificante del servicio?"
-    ],
-    "answer": "Para particulares emitimos un recibo o justificante de servicio conforme se ha realizado el trabajo. Si es para una empresa y necesitas factura fiscal reglada, me pasas los datos y te la gestionamos."
-  },
-  {
     "id": "hay-cargos-extra-si-la-alfombra",
     "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
     "questions": [
@@ -224,7 +200,7 @@
     "answer": "Totalmente. Al ser superficies textiles de gran tamaño que acumulan polvo, la inyección-extracción mejora drásticamente la calidad del aire interior de la oficina."
   },
   {
-    "id": "ofrecen-contratos-de-mantenimiento-periodico-para",
+    "id": "ofrecen-contratos-de-mantenimiento-periodico-para-alfombras",
     "category": "Moquetas In Situ (Empresas, Oficinas y Comunidades)",
     "questions": [
       "¿Ofrecen contratos de mantenimiento periódico para moquetas de hoteles o salas de cine?"
@@ -294,14 +270,6 @@
       "¿Las moquetas de lana en hoteles requieren un trato especial?"
     ],
     "answer": "Sí, empleamos champús de baja espuma y pH neutro para evitar apelmazar la lana de alto standing en pasillos de hoteles."
-  },
-  {
-    "id": "tienen-seguro-de-responsabilidad-civil-si",
-    "category": "Logística, Incidencias y Daños (Alfombras y Moquetas)",
-    "questions": [
-      "¿Tienen seguro de responsabilidad civil si ocurre algo durante la limpieza de moquetas in situ?"
-    ],
-    "answer": "Sí, disponemos de seguro de responsabilidad civil en regla para cubrir cualquier imprevisto en despachos u hogares."
   },
   {
     "id": "se-pueden-limpiar-felpucos-empotrados-de",
@@ -744,7 +712,7 @@
     "answer": "Sí, ajustamos la potencia y los productos neutros para proteger las piezas históricas o de valor sentimental."
   },
   {
-    "id": "hacen-presupuestos-sin-compromiso-enviando-fotos",
+    "id": "hacen-presupuestos-sin-compromiso-enviando-fotos-alfombras",
     "category": "Casos Extremos y Logística Comercial Avanzada",
     "questions": [
       "¿Hacen presupuestos sin compromiso enviando fotos por WhatsApp?"

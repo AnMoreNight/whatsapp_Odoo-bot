@@ -16,38 +16,6 @@
     "answer": "Actualmente estamos prestando este servicio especializado en las provincias de Málaga, Córdoba y Sevilla y sus alrededores."
   },
   {
-    "id": "el-desplazamiento-a-domicilio-esta-incluido",
-    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
-    "questions": [
-      "¿El desplazamiento a domicilio está incluido en el presupuesto?"
-    ],
-    "answer": "Sí, dentro de nuestras zonas habituales de cobertura en Málaga, Córdoba y Sevilla el desplazamiento va incluido en la tarifa."
-  },
-  {
-    "id": "el-iva-esta-incluido-en-la",
-    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
-    "questions": [
-      "¿El IVA está incluido en la tarifa que me comunican?"
-    ],
-    "answer": "Nuestros presupuestos estándar están calculados para particulares, y te detallamos el desglose exacto según la modalidad de pago que prefieras realizar al finalizar. (Respuesta inteligente)"
-  },
-  {
-    "id": "que-metodos-de-pago-aceptan-en",
-    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
-    "questions": [
-      "¿Qué métodos de pago aceptan en el domicilio?"
-    ],
-    "answer": "Trabajamos preferiblemente con efectivo al finalizar el servicio para agilizar la salida del técnico. El pago con tarjeta por TPV móvil lo reservamos bajo aviso previo por temas de cobertura y señal."
-  },
-  {
-    "id": "me-pueden-hacer-una-factura-o",
-    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
-    "questions": [
-      "¿Me pueden hacer una factura o justificante del servicio?"
-    ],
-    "answer": "Para particulares emitimos un recibo o justificante de servicio conforme se ha realizado el trabajo. Si es para una empresa y necesitas factura fiscal reglada, me pasas los datos y te la gestionamos."
-  },
-  {
     "id": "el-precio-incluye-una-sola-visita",
     "category": "Presupuestos, Zonas de Cobertura y Tarifas",
     "questions": [
@@ -88,7 +56,7 @@
     "answer": "No es nesesario"
   },
   {
-    "id": "hacen-presupuestos-sin-compromiso-enviando-fotos",
+    "id": "hacen-presupuestos-sin-compromiso-enviando-fotos-chinches",
     "category": "Presupuestos, Zonas de Cobertura y Tarifas",
     "questions": [
       "¿Hacen presupuestos sin compromiso enviando fotos de las picaduras o insectos?"
@@ -110,14 +78,6 @@
       "¿Emiten algún tipo de garantía por escrito del servicio?"
     ],
     "answer": "Sí, garantizamos la aplicación de nuestro protocolo profesional de vapor, tierra de diatomeas y Provecthor, respaldado por la visita obligatoria de repaso a los 15 días."
-  },
-  {
-    "id": "se-puede-pagar-con-bizum-al",
-    "category": "Presupuestos, Zonas de Cobertura y Tarifas",
-    "questions": [
-      "¿Se puede pagar con Bizum al terminar el servicio en casa?"
-    ],
-    "answer": "Sí, aceptamos Bizum al finalizar el trabajo como alternativa rápida y cómoda al efectivo."
   },
   {
     "id": "que-metodo-utilizan-para-eliminar-las",
@@ -520,14 +480,6 @@
     "answer": "Suele llevar entre 1 hora y media y 3 horas, dependiendo de las dimensiones de la vivienda y la cantidad de camas o sofás afectados."
   },
   {
-    "id": "pueden-acudir-a-realizar-el-servicio",
-    "category": "Preparación del Hogar y Logística a Domicilio",
-    "questions": [
-      "¿Pueden acudir a realizar el servicio en horario de tarde o fin de semana?"
-    ],
-    "answer": "Operamos de lunes a sábado, adaptándonos en la medida de lo posible a los horarios que mejor le convengan al cliente en Málaga, Córdoba y Sevilla."
-  },
-  {
     "id": "es-necesario-que-las-mascotas-salgan",
     "category": "Preparación del Hogar y Logística a Domicilio",
     "questions": [
@@ -536,7 +488,7 @@
     "answer": "Recomendamos sacar a las mascotas de la habitación exacta mientras el técnico trabaja con la máquina de vapor y aplica los productos, por comodidad y seguridad."
   },
   {
-    "id": "que-pasa-si-vivo-en-un",
+    "id": "que-pasa-si-vivo-en-un-chinches",
     "category": "Preparación del Hogar y Logística a Domicilio",
     "questions": [
       "¿Qué pasa si vivo en un piso sin ascensor?"
@@ -776,7 +728,7 @@
     "answer": "Sí, evaluamos bloques de viviendas en Málaga, Córdoba o Sevilla donde el problema se esté pasando de un piso colindante a otro."
   },
   {
-    "id": "que-garantia-tengo-de-que-el",
+    "id": "que-garantia-tengo-de-que-el-chinches",
     "category": "Preguntas Técnicas y Casos Específicos",
     "questions": [
       "¿Qué garantía tengo de que el técnico es un profesional cualificado?"

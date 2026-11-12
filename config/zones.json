@@ -1,0 +1,14 @@
+{
+  "_help": "Town/postal code -> province (config/locations.json) -> tariff zone (here) -> that zone's prices (config/pricing.json gives every price per zone key; adding a zone here means adding its key to every price there). A province not listed in any zone is outside the usual service area: the request still goes through with no tariff, flagged for staff (travel to be agreed). 'adjustments' are extra euros per job for specific municipalities inside a zone - empty until the client lists them.",
+  "_sources": [
+    "client_reference.json: zones - Dos Hermanas is in the Sevilla tariff zone",
+    "client_reference.json: zones.service_area - Málaga, Córdoba y Sevilla",
+    "client_reference.json: pricing_rules.city - '10 / 20 euros más' in wealthier towns; which ones: pending from the client"
+  ],
+  "zones": [
+    {"key": "sevilla", "label": "Sevilla", "provinces": ["Sevilla"], "adjustments": []},
+    {"key": "cordoba", "label": "Córdoba", "provinces": ["Córdoba"], "adjustments": []},
+    {"key": "malaga", "label": "Málaga", "provinces": ["Málaga"], "adjustments": []}
+  ],
+  "_adjustment_format": {"municipality": "Nombre exacto del municipio", "amount": 15, "reason": "motivo"}
+}

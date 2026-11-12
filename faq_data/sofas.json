@@ -8,44 +8,12 @@
     "answer": "El precio varía según el tamaño y la configuración. Por ejemplo, un sofá estándar de 3 plazas ronda una tarifa base accesible, mientras que los modelos con chaise longue o rinconeras requieren más tiempo y producto. Siempre te damos presupuesto cerrado de antemano en cuanto nos envíes una foto."
   },
   {
-    "id": "el-precio-incluye-el-desplazamiento-a",
-    "category": "Presupuesto y Tarifas",
-    "questions": [
-      "¿El precio incluye el desplazamiento a domicilio o hay que pagar un extra por vivir fuera del centro?"
-    ],
-    "answer": "El desplazamiento está incluido dentro de nuestra zona habitual de cobertura y radio de trabajo. Si te encuentras en una zona muy alejada o en otra provincia, te lo avisamos previamente, pero sin sorpresas de última hora."
-  },
-  {
     "id": "tienen-alguna-tarifa-fija-o-el",
     "category": "Presupuesto y Tarifas",
     "questions": [
       "¿Tienen alguna tarifa fija o el precio varía según el tipo de tela y el nivel de suciedad?"
     ],
     "answer": "Manejamos tarifas fijas según el número de plazas o módulos. El nivel de suciedad general ya está contemplado en el servicio, aunque casos extremos de abandono o inundación pueden requerir un tratamiento especial que se presupuesta antes de empezar."
-  },
-  {
-    "id": "el-iva-esta-incluido-en-el",
-    "category": "Presupuesto y Tarifas",
-    "questions": [
-      "¿El IVA está incluido en el presupuesto que me dan o hay que sumarlo después?"
-    ],
-    "answer": "¡Todos nuestros precios son finales y llevan el IVA incluido! No te llevaremos sorpresas al final del servicio."
-  },
-  {
-    "id": "que-formas-de-pago-aceptan-efectivo",
-    "category": "Presupuesto y Tarifas",
-    "questions": [
-      "¿Qué formas de pago aceptan (efectivo, bizum, tarjeta, transferencia)?"
-    ],
-    "answer": "Puedes pagar cómodamente en efectivo, mediante Bizum al finalizar el trabajo, o con tarjeta de crédito/débito a través de nuestro TPV móvil."
-  },
-  {
-    "id": "me-pueden-hacer-una-factura-o",
-    "category": "Presupuesto y Tarifas",
-    "questions": [
-      "¿Me pueden hacer una factura o justificante del servicio para mi empresa o control personal?"
-    ],
-    "answer": "Por supuesto. Emitimos factura legal tanto para particulares como para empresas. Solo necesitamos que nos facilites tus datos fiscales (DNI o NIF y domicilio)."
   },
   {
     "id": "hay-algun-cargo-adicional-si-el",
@@ -64,7 +32,7 @@
     "answer": "Utilizamos un sistema profesional de inyección-extracción profunda, combinado con productos desincrustantes específicos y maquinaria de alta potencia que extrae la suciedad desde la base del relleno."
   },
   {
-    "id": "los-productos-que-utilizan-son-seguros",
+    "id": "los-productos-que-utilizan-son-seguros-sofas",
     "category": "Proceso y Técnicas de Limpieza",
     "questions": [
       "¿Los productos que utilizan son seguros para niños y mascotas?"
@@ -144,60 +112,12 @@
     "answer": "Recomendamos no sentarse hasta que esté completamente seco para evitar marcarlo o fijar humedad residual. Si es estrictamente necesario, puedes colocar una sábana limpia encima, pero es mejor dejarlo reposar."
   },
   {
-    "id": "trabajan-tambien-los-fines-de-semana",
-    "category": "Logística y Tiempos",
-    "questions": [
-      "¿Trabajan también los fines de semana o solo entre semana?"
-    ],
-    "answer": "Principalmente operamos de lunes a sábado, adaptándonos en la medida de lo posible a los horarios que mejor le convengan a tu familia."
-  },
-  {
-    "id": "con-cuanta-antelacion-necesito-reservar-la",
-    "category": "Logística y Tiempos",
-    "questions": [
-      "¿Con cuánta antelación necesito reservar la cita para asegurar el día que me viene bien?"
-    ],
-    "answer": "Lo ideal es avisarnos con 48 a 72 horas de antelación, especialmente si quieres reservar para un viernes o un sábado, que son los días con mayor demanda."
-  },
-  {
-    "id": "que-pasa-si-el-dia-de",
-    "category": "Logística y Tiempos",
-    "questions": [
-      "¿Qué pasa si el día de la cita tengo que cancelarla o cambiarla a última hora?"
-    ],
-    "answer": "Entendemos que pueden surgir imprevistos de fuerza mayor. Solo te pedimos que nos avises con al menos unas horas de antelación para poder reorganizar la ruta sin inconvenientes."
-  },
-  {
     "id": "que-ocurre-si-alguna-mancha-no",
     "category": "Garantía y Profesionalidad",
     "questions": [
       "¿Qué ocurre si alguna mancha no sale del todo después del servicio?"
     ],
     "answer": "Si una mancha está arraigada en la fibra desde hace años o ha dañado el color original del tejido (decoloración), te lo advertimos antes de empezar. Si es una mancha tratable y persiste, revisamos el área en el momento para intentar un segundo pase."
-  },
-  {
-    "id": "ofrecen-algun-tipo-de-garantia-de",
-    "category": "Garantía y Profesionalidad",
-    "questions": [
-      "¿Ofrecen algún tipo de garantía de satisfacción si el resultado no es el esperado?"
-    ],
-    "answer": "Sí, trabajamos bajo un estándar de máxima exigencia. Si hay algún detalle que no haya quedado bien por un despiste nuestro, volvemos a revisarlo sin coste adicional."
-  },
-  {
-    "id": "el-personal-que-acude-a-domicilio",
-    "category": "Garantía y Profesionalidad",
-    "questions": [
-      "¿El personal que acude a domicilio es empleado propio de la empresa o subcontratado?"
-    ],
-    "answer": "Todo nuestro personal es propio, está debidamente formado en técnicas de lavado textil y cuenta con amplia experiencia en el sector."
-  },
-  {
-    "id": "tienen-seguro-de-responsabilidad-civil-por",
-    "category": "Garantía y Profesionalidad",
-    "questions": [
-      "¿Tienen seguro de responsabilidad civil por si ocurre algún desperfecto en casa o con el mobiliario?"
-    ],
-    "answer": "Sí, contamos con un seguro de responsabilidad civil en regla que cubre cualquier eventualidad imprevista durante la prestación del servicio en tu domicilio."
   },
   {
     "id": "tienen-experiencia-limpiando-este-tipo-especifico",
@@ -341,7 +261,7 @@
     "questions": [
       "¿Tienen solución los sofás que huelen a humedad por haber estado guardados en un trastero?"
     ],
-    "answer": "Perfectamente. El lavado técnico con bactericidas y una correcta fase de secado con ventilación eliminan por completo el olor a humedad y moho superficial."
+    "answer": "Sí, tienen solución. El lavado técnico con bactericidas y una correcta fase de secado con ventilación eliminan por completo el olor a humedad y moho superficial."
   },
   {
     "id": "que-ocurre-si-el-sofa-tiene",
@@ -496,7 +416,7 @@
     "answer": "Para nada. Somos extremadamente limpios: colocamos protectores o jarras bajo los elementos y controlamos la pulverización para que el agua no salpique fuera del perímetro del sofá."
   },
   {
-    "id": "que-pasa-si-vivo-en-un",
+    "id": "que-pasa-si-vivo-en-un-sofas",
     "category": "Aspectos Operativos y Logísticos Avanzados",
     "questions": [
       "¿Qué pasa si vivo en un piso alto sin ascensor o con un portal muy estrecho?"
@@ -560,7 +480,7 @@
     "answer": "Sí, realizamos rutas fuera de los cascos urbanos principales. Solo concretamos previamente el desplazamiento si se encuentra a una distancia muy considerable."
   },
   {
-    "id": "ofrecen-contratos-de-mantenimiento-periodico-para",
+    "id": "ofrecen-contratos-de-mantenimiento-periodico-para-sofas",
     "category": "Facturación, Empresa y Garantías Comerciales",
     "questions": [
       "¿Ofrecen contratos de mantenimiento periódico para empresas (hoteles, restaurantes, clínicas)?"
@@ -574,22 +494,6 @@
       "¿Puedo regalar una limpieza de sofá a un familiar mediante un bono o tarjeta regalo?"
     ],
     "answer": "¡Es una gran idea! Emitimos bonos regalo digitales personalizados para que puedas sorprendérselo a tus padres o amigos en su cumpleaños o mudanza."
-  },
-  {
-    "id": "que-datos-necesitan-de-mi-empresa",
-    "category": "Facturación, Empresa y Garantías Comerciales",
-    "questions": [
-      "¿Qué datos necesitan de mi empresa para emitir una factura intracomunitaria o con recargo de equivalencia?"
-    ],
-    "answer": "Necesitamos el nombre fiscal completo, el CIF/NIF, la dirección fiscal exacta y el régimen fiscal aplicable para generarla correctamente desde nuestro sistema de gestión."
-  },
-  {
-    "id": "que-pasa-si-tengo-una-reclamacion",
-    "category": "Facturación, Empresa y Garantías Comerciales",
-    "questions": [
-      "¿Qué pasa si tengo una reclamación formal sobre el servicio prestado?"
-    ],
-    "answer": "Disponemos de hojas de reclamaciones oficiales a disposición del cliente y un canal de atención directa de gerencia para resolver cualquier incidencia en menos de 24 horas."
   },
   {
     "id": "aceptan-pagos-fraccionados-o-aplazados-para",
@@ -624,7 +528,7 @@
     "answer": "Entendemos la dinámica empresarial. Pedimos un margen de 24 horas para reprogramar sin penalización económica alguna."
   },
   {
-    "id": "emiten-certificados-de-desinfeccion-validos-para",
+    "id": "emiten-certificados-de-desinfeccion-validos-para-sofas",
     "category": "Facturación, Empresa y Garantías Comerciales",
     "questions": [
       "¿Emiten certificados de desinfección válidos para inspecciones de sanidad en hostelería?"

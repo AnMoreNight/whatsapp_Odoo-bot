@@ -16,38 +16,6 @@
     "answer": "No, nuestra tarifa estándar siempre incluye el lavado integral de ambas caras del colchón, además de los laterales y el perímetro."
   },
   {
-    "id": "el-desplazamiento-a-domicilio-esta-incluido",
-    "category": "Presupuesto, Tarifas y Facturación",
-    "questions": [
-      "¿El desplazamiento a domicilio está incluido en el precio o se cobra aparte?"
-    ],
-    "answer": "El desplazamiento está incluido dentro de nuestra zona habitual de cobertura. Te avisamos previamente si te encuentras fuera del radio base."
-  },
-  {
-    "id": "el-iva-esta-incluido-en-la",
-    "category": "Presupuesto, Tarifas y Facturación",
-    "questions": [
-      "¿El IVA está incluido en la tarifa que me comunican?"
-    ],
-    "answer": "Nuestros presupuestos estándar están calculados para servicios a particulares, y te detallamos el desglose exacto según la modalidad de pago que prefieras utilizar al finalizar el trabajo."
-  },
-  {
-    "id": "que-metodos-de-pago-aceptan-en",
-    "category": "Presupuesto, Tarifas y Facturación",
-    "questions": [
-      "¿Qué métodos de pago aceptan en el domicilio?"
-    ],
-    "answer": "Trabajamos preferiblemente con efectivo al finalizar el servicio para agilizar la entrega y la salida del técnico hacia el siguiente domicilio. El pago con tarjeta por TPV móvil lo reservamos bajo aviso previo, ya que los sistemas bancarios a veces demoran la autorización o hay poca señal en el domicilio"
-  },
-  {
-    "id": "emiten-factura-legal-por-el-servicio",
-    "category": "Presupuesto, Tarifas y Facturación",
-    "questions": [
-      "¿Emiten factura legal por el servicio de limpieza del colchón?"
-    ],
-    "answer": "Para particulares emitimos un recibo o justificante de servicio conforme se ha realizado el trabajo. Si es para una empresa y necesitas factura fiscal reglada, me pasas los datos y te la gestionamos"
-  },
-  {
     "id": "hay-cargos-extra-si-el-colchon",
     "category": "Presupuesto, Tarifas y Facturación",
     "questions": [
@@ -89,7 +57,7 @@
     "answer": "Utilizamos un sistema combinado de aspiración industrial de alta potencia (para extraer polvo y ácaros secos) seguido de inyección-extracción con agua caliente y productos bactericidas."
   },
   {
-    "id": "los-productos-que-utilizan-son-seguros",
+    "id": "los-productos-que-utilizan-son-seguros-colchones",
     "category": "Proceso Técnico, Salud y Ácaros",
     "questions": [
       "¿Los productos que utilizan son seguros para la salud?"
@@ -174,7 +142,7 @@
     "questions": [
       "¿Atienden colchones de muelles ensacados?"
     ],
-    "answer": "Perfectamente. Los muelles ensacados soportan muy bien el proceso de inyección-extracción y quedan impecables."
+    "answer": "Sí. Los muelles ensacados soportan muy bien el proceso de inyección-extracción y quedan impecables."
   },
   {
     "id": "limpian-colchones-de-latex-natural-o",
@@ -303,22 +271,6 @@
       "¿Manchan el suelo de la habitación o la tarima flotante al lavar el colchón?"
     ],
     "answer": "Para nada. Colocamos protectores impermeables bajo el colchón y controlamos el agua para que no escurra al suelo."
-  },
-  {
-    "id": "trabajan-en-fines-de-semana-para",
-    "category": "Logística, Tiempos y Secado",
-    "questions": [
-      "¿Trabajan en fines de semana para no interferir con mi horario laboral?"
-    ],
-    "answer": "Sí, operamos de lunes a sábado, adaptándonos al horario que mejor te convenga."
-  },
-  {
-    "id": "con-cuanta-antelacion-debo-reservar-la",
-    "category": "Logística, Tiempos y Secado",
-    "questions": [
-      "¿Con cuánta antelación debo reservar la cita para limpiar los colchones?"
-    ],
-    "answer": "Lo ideal es avisar con 48 a 72 horas de antelación, especialmente si buscas hueco para un viernes o un sábado."
   },
   {
     "id": "que-hacen-si-un-colchon-tiene",
@@ -481,46 +433,6 @@
     "answer": "Si notas picores al acostarte, congestión nasal matutina, o ves cercos visibles de sudor y manchas, es el momento idóneo."
   },
   {
-    "id": "el-personal-que-acude-a-limpiar",
-    "category": "Empresa, Garantías y Logística Comercial",
-    "questions": [
-      "¿El personal que acude a limpiar el colchón es de plantilla propia?"
-    ],
-    "answer": "Sí, son técnicos propios formados específicamente en higienización textil y de descanso."
-  },
-  {
-    "id": "tienen-seguro-de-responsabilidad-civil-por",
-    "category": "Empresa, Garantías y Logística Comercial",
-    "questions": [
-      "¿Tienen seguro de responsabilidad civil por cualquier imprevisto?"
-    ],
-    "answer": "Sí, contamos con un seguro en regla que cubre cualquier eventualidad en el domicilio del cliente."
-  },
-  {
-    "id": "ofrecen-garantia-de-satisfaccion-en-la",
-    "category": "Empresa, Garantías y Logística Comercial",
-    "questions": [
-      "¿Ofrecen garantía de satisfacción en la limpieza de colchones?"
-    ],
-    "answer": "Sí, si hay algún detalle de limpieza que no cumple con nuestros estándares por un despiste, lo revisamos sin coste."
-  },
-  {
-    "id": "puedo-cancelar-o-cambiar-mi-cita",
-    "category": "Empresa, Garantías y Logística Comercial",
-    "questions": [
-      "¿Puedo cancelar o cambiar mi cita de limpieza con poca antelación?"
-    ],
-    "answer": "Pedimos un margen mínimo de un día para reorganizar la ruta técnica sin inconvenientes."
-  },
-  {
-    "id": "que-datos-necesito-facilitar-para-que",
-    "category": "Empresa, Garantías y Logística Comercial",
-    "questions": [
-      "¿Qué datos necesito facilitar para que me emitan una factura de empresa?"
-    ],
-    "answer": "Nombre fiscal, NIF/CIF y domicilio fiscal completo."
-  },
-  {
     "id": "atienden-pedidos-urgentes-para-el-mismo",
     "category": "Empresa, Garantías y Logística Comercial",
     "questions": [
@@ -537,7 +449,7 @@
     "answer": "Sí, realizamos campañas de higienización de camas para colectividades e instituciones."
   },
   {
-    "id": "emiten-certificados-de-desinfeccion-validos-para",
+    "id": "emiten-certificados-de-desinfeccion-validos-para-colchones",
     "category": "Empresa, Garantías y Logística Comercial",
     "questions": [
       "¿Emiten certificados de desinfección válidos para normativas sanitarias?"
@@ -551,14 +463,6 @@
       "¿Cómo puedo solicitar un presupuesto rápido sin llamar por teléfono?"
     ],
     "answer": "Puedes mandarnos una foto del colchón y sus medidas, y te damos precio al momento."
-  },
-  {
-    "id": "disponen-de-hojas-de-reclamaciones-oficiales",
-    "category": "Empresa, Garantías y Logística Comercial",
-    "questions": [
-      "¿Disponen de hojas de reclamaciones oficiales a disposición del cliente?"
-    ],
-    "answer": "Sí, cumplimos con todas las normativas vigentes de consumo en España."
   },
   {
     "id": "que-temperatura-alcanza-el-agua-que",
@@ -721,7 +625,7 @@
     "answer": "Porque pasamos entre 7 y 8 horas diarias en contacto directo con él, respirando los ácaros y el polvo acumulado a pocos centímetros de las vías respiratorias."
   },
   {
-    "id": "que-garantia-tengo-de-que-el",
+    "id": "que-garantia-tengo-de-que-el-colchones",
     "category": "Casos Extremos de Clientes Exigentes",
     "questions": [
       "¿Qué garantía tengo de que el colchón no cogerá mal olor por secarse lento?"

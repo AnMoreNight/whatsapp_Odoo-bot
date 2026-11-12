@@ -1,0 +1,139 @@
+{
+  "_help": "What the client told us in the documents they shared, kept here because the documents themselves aren't stored with the bot. Client wording is quoted as given. The other config files cite these entries by key (e.g. 'client_reference.json: pricing_rules.sofa'). Nothing here is read at runtime: the data the bot uses lives in services.json, pricing.json, zones.json and locations.json - change it there, and record here what the client said.",
+  "process": {
+    "principle": "La IA prepara la estimación; el propietario valida el precio antes de enviarlo al cliente. La agenda solo se revisa después de que el cliente acepte el precio. Si no lo acepta o decide posponer el servicio, se registra el motivo y el flujo no avanza a agenda.",
+    "steps": [
+      "Entrada: el cliente escribe a cualquiera de los dos números de WhatsApp.",
+      "Identificación: el sistema comprueba si el cliente ya existe y evita crear contactos duplicados.",
+      "Atención inicial: el bot identifica el servicio, responde preguntas frecuentes y solicita la información necesaria.",
+      "Recopilación: se reciben fotos, medidas, ubicación y demás variables según el tipo de servicio.",
+      "Estimación interna: la IA interpreta la información y el sistema aplica la tarifa correspondiente, sin que la IA invente importes.",
+      "Revisión del precio: el bot se pausa y el propietario revisa, ajusta y aprueba la estimación antes de enviarla.",
+      "Respuesta del cliente: se envía el precio aprobado; el cliente puede aceptarlo, rechazarlo o indicar que realizará el servicio más adelante.",
+      "Revisión de agenda: solo si el cliente acepta el precio, el propietario revisa disponibilidad y fija fecha y hora.",
+      "Confirmación y seguimiento: si acepta, se confirma la cita; si no acepta o lo pospone, se registra el motivo y el estado para posible seguimiento."
+    ],
+    "two_numbers": "Los dos números de WhatsApp funcionarán como dos puertas de entrada al mismo proceso comercial. No se crearán dos bases separadas ni dos fichas distintas del mismo cliente. Se utilizará su número de teléfono para comprobar si ya existe.",
+    "price_history": "El sistema guardará la diferencia entre la estimación inicial y el precio finalmente aprobado. Ejemplo: precio sugerido 120 EUR → precio aprobado 135 EUR → motivo: suciedad superior a la detectada inicialmente."
+  },
+  "service_data": {
+    "_note": "Datos necesarios por servicio, as the client confirmed them. Turned into the required details of config/services.json.",
+    "sofa": "Foto + tipo/configuración + material + suciedad + ubicación. Si falta un dato relevante, el bot lo pregunta antes de estimar.",
+    "mattress": "Tamaño/tipo + cantidad + estado + ubicación + foto si aporta valor. Preguntas guiadas para clasificar correctamente el servicio.",
+    "rug": "Medidas o rango de tamaño + material/tipo + estado + ubicación + foto. Las medidas deben solicitarse cuando afecten al precio.",
+    "post_construction": "Tipo de inmueble + superficie + estado + alcance + ubicación + fotos. Formulario conversacional porque el precio depende de varias variables.",
+    "bedbugs": "Número de estancias + situación + tratamiento requerido + ubicación + preguntas de diagnóstico. El bot informa y recopila datos; los casos sensibles o dudosos pasan a revisión humana.",
+    "solar_panels": "Cantidad/superficie aproximada + accesibilidad + ubicación + fotos."
+  },
+  "pricing_rules": {
+    "_note": "Las reglas o variables que el cliente utiliza para calcular cada presupuesto. Turned into config/pricing.json.",
+    "principle": "El precio se obtendrá a partir de reglas comerciales definidas por el negocio. La IA podrá interpretar fotos o mensajes, pero no decidirá libremente el importe.",
+    "mattress": "Tamaño: 90 cm, 105 cm, 135 cm, 150, 180. Nivel de suciedad (DEBE DE MANDAR FOTO): poco, medio, alto. Ciudad.",
+    "sofa": "Número de asientos. Tiene chaise longue o no. Color: si es blanco sube un poco el presupuesto. Nivel de suciedad. Ciudad.",
+    "rug": "Tamaño. Material: sintética, seda, persa, lana (siendo las sintéticas más baratas y las otras más caras). Ciudad. Si tiene orín de gato o perro se le sube algo el presupuesto.",
+    "office_carpet": "Número de metros de la oficina. Color de la moqueta. Nivel de suciedad. La ciudad en la que se encuentre.",
+    "chairs": "Sillas de comedor: si tienen tela abajo solamente o tienen tela en la silla completa. Hay otro tipo de sillas que son como pequeños sillones con reposabrazos también tapizados, eso encarece el presupuesto. Cantidad de sillas: cuando son varias (4 / 6), se hace un descuento.",
+    "city": "En las ciudades más adineradas se sube un poquito el presupuesto (10 / 20 euros más).",
+    "luxury_house": "Y también dependiendo de cómo se vea la casa cuando te manden la foto (si se ve casa lujosa, se puede subir un poco). Not implemented on purpose: the price doesn't depend on how wealthy a customer looks; staff can adjust the approved price, with a reason."
+  },
+  "conversations": {
+    "_note": "Two real WhatsApp conversations between staff and customers. Staff answer a price request by collecting city, photo and details first, then give the price. The customer messages below are replayed as test conversations.",
+    "known_prices": [
+      "Cliente 2 (Alcalá de Guadaíra, Sevilla): 'el sofá de tres plazas sería 130 euros, el sillón individual 60 euros, total 190 euros, se lo dejamos en 170'",
+      "Cliente 2: 'sería 120 los dos individuales, 130 el sofá, total 250, en 220 se lo dejamos todo'"
+    ],
+    "customer_1_sevilla": [
+      "Hola, buenas tardes, cuándo estarían disponibles para limpiar un sofa y una cama de matrimonio y qué precio tendría?",
+      "Un saludo, gracias",
+      "Estanos en sevilla",
+      "Pues bastante sucio, es un piso al que nos acabamos de mudar",
+      "[foto]",
+      "[foto]",
+      "El sofa no se aprecia miy bien, pero está sucio también",
+      "Es de 3 plazas con chaise longue",
+      "Lo antes posible",
+      "Es de matrimonio, 135"
+    ],
+    "customer_2_alcala_de_guadaira": [
+      "Buenos días",
+      "Necesitamos presupuesto para limpieza de sofá",
+      "Alcalá de Guadaira (Sevilla)",
+      "[foto]",
+      "[foto]",
+      "Es de tres plazas, sin chaise. Y también los sillones de una plaza, son dos",
+      "Cuando tengáis hueco"
+    ]
+  },
+  "summary_card": {
+    "_note": "What the owner wants to see before approving a price manually. Implemented by app/quote.py card().",
+    "owner_wants": [
+      "Ciudad / pueblo donde se encuentre",
+      "Qué desea lavar",
+      "Foto de lo que desea lavar",
+      "¿Para cuándo lo necesita? Si es urgente o lo tiene programado para dentro de varias semanas"
+    ],
+    "minimum": "Cliente, teléfono, servicio, ubicación, fotografías recibidas, datos/medidas, resultado del análisis, tarifa utilizada, precio sugerido y observaciones relevantes."
+  },
+  "zones": {
+    "_note": "Turned into config/zones.json.",
+    "example": "Si un cliente de Dos Hermanas solicita limpieza de un sofá de tres plazas, el sistema reconocerá la localidad, la asociará a la zona tarifaria de Sevilla y aplicará la regla correspondiente al tipo de sofá.",
+    "rule": "Las reglas geográficas se basarán en localidad/municipio/código postal asociado a una tarifa principal, indicando las excepciones si existen.",
+    "service_area": "Málaga, Córdoba y Sevilla - see faq_data/chinches.json, entry 'en-que-provincias-o-zonas-prestan'."
+  },
+  "postal_codes": {
+    "_note": "The client's postal-code spreadsheets, one per region, converted to config/locations.json.",
+    "regions": [
+      "Andalucía",
+      "Aragón",
+      "Asturias",
+      "Castilla-La Mancha",
+      "Castilla y León",
+      "Cataluña",
+      "Comunidad Valenciana",
+      "Extremadura",
+      "Galicia",
+      "Islas Baleares",
+      "Islas Canarias",
+      "La Rioja",
+      "Madrid",
+      "Murcia",
+      "País Vasco"
+    ],
+    "gaps": [
+      "No data for Cantabria, Ceuta, Melilla or Navarra.",
+      "Only the main towns are listed (37 in Sevilla, 35 in Córdoba, 22 in Málaga); other towns resolve through the province the AI reads, or are flagged for staff.",
+      "'Cabanillas de la Sierra' appears under both Cáceres (10134) and Madrid (28721), so it's treated as ambiguous."
+    ]
+  },
+  "wording": {
+    "_note": "Client feedback on how the bot speaks. Implemented in app/intake.py and app/main.py.",
+    "greeting": "¡Hola! ¡Buenos días! ¿Qué desea lavar? ¿En qué ciudad se encuentra?",
+    "waiting_photo": "Quedamos a la espera de la foto para poderle brindar su presupuesto.",
+    "rules": [
+      "No emojis.",
+      "The bot doesn't introduce itself as a virtual assistant; customers shouldn't notice it's a bot.",
+      "No 'talk to a person' button - it gives away that it's a bot.",
+      "Never 'En breve le confirmamos todo' before the photo has arrived.",
+      "When a customer names something to clean ('deseo lavar un sofá, estoy en Córdoba', 'sofa, sillas y colchón'), ask for what's needed to quote it - photo, count, size - per item, instead of answering an FAQ.",
+      "No 'perfecto': \"se usa mucho la palabra perfecto!, no poner eso. que sea mas natural\" (feedback on a test conversation).",
+      "The photo is the main source: read everything it shows (count, seats, chaise longue...) and don't ask that; ask only what it couldn't show. \"Cuando te manda la foto, ya no es necesario preguntar cuantas plazas tiene, porque ya en la foto se sabe de cuantas plazas es\"."
+    ],
+    "_waiting_photo_note": "Originally '¡Perfecto! Quedamos a la espera de la foto...' - the client later asked to drop 'perfecto' (rule below)."
+  },
+  "odoo": {
+    "current_use": "Nosotros de Odoo actualmente solo usamos la parte de conversaciones, contactos y plantillas de WhatsApp. No usamos la parte del CRM, porque la venta es muy directa. No debe de ir pasando por embudo de venta. Sí nos haría falta para cuando nos llegan propuestas de clientes (empresas), para hacerle seguimiento a esas propuestas.",
+    "to_verify": "The plan shown in the client's Odoo screenshots (Standard) may not allow external API access - check before building the integration."
+  },
+  "pending": [
+    "The missing prices (null in config/pricing.json) for each tariff zone - Sevilla, Córdoba, Málaga; only Sevilla's 3-seat sofa (130 €) and armchair (60 €) are known - and the multi-item discount rule.",
+    "Which municipalities get the +10/20 € wealthy-town adjustment (config/zones.json 'adjustments').",
+    "Whether awnings ('toldos') are in scope.",
+    "Whether the two WhatsApp numbers have different commercial roles (cities, brands, campaigns) or serve the same customers.",
+    "What the additional mobile number is for: another WhatsApp, calls/SMS, or just a contact phone in the CRM.",
+    "The postal-code gaps listed under postal_codes.gaps.",
+    "Whether the client agrees that customers' photos are sent to OpenAI to be read for the quote (GDPR). PHOTO_ANALYSIS=false turns it off.",
+    "The dirt-level surcharges (suciedad media / alta): photos now give the dirt level, and an unpriced surcharge leaves the request without a suggested total.",
+    "Which phone(s) get the WhatsApp notice that a request is waiting for staff (STAFF_NOTIFY_NUMBERS - not the business number), and the 'solicitud_presupuesto' template (Utility, Spanish) created and approved in the 360dialog Hub so the notice arrives at any time (README: Staff are told).",
+    "Some FAQ answers in faq_data/ use 'tú' ('te lo confirmamos', 'Si te encuentras...', 'Déjame tu teléfono y nombre' - odd on WhatsApp, where we already have the number) while everything else the bot writes uses 'usted'. Confirm which the client wants."
+  ]
+}

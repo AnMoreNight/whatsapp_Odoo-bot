@@ -4,6 +4,7 @@ URL (/webhook/{id}) - this is the only place that knows "which number"."""
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -63,3 +64,8 @@ _CHANNELS = _load_channels()
 
 def get_channel(channel_id: str) -> Optional[Channel]:
     return _CHANNELS.get(channel_id)
+
+
+def business_numbers() -> set:
+    """Our own WhatsApp numbers, digits only."""
+    return {re.sub(r"\D", "", c.phone_number) for c in _CHANNELS.values() if c.phone_number}
