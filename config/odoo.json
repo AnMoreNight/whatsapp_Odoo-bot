@@ -1,0 +1,27 @@
+{
+  "_help": "How the bot tags the contacts it writes to the client's Odoo (app/odoo_sync.py) - with the tags the client already uses, never new ones: a tag named here that doesn't exist in their Odoo is skipped. 'service_tags': the tag for each service of config/services.json. 'province_tags': only where the client's tag is spelled differently from the province name in config/locations.json - every other province uses the tag with its own name, if there is one. 'source_tag': a tag marking customers who came through the bot's number (null = none). 'country_code': the country set on the contacts the bot creates. Tags are only ever added to a contact, never removed.",
+  "_sources": [
+    "client's Odoo, read 2026-11-17: contacts are tagged by service ('Individual tapiceria' 4252, 'Colchon' 1068, 'Cliente alfombra' 658, 'Limpieza MOQUETAS' 29, 'Final de Obra' 4, 'Chinches', 'Limpieza FOTOVOLTAICAS') and by province ('Málaga' 1031, 'Sevilla' 570, 'Córdoba' 418...); where two spellings exist the one on more contacts is used ('La Coruña' 135 vs 'A Coruña' 4, 'Guipúzcoa' 73 vs 'Gipuzkoa' 1)",
+    "pending: which source tag marks the bot's number - the client also tags by source ('SR CLEANER.COM/ES' 4392, 'SR CLEANER.ES' 7)"
+  ],
+  "service_tags": {
+    "sofa": "Individual tapiceria",
+    "armchair": "Individual tapiceria",
+    "chairs": "Individual tapiceria",
+    "mattress": "Colchon",
+    "rug": "Cliente alfombra",
+    "office_carpet": "Limpieza MOQUETAS",
+    "post_construction": "Final de Obra",
+    "bedbugs": "Chinches",
+    "solar_panels": "Limpieza FOTOVOLTAICAS"
+  },
+  "province_tags": {
+    "A Coruña": "La Coruña",
+    "Bizkaia": "Vizcaya",
+    "Gipuzkoa": "Guipúzcoa",
+    "Illes Balears": "Islas Baleares",
+    "Jaén": "Jaen"
+  },
+  "source_tag": null,
+  "country_code": "ES"
+}

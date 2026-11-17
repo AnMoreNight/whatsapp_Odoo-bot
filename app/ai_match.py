@@ -1,5 +1,5 @@
 """OpenAI as a classifier, never a writer: it picks an FAQ id from a given
-list when local fuzzy matching finds nothing (ai_select_entry_id), reads
+list when local fuzzy matching finds nothing or isn't sure (ai_select_entry_id), reads
 what a customer's message tells us for the intake (ai_extract), and what their
 photo shows (ai_read_photo). Every message the customer sees comes from
 faq_data/ or app/intake.py, never from the model, and it never sets a price -
@@ -38,8 +38,14 @@ _SYSTEM_PROMPT = (
     "distintas a las de la pregunta guardada. Si el cliente ya estaba "
     "hablando de un servicio concreto, prefiere preguntas de ese mismo "
     "servicio salvo que el mensaje indique claramente que ha cambiado de "
-    "tema. Si ninguna pregunta coincide razonablemente, o no está claro a "
-    "qué servicio se refiere, responde con id null - nunca fuerces una "
+    "tema. Aunque no pregunte nada, si cuenta algo de su caso que una de las "
+    "preguntas resuelve (una duda que no llega a escribir: 'tengo un gato' -> "
+    "la de si es seguro con mascotas), elige esa: su respuesta le sirve. Pero "
+    "si solo dice cuándo puede o da un dato para la cita (un día, una hora, una "
+    "dirección: 'el miércoles me viene bien', 'a partir de las cinco'), ninguna "
+    "pregunta le responde: id null. Si ninguna pregunta coincide "
+    "razonablemente, o no está claro a qué servicio se refiere, responde con "
+    "id null - nunca fuerces una "
     'coincidencia dudosa. Responde SOLO en JSON: {"id": "<id>"} o {"id": null}.'
 )
 
@@ -48,11 +54,17 @@ def is_configured() -> bool:
     return _client is not None
 
 
+class Unavailable(Exception):
+    """The AI couldn't be asked - no credit left, network down, a timeout. Not the same
+    as it finding nothing: the caller does what it would do without the AI."""
+
+
 async def ai_select_entry_id(
     user_text: str, candidates: List[Dict], current_topic: Optional[str] = None,
 ) -> Optional[str]:
-    """Id OpenAI picked from `candidates`, or None if unconfident or the call
-    failed - both treated like a local no-match by the caller."""
+    """Id OpenAI picked from `candidates`, or None if none fits. Raises Unavailable
+    when the call fails (no credit, network): the caller keeps its local match -
+    treating a failure as "none fits" threw away answers the local matcher had right."""
     if _client is None or not candidates:
         return None
 
@@ -76,9 +88,9 @@ async def ai_select_entry_id(
         )
         parsed = json.loads(response.choices[0].message.content)
         picked_id = parsed.get("id")
-    except Exception as exc:  # noqa: BLE001 - any failure here must degrade to "no AI match", never crash the webhook
-        logger.error("OpenAI FAQ matching failed, falling back to no-match: %s", exc)
-        return None
+    except Exception as exc:  # noqa: BLE001 - any failure is Unavailable, never a crash of the webhook
+        logger.error("OpenAI FAQ matching failed, using the local match instead: %s", exc)
+        raise Unavailable(str(exc)) from exc
 
     if not picked_id:
         return None

@@ -39,6 +39,11 @@ def save_conversation(phone: str, data: dict) -> None:
     )
 
 
+def phones() -> list:
+    """Every customer with a stored conversation (app/odoo_sync.py looks for unsynced requests at startup)."""
+    return [row[0] for row in _db.execute("SELECT phone FROM conversations").fetchall()]
+
+
 def first_time_seen(message_id: str) -> bool:
     """Records the id; False if it was already recorded (a retried webhook)."""
     cursor = _db.execute("INSERT OR IGNORE INTO seen_messages (id, seen) VALUES (?, ?)", (message_id, time.time()))

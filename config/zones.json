@@ -1,14 +1,71 @@
 {
-  "_help": "Town/postal code -> province (config/locations.json) -> tariff zone (here) -> that zone's prices (config/pricing.json gives every price per zone key; adding a zone here means adding its key to every price there). A province not listed in any zone is outside the usual service area: the request still goes through with no tariff, flagged for staff (travel to be agreed). 'adjustments' are extra euros per job for specific municipalities inside a zone - empty until the client lists them.",
+  "_help": "Tariff zones, as the client's price sheet groups them (client_reference.json: price_list): town/postal code -> province (config/locations.json) -> the zone listing that province -> that zone's row of config/price_list.json. 'main_cities' are the cities the sheet names - where the staff travel from: a town elsewhere in the zone keeps the zone's prices, but the card warns that the sheet says prices can go up with the distance to the main city, and that some towns aren't served for one small item alone. 'no_service': true = the sheet says 'POR AHORA NO DAMOS SERVICIO' - the bot tells the customer so instead of collecting the request. A province in no zone (Guadalajara, Navarra, Ceuta, Melilla) isn't on the sheet: the request still goes to staff, with no tariff, flagged. 'adjustments' are extra euros per job for specific municipalities inside a zone (the wealthier-towns rule) - empty until the client lists them. 'service_limits' are services only offered in some provinces.",
   "_sources": [
+    "client_reference.json: price_list - regions, provinces and cities as the sheet lists them",
     "client_reference.json: zones - Dos Hermanas is in the Sevilla tariff zone",
-    "client_reference.json: zones.service_area - Málaga, Córdoba y Sevilla",
     "client_reference.json: pricing_rules.city - '10 / 20 euros más' in wealthier towns; which ones: pending from the client"
   ],
   "zones": [
-    {"key": "sevilla", "label": "Sevilla", "provinces": ["Sevilla"], "adjustments": []},
-    {"key": "cordoba", "label": "Córdoba", "provinces": ["Córdoba"], "adjustments": []},
-    {"key": "malaga", "label": "Málaga", "provinces": ["Málaga"], "adjustments": []}
+    {"key": "almeria", "label": "Almería", "region": "Andalucía", "provinces": ["Almería"], "main_cities": ["Almería"]},
+    {"key": "cadiz", "label": "Cádiz", "region": "Andalucía", "provinces": ["Cádiz"], "main_cities": ["Cádiz"]},
+    {"key": "cordoba", "label": "Córdoba", "region": "Andalucía", "provinces": ["Córdoba"], "main_cities": ["Córdoba"]},
+    {"key": "granada", "label": "Granada", "region": "Andalucía", "provinces": ["Granada"], "main_cities": ["Granada"]},
+    {"key": "huelva", "label": "Huelva", "region": "Andalucía", "provinces": ["Huelva"], "main_cities": ["Huelva"]},
+    {"key": "jaen", "label": "Jaén", "region": "Andalucía", "provinces": ["Jaén"], "main_cities": ["Jaén"]},
+    {"key": "malaga", "label": "Málaga", "region": "Andalucía", "provinces": ["Málaga"], "main_cities": ["Málaga"]},
+    {"key": "sevilla", "label": "Sevilla", "region": "Andalucía", "provinces": ["Sevilla"], "main_cities": ["Sevilla"]},
+
+    {"key": "huesca", "label": "Huesca", "region": "Aragón", "provinces": ["Huesca"], "main_cities": ["Huesca"]},
+    {"key": "zaragoza", "label": "Zaragoza", "region": "Aragón", "provinces": ["Zaragoza"], "main_cities": ["Zaragoza"]},
+    {"key": "teruel", "label": "Teruel", "region": "Aragón", "provinces": ["Teruel"], "no_service": true},
+
+    {"key": "asturias", "label": "Asturias", "region": "Asturias", "provinces": ["Asturias"], "main_cities": ["Oviedo", "Gijón", "Avilés"]},
+
+    {"key": "cantabria", "label": "Cantabria", "region": "Cantabria", "provinces": ["Cantabria"], "main_cities": ["Santander", "Torrelavega", "Castro-Urdiales"]},
+
+    {"key": "toledo", "label": "Toledo", "region": "Castilla-La Mancha", "provinces": ["Toledo"], "main_cities": ["Toledo"]},
+    {"key": "cuenca", "label": "Cuenca", "region": "Castilla-La Mancha", "provinces": ["Cuenca"], "no_service": true},
+    {"key": "ciudad_real", "label": "Ciudad Real", "region": "Castilla-La Mancha", "provinces": ["Ciudad Real"], "main_cities": ["Ciudad Real"]},
+    {"key": "albacete", "label": "Albacete", "region": "Castilla-La Mancha", "provinces": ["Albacete"], "main_cities": ["Albacete"]},
+
+    {"key": "salamanca", "label": "Salamanca", "region": "Castilla y León", "provinces": ["Salamanca"], "main_cities": ["Salamanca"]},
+    {"key": "leon", "label": "León", "region": "Castilla y León", "provinces": ["León"], "main_cities": ["León"]},
+    {"key": "zamora", "label": "Zamora", "region": "Castilla y León", "provinces": ["Zamora"], "main_cities": ["Zamora"]},
+    {"key": "valladolid", "label": "Valladolid", "region": "Castilla y León", "provinces": ["Valladolid"], "main_cities": ["Valladolid"]},
+    {"key": "palencia", "label": "Palencia", "region": "Castilla y León", "provinces": ["Palencia"], "main_cities": ["Palencia"]},
+    {"key": "burgos", "label": "Burgos", "region": "Castilla y León", "provinces": ["Burgos"], "main_cities": ["Burgos"]},
+    {"key": "segovia", "label": "Segovia", "region": "Castilla y León", "provinces": ["Segovia"], "main_cities": ["Segovia"]},
+    {"key": "avila", "label": "Ávila", "region": "Castilla y León", "provinces": ["Ávila"], "main_cities": ["Ávila"]},
+    {"key": "soria", "label": "Soria", "region": "Castilla y León", "provinces": ["Soria"], "main_cities": ["Soria"]},
+
+    {"key": "barcelona", "label": "Barcelona", "region": "Cataluña", "provinces": ["Barcelona"], "main_cities": ["Barcelona"]},
+    {"key": "girona", "label": "Girona", "region": "Cataluña", "provinces": ["Girona"], "main_cities": ["Girona"]},
+    {"key": "lleida", "label": "Lleida", "region": "Cataluña", "provinces": ["Lleida"], "main_cities": ["Lleida"]},
+    {"key": "tarragona", "label": "Tarragona", "region": "Cataluña", "provinces": ["Tarragona"], "main_cities": ["Tarragona"]},
+
+    {"key": "valencia", "label": "Valencia", "region": "Comunidad Valenciana", "provinces": ["Valencia"], "main_cities": ["València"]},
+    {"key": "alicante", "label": "Alicante", "region": "Comunidad Valenciana", "provinces": ["Alicante"], "main_cities": ["Alicante"]},
+    {"key": "castellon", "label": "Castellón", "region": "Comunidad Valenciana", "provinces": ["Castellón"], "main_cities": ["Castelló de la Plana"]},
+
+    {"key": "badajoz", "label": "Badajoz", "region": "Extremadura", "provinces": ["Badajoz"], "main_cities": ["Mérida", "Badajoz"]},
+    {"key": "caceres", "label": "Cáceres", "region": "Extremadura", "provinces": ["Cáceres"], "main_cities": ["Cáceres"]},
+
+    {"key": "pontevedra", "label": "Pontevedra", "region": "Galicia", "provinces": ["Pontevedra"], "main_cities": ["Vigo", "Pontevedra"]},
+    {"key": "ourense", "label": "Ourense", "region": "Galicia", "provinces": ["Ourense"], "main_cities": ["Ourense"]},
+    {"key": "a_coruna", "label": "A Coruña", "region": "Galicia", "provinces": ["A Coruña"], "main_cities": ["A Coruña", "Santiago de Compostela", "Ferrol"]},
+    {"key": "lugo", "label": "Lugo", "region": "Galicia", "provinces": ["Lugo"], "main_cities": ["Lugo"]},
+
+    {"key": "baleares", "label": "Islas Baleares", "region": "Islas Baleares", "provinces": ["Illes Balears"], "main_cities": [],
+     "_note": "The sheet lists the islands (Mallorca, Menorca, Ibiza, Formentera), no cities and no prices yet. If the islands get different prices, split this zone by municipality."},
+    {"key": "canarias", "label": "Islas Canarias", "region": "Islas Canarias", "provinces": ["Las Palmas", "Santa Cruz de Tenerife"], "main_cities": []},
+    {"key": "la_rioja", "label": "La Rioja", "region": "La Rioja", "provinces": ["La Rioja"], "main_cities": []},
+    {"key": "madrid", "label": "Madrid", "region": "Madrid", "provinces": ["Madrid"], "main_cities": []},
+    {"key": "murcia", "label": "Murcia", "region": "Murcia", "provinces": ["Murcia"], "main_cities": []},
+    {"key": "pais_vasco", "label": "País Vasco", "region": "País Vasco", "provinces": ["Álava", "Gipuzkoa", "Bizkaia"], "main_cities": []}
   ],
-  "_adjustment_format": {"municipality": "Nombre exacto del municipio", "amount": 15, "reason": "motivo"}
+  "_adjustment_format": {"municipality": "Nombre exacto del municipio", "amount": 15, "reason": "motivo"},
+  "service_limits": {
+    "bedbugs": {"provinces": ["Málaga", "Córdoba", "Sevilla"],
+                "_source": "faq_data/chinches.json 'en-que-provincias-o-zonas-prestan': 'Actualmente estamos prestando este servicio especializado en las provincias de Málaga, Córdoba y Sevilla y sus alrededores.'"}
+  }
 }

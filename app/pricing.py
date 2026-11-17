@@ -1,31 +1,57 @@
-"""Internal price estimate from config/pricing.json - deterministic rules only, the
-AI never sets a price. Each tariff zone (config/zones.json) has its own prices.
-Missing prices (null in the config) or unknown details leave the suggested total
-empty and say what's missing, for staff to price."""
+"""Internal price estimate - deterministic rules only, the AI never sets a price.
+config/pricing.json says which item of the client's price table a request's
+details point to ("3 plazas, con chaise longue" -> sofa_3_chaise); the tariff
+zone's row of config/price_list.json gives its price. What the table doesn't
+price (a 4-seat sofa, "depende", a zone with no prices yet) or a detail we don't
+know leaves the suggested total empty and says what's missing, for staff to
+price. A surcharge the client hasn't priced yet doesn't: the base price stands
+and the surcharge is listed for staff to add."""
 
 import json
 import re
 import unicodedata
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app import locations, services
 
-_PATH = Path(__file__).resolve().parent.parent / "config" / "pricing.json"
-with _PATH.open(encoding="utf-8") as f:
+_CONFIG = Path(__file__).resolve().parent.parent / "config"
+with (_CONFIG / "pricing.json").open(encoding="utf-8") as f:
     _PRICING = json.load(f)
+with (_CONFIG / "price_list.json").open(encoding="utf-8") as f:
+    _PRICE_LIST = json.load(f)
+
+ITEMS: Dict[str, str] = {**_PRICE_LIST["items"], **_PRICE_LIST.get("items_not_in_sheet", {})}  # key -> label
+_PRICES: Dict[str, Dict[str, Any]] = _PRICE_LIST["prices"]  # zone -> item -> value
+DEPENDS = "depende"  # the sheet's "Depende": staff price it case by case
+
+Range = Tuple[float, float]  # (from, to) - the same number twice for a single price
 
 
-def _check_price(where: str, value: Any) -> None:
-    """A price is null (not given yet) or one price per zone - never a single
-    number, which would quietly charge one zone's price in the others."""
-    if value is None:
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+
+
+def _check_value(where: str, value: Any) -> None:
+    if value is None or value == DEPENDS or _is_number(value):
         return
-    zones = set(locations.ZONE_LABELS)
-    if not (isinstance(value, dict) and set(value) == zones and all(
-            v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)) for v in value.values())):
-        example = json.dumps({z: None for z in locations.ZONE_LABELS})
-        raise RuntimeError(f"config/pricing.json: {where} must be null or one price per zone, e.g. {example}")
+    if isinstance(value, list) and len(value) == 2 and all(map(_is_number, value)) and value[0] <= value[1]:
+        return
+    raise RuntimeError(f"config/price_list.json: {where} must be a price, [from, to], \"{DEPENDS}\" or left out - got {value!r}")
+
+
+def _items_used(rules: dict) -> List[str]:
+    base = rules.get("base", {})
+    used = [base.get("item"), base.get("per_m2"), rules.get("minimum")]
+    used += list(base.get("items", {}).values()) + [row["item"] for row in base.get("table", [])]
+    used += [s["item"] for s in rules.get("surcharges", [])] + [t["item"] for t in rules.get("quantity_discounts", [])]
+    return [item for item in used if item]
+
+
+def _details_used(rules: dict) -> List[str]:
+    base = rules.get("base", {})
+    used = [base.get("by"), base.get("per_m2_by")] + [d for row in base.get("table", []) for d in row["when"]]
+    return [d for d in used + [s["detail"] for s in rules.get("surcharges", [])] + rules.get("check", []) if d]
 
 
 def _validate() -> None:
@@ -33,50 +59,97 @@ def _validate() -> None:
     unpriced = set(services.SERVICES) - set(rules_by_service)
     if unpriced:
         raise RuntimeError(f"config/pricing.json: no entry for {sorted(unpriced)} (use \"manual\": true)")
+    multi = _PRICING.get("multi_item_discount", {}).get("item")
     for key, rules in rules_by_service.items():
         if key not in services.SERVICES:
             raise RuntimeError(f"config/pricing.json: unknown service {key!r}")
-        base = rules.get("base", {})
-        referenced = [base.get("by"), base.get("per_m2_by")] + [s["detail"] for s in rules.get("surcharges", [])]
-        for detail in filter(None, referenced + rules.get("check", [])):
+        for detail in _details_used(rules):
             if detail not in services.get(key).details:
                 raise RuntimeError(f"config/pricing.json: {key} refers to unknown detail {detail!r}")
-        _check_price(f"{key} base price", base.get("price"))
-        _check_price(f"{key} price per m²", base.get("per_m2"))
-        for value, price in base.get("prices", {}).items():
-            _check_price(f"{key} price for {value!r}", price)
-        for surcharge in rules.get("surcharges", []):
-            _check_price(f"{key} surcharge {surcharge['label']!r}", surcharge["amount"])
-        for tier in rules.get("quantity_discounts", []):
-            _check_price(f"{key} discount from {tier['min_quantity']} units", tier["amount_per_unit"])
-        _check_price(f"{key} minimum", rules.get("minimum"))
-    _check_price("multi_item_discount", _PRICING.get("multi_item_discount", {}).get("amount"))
+        for item in _items_used(rules):
+            if item not in ITEMS:
+                raise RuntimeError(f"config/pricing.json: {key} refers to item {item!r}, not in config/price_list.json")
+    if multi and multi not in ITEMS:
+        raise RuntimeError(f"config/pricing.json: multi_item_discount item {multi!r} not in config/price_list.json")
+    for zone, row in _PRICES.items():
+        if zone not in locations.ZONES:
+            raise RuntimeError(f"config/price_list.json: unknown zone {zone!r} (config/zones.json)")
+        if locations.ZONES[zone].get("no_service") and row:
+            raise RuntimeError(f"config/price_list.json: {zone!r} has prices, but config/zones.json says no service there")
+        for item, value in row.items():
+            if item not in ITEMS:
+                raise RuntimeError(f"config/price_list.json: {zone}: unknown item {item!r}")
+            _check_value(f"{zone}.{item}", value)
+    for key in locations.SERVICE_LIMITS:
+        if key not in services.SERVICES:
+            raise RuntimeError(f"config/zones.json: service_limits names unknown service {key!r}")
 
 
 _validate()
 
 
-def _for_zone(price: Any, zone: Optional[str]) -> Optional[float]:
-    """A price at one zone's tariff; None if not given yet, or no zone."""
-    return price.get(zone) if isinstance(price, dict) and zone else None
+def has_prices(zone: Optional[str]) -> bool:
+    """The zone has a row in the price table (some zones are on the sheet without prices yet)."""
+    return bool(zone and _PRICES.get(zone))
+
+
+def _lookup(zone: Optional[str], item: str) -> Any:
+    """An item's value in a zone's row: a number, [from, to], "depende" or None (not given)."""
+    return _PRICES.get(zone, {}).get(item) if zone else None
+
+
+def _as_range(value: Any) -> Optional[Range]:
+    if _is_number(value):
+        return float(value), float(value)
+    if isinstance(value, list):
+        return float(value[0]), float(value[1])
+    return None
 
 
 def _plain(value: Any) -> str:
     return unicodedata.normalize("NFKD", str(value)).encode("ascii", "ignore").decode("ascii").lower().strip()
 
 
-def _price_key(prices: Dict[str, Any], value: Any) -> Optional[str]:
-    """Which price row a detail value falls in: "135 cm" -> "135", "lana virgen" -> "lana"."""
+def _price_key(options: Dict[str, Any], value: Any) -> Optional[str]:
+    """Which option a detail value falls in: "135 cm" -> "135", "lana virgen" -> "lana"."""
     if value is None:
         return None
     text = _plain(value)
-    for key in prices:
+    for key in options:
         if _plain(key) == text:
             return key
     for number in re.findall(r"\d+", text):
-        if number in prices:
+        if number in options:
             return number
-    return next((key for key in prices if _plain(key) in text), None)
+    return next((key for key in options if _plain(key) in text), None)
+
+
+def _fits(wanted: Any, value: Any) -> Optional[bool]:
+    """Whether a detail value meets a table row's condition; None = can't tell
+    (a yes/no kept as the customer typed it - "no se aprecia bien" - isn't a no)."""
+    if isinstance(wanted, bool):
+        return value == wanted if isinstance(value, bool) else None
+    if isinstance(wanted, dict):  # {"min": n}
+        return value >= wanted["min"] if _is_number(value) else None
+    if isinstance(wanted, (int, float)):
+        return value == wanted if _is_number(value) else None
+    return _price_key({wanted: None}, value) is not None
+
+
+def _table_item(rows: List[dict], values: Dict[str, Any]) -> Tuple[Optional[str], List[str]]:
+    """The first row whose conditions the details meet - or none, and the details
+    that would have decided it but aren't known."""
+    unknown: List[str] = []
+    for row in rows:
+        results = {detail: (_fits(wanted, values.get(detail)) if values.get(detail) is not None else None)
+                   for detail, wanted in row["when"].items()}
+        if False in results.values():
+            continue
+        if None in results.values():
+            unknown += [d for d, ok in results.items() if ok is None and d not in unknown]
+            continue
+        return row["item"], []
+    return None, unknown
 
 
 def _area_m2(values: Dict[str, Any]) -> Optional[float]:
@@ -100,128 +173,159 @@ def _applies(surcharge: dict, value: Any) -> Optional[bool]:
     if "equals" in surcharge:
         target = surcharge["equals"]
         if isinstance(target, bool):
-            # a yes/no kept as the customer typed it ("no se aprecia bien") isn't a no
             return value == target if isinstance(value, bool) else None
         return _plain(value) == _plain(target)
     return _plain(surcharge["contains"]) in _plain(value)
 
 
+def _shown(value: Any) -> str:
+    if isinstance(value, bool):
+        return "sí" if value else "no"
+    return str(value)
+
+
 def estimate(conversation, zone: Optional[str] = None, zone_adjustment: float = 0) -> dict:
     """Priced lines per requested service plus what's missing to price them, at the
-    tariff of the customer's zone. No zone (outside the service area, or a town we
-    couldn't place) means no tariff: staff price it."""
+    tariff of the customer's zone. No zone (a province not on the price sheet, or a
+    town we couldn't place) means no tariff: staff price it."""
     lines: List[dict] = []
-    missing: List[str] = []  # prices the client hasn't defined yet
+    missing: List[str] = []  # what keeps the total from being worked out
     to_check: List[str] = []  # details staff should confirm (usually from the photo)
+    zone_label = locations.ZONE_LABELS.get(zone, zone)
     if zone is None:
         missing.append("ubicación sin zona de tarifa - precio a criterio del equipo")
+    elif locations.ZONES[zone].get("no_service"):
+        missing.append(f"sin precios: por ahora no se da servicio en {zone_label}")
+    elif not has_prices(zone):
+        missing.append(f"la tabla de precios aún no tiene precios para {zone_label} - precio a criterio del equipo")
 
-    def price(value: Any, missing_note: str) -> Optional[float]:
-        """This zone's price, or None - noted as missing (with no zone, the line above says it all)."""
-        amount = _for_zone(value, zone)
-        if amount is None and zone is not None:
-            missing.append(missing_note)
-        return amount
+    def price(item: str, what: str) -> Optional[Range]:
+        """The zone's price for an item, or None - noted as missing (with no zone or no
+        prices for it at all, the line above says it all)."""
+        value = _lookup(zone, item)
+        if value == DEPENDS:
+            missing.append(f"{what}: en la tabla pone 'depende' - a criterio del equipo")
+        elif value is None and has_prices(zone):
+            missing.append(f"{what}: sin precio en la tabla para {zone_label}")
+        return _as_range(value)
 
     for block in conversation.services:
         service = services.get(block.service)
         rules = _PRICING["services"][block.service]
-        quantity = block.values.get("quantity") if isinstance(block.values.get("quantity"), int) else 1
+        values = block.values
+        quantity = values.get("quantity") if isinstance(values.get("quantity"), int) else 1
         line = {"service": service.key, "label": rules.get("unit", service.label), "quantity": quantity,
-                "rule": None, "unit_price": None, "surcharges": [], "amount": None}
+                "item": None, "unit_price": None, "unit_price_max": None, "surcharges": [],
+                "surcharges_unpriced": [], "amount": None, "amount_max": None}
         lines.append(line)
         for detail in rules.get("check", []):
-            if detail not in block.values:
+            if detail not in values:
                 to_check.append(f"{service.label}: {service.details[detail].label} (ver foto)")
 
         if rules.get("manual"):
-            line["rule"] = "a criterio del equipo"
             missing.append(f"{service.label}: se presupuesta a mano")
             continue
 
-        base, unit_price, units = rules["base"], None, quantity
-        if "price" in base:
-            line["rule"] = "precio por unidad"
-            unit_price = price(base["price"], f"{service.label}: falta el precio por unidad")
+        base, item, units, area = rules["base"], None, float(quantity), None
+        if "item" in base:
+            item = base["item"]
         elif "by" in base:
             detail = service.details[base["by"]]
-            value = block.values.get(detail.key)
-            key = _price_key(base["prices"], value)
+            key = _price_key(base["items"], values.get(detail.key))
             if key is None:
-                missing.append(f"{service.label}: {detail.label} sin indicar" if value is None
-                               else f"{service.label}: {detail.label} no reconocido ({value!r})")
+                missing.append(f"{service.label}: {detail.label} sin indicar" if values.get(detail.key) is None
+                               else f"{service.label}: {detail.label} no reconocido ({values[detail.key]!r})")
             else:
-                line["rule"] = f"{detail.label}: {key}"
-                unit_price = price(base["prices"][key], f"{service.label}: falta el precio para {detail.label} {key}")
+                item = base["items"][key]
+        elif "table" in base:
+            item, unknown = _table_item(base["table"], values)
+            if unknown:
+                missing.append(f"{service.label}: {', '.join(service.details[d].label for d in unknown)} sin indicar")
+            elif item is None:
+                said = ", ".join(f"{service.details[d].label}: {_shown(values[d])}"
+                                 for d in dict.fromkeys(d for row in base["table"] for d in row["when"]) if d in values)
+                missing.append(f"{service.label} ({said}): no está en la tabla de precios - a criterio del equipo")
         else:  # per m2
-            area = _area_m2(block.values)
-            by_detail = "per_m2_by" in base
-            key = _price_key(base["prices"], block.values.get(base["per_m2_by"])) if by_detail else None
+            area = _area_m2(values)
+            by = base.get("per_m2_by")
+            key = _price_key(base["items"], values.get(by)) if by else None
             if area is None:
                 missing.append(f"{service.label}: superficie no reconocida")
-            elif by_detail and key is None:
-                missing.append(f"{service.label}: {service.details[base['per_m2_by']].label} no reconocido")
+            elif by and key is None:
+                missing.append(f"{service.label}: {service.details[by].label} no reconocido")
             else:
-                per_m2 = price(base["prices"][key] if by_detail else base["per_m2"],
-                               f"{service.label}: falta el precio por m²" + (f" ({key})" if key else ""))
-                if per_m2 is not None:
-                    unit_price, units = per_m2, area * quantity
-                    line["rule"] = f"{area} m² × {per_m2} €/m²" + (f" ({key})" if key else "")
+                item, units = (base["items"][key] if by else base["per_m2"]), area * quantity
             if quantity > 1:
                 to_check.append(f"{service.label}: {quantity} unidades - comprobar medidas de cada una")
 
-        extra, complete = 0.0, True
+        unit = price(item, ITEMS[item]) if item else None
+        if item:
+            line["item"] = item
+            line["label"] = ITEMS[item] + (f" ({area} m²)" if area is not None else "")
+
+        extra = 0.0
         for surcharge in rules.get("surcharges", []):
-            value = block.values.get(surcharge["detail"])
+            value = values.get(surcharge["detail"])
             applies = _applies(surcharge, value)
             if applies is None and value is not None:
                 check = f"{service.label}: {service.details[surcharge['detail']].label} no reconocido ({value!r})"
                 if check not in to_check:
                     to_check.append(check)
-            if applies:
+            if not applies:
+                continue
+            amount = _as_range(_lookup(zone, surcharge["item"]))
+            if amount is None:  # not priced by the client yet: staff add it, the rest still stands
+                line["surcharges_unpriced"].append(surcharge["label"])
+            else:
                 line["surcharges"].append(surcharge["label"])
-                amount = price(surcharge["amount"], f"{service.label}: falta el recargo por {surcharge['label']}")
-                if amount is None:
-                    complete = False
-                else:
-                    extra += amount
+                extra += amount[0]
 
         discount = 0.0
         tiers = [t for t in rules.get("quantity_discounts", []) if quantity >= t["min_quantity"]]
         if tiers:
             tier = max(tiers, key=lambda t: t["min_quantity"])
-            per_unit = price(tier["amount_per_unit"],
-                             f"{service.label}: falta el descuento por {tier['min_quantity']}+ unidades")
+            per_unit = _as_range(_lookup(zone, tier["item"]))
             if per_unit is None:
-                complete = False
+                to_check.append(f"{service.label}: descuento por {tier['min_quantity']} o más a criterio del equipo")
             else:
-                discount = per_unit * quantity
+                discount = per_unit[0] * quantity
 
-        line["unit_price"] = unit_price  # the base, shown even when a surcharge isn't priced yet
-        if unit_price is not None and complete:
-            amount = unit_price * units + extra * quantity - discount
-            line["amount"] = round(max(amount, _for_zone(rules.get("minimum"), zone) or 0), 2)
+        if unit is not None:
+            line["unit_price"], line["unit_price_max"] = unit[0], (unit[1] if unit[1] != unit[0] else None)
+            minimum = _as_range(_lookup(zone, rules["minimum"])) if rules.get("minimum") else None
+            if rules.get("minimum") and minimum is None:
+                to_check.append(f"{service.label}: tarifa mínima a criterio del equipo")
+            low, high = (max(u * units + extra * quantity - discount, minimum[0] if minimum else 0) for u in unit)
+            line["amount"], line["amount_max"] = round(low, 2), (round(high, 2) if high != low else None)
 
     adjustments = []
     if zone_adjustment:
         adjustments.append({"label": "ajuste de zona", "amount": zone_adjustment})
-    item_count = sum(line["quantity"] for line in lines)
-    multi = _for_zone(_PRICING.get("multi_item_discount", {}).get("amount"), zone)
+    # an item with its own discount for several (chairs) counts once here
+    item_count = sum(1 if _PRICING["services"][line["service"]].get("quantity_discounts") else line["quantity"]
+                     for line in lines)
+    multi_item = _PRICING.get("multi_item_discount", {}).get("item")
+    multi = _as_range(_lookup(zone, multi_item)) if multi_item else None
     if item_count >= 2:
         if multi is None:
-            to_check.append("descuento por varios artículos a criterio del equipo (ej.: 190 € -> 170 €, 250 € -> 220 €)")
+            to_check.append("descuento por varios artículos a criterio (ej.: 190 € -> 170 €)")
         else:
-            adjustments.append({"label": "descuento por varios artículos", "amount": -multi})
+            adjustments.append({"label": "descuento por varios artículos", "amount": -multi[0]})
 
-    priced = all(line["amount"] is not None for line in lines) and not missing
-    subtotal = round(sum(line["amount"] for line in lines), 2) if priced else None
+    priced = bool(lines) and all(line["amount"] is not None for line in lines) and not missing
+    low = high = None
+    if priced:
+        adjusted = sum(a["amount"] for a in adjustments)
+        low = round(sum(line["amount"] for line in lines) + adjusted, 2)
+        high = round(sum(line["amount_max"] or line["amount"] for line in lines) + adjusted, 2)
     return {
         "zone": zone,  # whose tariff the prices are
-        "currency": _PRICING.get("currency", "EUR"),
+        "currency": _PRICE_LIST.get("currency", "EUR"),
         "lines": lines,
-        "subtotal": subtotal,
         "adjustments": adjustments,
-        "suggested_price": round(subtotal + sum(a["amount"] for a in adjustments), 2) if priced else None,
+        "suggested_price": low,  # the table's price - the low end when it gives a range
+        "suggested_price_max": high if priced and high != low else None,
+        "surcharges_unpriced": [f"{line['label']}: {label}" for line in lines for label in line["surcharges_unpriced"]],
         "missing_prices": missing,
         "to_check": to_check,
     }

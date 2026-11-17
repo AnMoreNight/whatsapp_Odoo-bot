@@ -56,14 +56,20 @@ _STOPWORDS = frozenset({
     "esa", "esos", "esas", "eso", "pero", "más", "mas", "muy", "ya", "no",
     "sí", "tambien", "también", "hay", "soy", "eres", "ser", "estar", "hace",
     "nos", "me", "te", "ha", "han", "he",
+    # greetings, thanks and "quería saber si..." frame a question, they aren't what it's about:
+    # "Hola buenas, quería saber si el IVA está incluido, gracias" is "¿el IVA está incluido?"
+    "hola", "buenas", "buenos", "gracias", "queria", "quisiera", "saber", "gustaria", "favor",
 })
+# "buenas tardes" isn't about time: "tardes" and "tarda" ("¿cuánto tarda?") share a stem, so a
+# request opening with "Buenas tardes" read as a question about how long something takes
+_SALUTATION_RE = re.compile(r"\b(?:buen[oa]s?\s+(?:dias?|tardes?|noches?)|buen\s+dia)\b")
 
 
 def _normalize(text: str) -> str:
-    """Lowercase, strip accents, drop stopwords, stem, then apply
+    """Lowercase, strip accents, drop salutations and stopwords, stem, then apply
     _STEM_ALIASES for the few known noun/verb pairs Snowball splits apart."""
-    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
-    words = [w for w in re.findall(r"[a-zA-Z]+", text.lower()) if w not in _STOPWORDS]
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
+    words = [w for w in re.findall(r"[a-z]+", _SALUTATION_RE.sub(" ", text)) if w not in _STOPWORDS]
     stems = (_stemmer.stem(w) for w in words)
     return " ".join(_STEM_ALIASES.get(stem, stem) for stem in stems)
 
@@ -202,6 +208,17 @@ _mark_ambiguous_entries(_ENTRIES)
 _PHRASE_TO_ENTRY = _build_phrase_index(_ENTRIES)
 _TOPIC_PHRASE_TO_ENTRY = _build_topic_indexes(_ENTRIES)
 _ENTRIES_BY_ID = {e["id"]: e for e in _ENTRIES}
+# words the FAQ writes in lowercase - everyday words, not names ("camas", "tarifa", "feria"
+# are towns too; "Sevilla" is always written capitalised): app/intake.py doesn't take them
+# for a town unless the customer was answering our city question
+EVERYDAY_WORDS = frozenset(
+    word for entry in _ENTRIES for text in entry["questions"] + [entry["answer"]]
+    for word in re.findall(r"[A-Za-z]+", unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii"))
+    if word.islower())
+# how telling each stem is, over every question phrasing: "iva" (in a handful) says far
+# more than "precio" or "incluye" (in dozens) - _best_match ranks its candidates by it
+_PHRASE_IDF = {stem: math.log(len(_PHRASE_TO_ENTRY) / count) for stem, count in
+               Counter(stem for phrase in _PHRASE_TO_ENTRY for stem in set(phrase.split())).items()}
 _ENTRIES_BY_TOPIC: Dict[str, list] = {}
 for _e in _ENTRIES:
     _ENTRIES_BY_TOPIC.setdefault(_e["topic"], []).append(_e)
@@ -214,15 +231,25 @@ def get_entry_by_id(entry_id: str) -> Optional[dict]:
     return _ENTRIES_BY_ID.get(entry_id)
 
 
+# faq_data/general.json's topic - questions that apply to every service (IVA, travel fee, invoices...)
+GENERAL_TOPIC = "general"
+
+
 def get_candidates(topic: Optional[str] = None) -> list:
-    """All entries for `topic`, or every entry if topic is None/unknown.
-    Used for the AI fallback's candidate list (app/ai_match.py)."""
+    """The entries for `topic` and the general ones (IVA, travel fee... - they apply to
+    every service), or every entry if topic is None/unknown. Used for the AI's
+    candidate list (app/ai_match.py): without the general ones, "¿el IVA está
+    incluido?" asked about a sofa could only be matched to a sofa entry - the AI
+    picked the sofa price one."""
     if topic and topic in _ENTRIES_BY_TOPIC:
-        return _ENTRIES_BY_TOPIC[topic]
+        general = _ENTRIES_BY_TOPIC.get(GENERAL_TOPIC, []) if topic != GENERAL_TOPIC else []
+        return _ENTRIES_BY_TOPIC[topic] + general
     return _ENTRIES
 
 
-_TIE_MARGIN = 1  # candidates within this many points of the top score are tied
+def _idf_vector(normalized: str) -> Dict[str, float]:
+    counts = Counter(normalized.split())
+    return {stem: count * _PHRASE_IDF.get(stem, 0.0) for stem, count in counts.items()}
 
 
 def _best_match(user_text: str, phrase_index: Dict[str, dict], threshold: int) -> "tuple[Optional[dict], float]":
@@ -236,13 +263,16 @@ def _best_match(user_text: str, phrase_index: Dict[str, dict], threshold: int) -
     if not candidates:
         return None, 0.0
 
-    # token_set_ratio scores a short candidate as 100 whenever all its words
-    # appear in a longer query - break ties with token_sort_ratio so the
-    # truly-complete match wins instead of a subset
-    top_score = candidates[0][1]
-    tied = [c for c in candidates if top_score - c[1] <= _TIE_MARGIN]
-    phrase, score, _ = max(tied, key=lambda c: fuzz.token_sort_ratio(normalized_query, c[0])) \
-        if len(tied) > 1 else candidates[0]
+    # Every candidate here shares enough words with the message; which one it's about is
+    # decided by the words that tell questions apart. token_set_ratio rates them alike -
+    # "¿El precio incluye el IVA?" scored the chinches "¿El precio incluye una sola
+    # visita...?" as high as the IVA question, and the chinches answer was sent. Ranked by
+    # IDF-weighted overlap instead; then the score, then completeness (token_sort_ratio:
+    # a question covering only part of the message doesn't beat one covering all of it).
+    query_vector = _idf_vector(normalized_query)
+    phrase, score, _ = max(candidates, key=lambda c: (
+        round(_cosine_similarity(query_vector, _idf_vector(c[0])), 3), c[1],
+        fuzz.token_sort_ratio(normalized_query, c[0])))
 
     entry = phrase_index[phrase]
     logger.info(
@@ -273,6 +303,17 @@ def find_entry(
     return _best_match(user_text, _PHRASE_TO_ENTRY, _MATCH_THRESHOLD)
 
 
+def matches_both_ways(user_text: str, entry: dict) -> bool:
+    """True when the message and one of the entry's questions have the same content
+    words, give or take a typo or one word. find_entry's score (token_set_ratio)
+    rates a match one way only: a message whose words are all inside a question
+    scores 100 however much of the question is missing - "esta semana" against
+    "¿Hacen recogida de alfombras los fines de semana?", "el fin de semana no
+    puedo" 78. Such a match is only a candidate: the AI decides (app/main.py)."""
+    query = _normalize(user_text)
+    return any(fuzz.token_sort_ratio(query, _normalize(q)) >= _MATCH_THRESHOLD for q in entry["questions"])
+
+
 def find_answer(user_text: str, topic: Optional[str] = None) -> Optional[str]:
     """Best-matching FAQ answer, or None if nothing scores above threshold."""
     entry, _ = find_entry(user_text, topic=topic)
@@ -288,39 +329,46 @@ def _clean_for_greeting(text: str) -> str:
 
 
 def is_greeting_like(text: str, triggers) -> bool:
-    """True if `text` is a typo/punctuation variant of one of `triggers`
-    and nothing else - "hello." or "holaa" match, "chinches" or a real
-    question starting with "hola" don't.
+    """True if `text` is only greeting words - every word one of the words in
+    `triggers`, give or take a typo: "hola", "holaa", "Hola, buenos días",
+    "Muy buenas", "Buenas, ¿qué tal?" match; "chinches" or a real question
+    starting with "hola" don't. Word by word, not the whole message against each
+    trigger: people combine greetings freely, and "Hola, buenos días" - the most
+    common way to open a chat in Spain - matched none of the triggers whole, so
+    it got "no le he entendido".
 
-    Uses plain Levenshtein distance capped relative to the trigger's own
-    length, not a ratio: a ratio over short strings swings wildly (e.g.
-    "chin" vs "hi" scored 67% on token_sort_ratio - closer to a match than
-    a typo of "hola" would). An absolute cap doesn't have that problem - a
-    word that's actually longer or shorter than the trigger just fails on
-    distance alone, no per-case threshold needed as more triggers are added.
-    One typo per four letters: "hola"/"buenas" allow one, a 2-3 letter trigger
-    ("hi", "hey") none - "si" is one letter from "hi", and a "sí" answering our
-    question was greeted back as a new conversation.
+    Uses plain Levenshtein distance capped relative to the word's own length,
+    not a ratio: a ratio over short strings swings wildly (e.g. "chin" vs "hi"
+    scored 67% on token_sort_ratio - closer to a match than a typo of "hola"
+    would). One typo per four letters: "hola"/"buenas" allow one, a 2-3 letter
+    word ("hi", "hey", "dia") none - "si" is one letter from "hi", and a "sí"
+    answering our question was greeted back as a new conversation.
     """
-    cleaned = _clean_for_greeting(text)
-    if not cleaned:
+    def words_of(phrase: str) -> list:  # "holaaa" -> "hola": a drawn-out greeting isn't a typo
+        return [re.sub(r"(\w)\1+", r"\1", word) for word in _clean_for_greeting(phrase).split()]
+
+    def greeting_word(word: str) -> bool:
+        if word in vocabulary:
+            return True
+        if word in _ACK_WORDS:  # a word of its own ("bueno", "vale") isn't a typo of a greeting ("buenos")
+            return False
+        return any(Levenshtein.distance(word, known) <= len(known) // 4 for known in vocabulary)
+
+    words = words_of(text)
+    if not words:
         return False
-    for trigger in triggers:
-        cleaned_trigger = _clean_for_greeting(trigger)
-        if cleaned == cleaned_trigger:
-            return True
-        max_distance = len(cleaned_trigger) // 4
-        if Levenshtein.distance(cleaned, cleaned_trigger) <= max_distance:
-            return True
-    return False
+    vocabulary = {word for trigger in triggers for word in words_of(trigger)}
+    return all(greeting_word(word) for word in words)
 
 
-# a message made only of these words is just an acknowledgement ("vale, muchas gracias")
+# a message made only of these words is just an acknowledgement ("vale, muchas gracias",
+# "hola, gracias", "gracias, buenas noches")
 _ACK_WORDS = frozenset("""
     ok okey okay oki vale gracias muchas muchisimas mil perfecto perfecta genial
     estupendo de acuerdo entendido claro si listo bueno muy bien por la el
     informacion info todo a usted ti igualmente hasta luego pronto adios saludos
-    un saludo venga dale super jaja jajaja jeje
+    un saludo venga dale super jaja jajaja jeje hola buenas buenos buen dia dias
+    tardes noches vaya que tenga tengas tengan feliz
 """.split())
 
 
@@ -331,9 +379,9 @@ def is_acknowledgement(text: str) -> bool:
     ("grasias"); any word outside the list makes it a real message."""
     if not re.search(r"[^\W_]", text):  # no letters or digits at all: emoji/punctuation only
         return True
-    if re.search(r"\d", text):
+    if re.search(r"\d", text) or "?" in text:  # "¿qué?" expects an answer
         return False
-    words = _clean_for_greeting(text).split()
+    words = [re.sub(r"(\w)\1+", r"\1", word) for word in _clean_for_greeting(text).split()]  # "graciasss"
     return bool(words) and all(_is_ack_word(word) for word in words)
 
 

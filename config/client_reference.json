@@ -13,6 +13,7 @@
       "Revisión de agenda: solo si el cliente acepta el precio, el propietario revisa disponibilidad y fija fecha y hora.",
       "Confirmación y seguimiento: si acepta, se confirma la cita; si no acepta o lo pospone, se registra el motivo y el estado para posible seguimiento."
     ],
+    "_price_review_note": "How 'el bot se pausa' is applied (decided 2026-11-12): the price waits for the owner, the conversation doesn't. While the request is with staff the bot still answers the customer's questions (FAQ), thanks ('¿Tiene alguna otra pregunta?' - the user: 'not: is there a question? just: is there any other question?'), price questions ('nuestro equipo ya está revisando su solicitud') and adds new items to the same request; it never gives the price or the appointment, and goes quiet only while staff write by hand (app/aftercare.py).",
     "two_numbers": "Los dos números de WhatsApp funcionarán como dos puertas de entrada al mismo proceso comercial. No se crearán dos bases separadas ni dos fichas distintas del mismo cliente. Se utilizará su número de teléfono para comprobar si ya existe.",
     "price_history": "El sistema guardará la diferencia entre la estimación inicial y el precio finalmente aprobado. Ejemplo: precio sugerido 120 EUR → precio aprobado 135 EUR → motivo: suciedad superior a la detectada inicialmente."
   },
@@ -24,6 +25,55 @@
     "post_construction": "Tipo de inmueble + superficie + estado + alcance + ubicación + fotos. Formulario conversacional porque el precio depende de varias variables.",
     "bedbugs": "Número de estancias + situación + tratamiento requerido + ubicación + preguntas de diagnóstico. El bot informa y recopila datos; los casos sensibles o dudosos pasan a revisión humana.",
     "solar_panels": "Cantidad/superficie aproximada + accesibilidad + ubicación + fotos."
+  },
+  "price_list": {
+    "_note": "The client's price sheet, as given (2026-11-14) - the prices the bot uses. Turned into config/price_list.json (the prices) and config/zones.json (which provinces/cities, where there's no service). 'Depende' and '160/170' are kept as given. When the client sends new prices, change config/price_list.json and record them here.",
+    "notes": [
+      "TODOS LOS PRECIOS ALGUNAS VECES TIENEN UN AUMENTO DEPENDIENDO DE LA DISTANCIA A LA CIUDAD PRINCIPAL DESDE DONDE SE TENGA QUE DESPLAZAR EL TRABAJADOR",
+      "A ALGUNAS CIUDADES SI ES SOLO UNA COSA A LAVAR DE POCO IMPORTE NO NOS DESPLAZAMOS."
+    ],
+    "_notes_applied": "Neither note gives an amount or a list of towns, so neither changes the price: a town that isn't one of the cities the sheet names gets 'el precio puede subir por la distancia' on the card, and a single item there 'confirmar que se va por una sola cosa' (app/quote.py).",
+    "columns": [
+      "Colchón 90 cm",
+      "Colchón 105 cm",
+      "Colchón 135 cm",
+      "Colchón 150 cm",
+      "Colchón 180 cm",
+      "Sillón individual",
+      "Sofá 2 plazas",
+      "Sofá 3 plazas",
+      "Sofá 2 plazas más chaise longue",
+      "Sofá 3 plazas más chaise longue",
+      "Rinconeras de más de 6 asientos"
+    ],
+    "rows": {
+      "Andalucía - Almería, Cádiz, Granada, Huelva, Jaén": "70, 80, 120, 130, 140, 70, 110, 130, 140, 160, Depende",
+      "Andalucía - Córdoba, Málaga": "60, 70, 110, 120, 130, 60, 100, 120, 130, 150, Depende",
+      "Andalucía - Sevilla": "60, 70, 110, 120, 130, 70, 100, 120, 130, 150, Depende",
+      "Aragón - Huesca": "80, 90, 130, 140, 150, 80, 130, 150, 160/170, 180, Depende",
+      "Aragón - Zaragoza": "70, 80, 120, 130, 140, 80, 120, 140, 160/170, 180, (vacío)",
+      "Aragón - Teruel": "POR AHORA NO DAMOS SERVICIO",
+      "Asturias - Oviedo, Gijón, Avilés": "70, 80, 120, 130, 140, 70, 110, 130, 140, 160, Depende",
+      "Cantabria - Santander, Torrelavega, Castro Urdiales": "90, 100, 130, 140, 150, 80, 130, 160, 190, 210, Depende",
+      "Castilla-La Mancha - Toledo, Ciudad Real, Albacete": "90, 100, 130, 140, 150, 80, 130, 160, 190, 210, Depende",
+      "Castilla-La Mancha - Cuenca": "POR AHORA NO DAMOS SERVICIO"
+    },
+    "listed_without_prices": {
+      "Castilla y León": "Salamanca, León, Zamora, Valladolid, Palencia, Burgos, Segovia, Ávila, Soria",
+      "Cataluña": "Barcelona, Girona, Lleida, Tarragona",
+      "Comunidad Valenciana": "Valencia, Alicante, Castellón",
+      "Extremadura": "Mérida, Badajoz, Cáceres",
+      "Galicia": "Vigo, Orense, A Coruña, Lugo, Santiago, Pontevedra, Ferrol",
+      "Islas Baleares": "Mallorca, Menorca, Ibiza, Formentera",
+      "Islas Canarias, La Rioja, Madrid, Murcia, País Vasco": "the region's name only"
+    },
+    "_reading": [
+      "Asturias and Cantabria name three cities each with the same prices: one zone per province, those cities are its main cities. Mérida is in Badajoz province; Vigo in Pontevedra; Santiago and Ferrol in A Coruña.",
+      "A region listed without prices (or without cities) is taken as served, prices pending: its requests go to staff with 'sin precios aún'. Guadalajara (Castilla-La Mancha), Navarra, Ceuta and Melilla aren't on the sheet: flagged as outside the price table.",
+      "'Rinconeras de más de 6 asientos' is applied from 6 seats; 'Sillón individual' also prices a 1-seat sofa. The sheet has no 4- or 5-seat sofa: staff price those.",
+      "Mallorca's row had 'ME' in the first price cell - unfinished, ignored.",
+      "Chairs, rugs, office carpet and the surcharges of pricing_rules (white upholstery, dirt level, pet urine, chair discounts) aren't on the sheet yet: staff price them, and the card lists an unpriced surcharge next to the sheet's price."
+    ]
   },
   "pricing_rules": {
     "_note": "Las reglas o variables que el cliente utiliza para calcular cada presupuesto. Turned into config/pricing.json.",
@@ -62,7 +112,8 @@
       "[foto]",
       "Es de tres plazas, sin chaise. Y también los sillones de una plaza, son dos",
       "Cuando tengáis hueco"
-    ]
+    ],
+    "_known_prices_note": "These were the only prices before the price sheet (price_list), which the bot now uses: Sevilla sofá 3 plazas 120 €, sillón individual 70 € - the same 190 € total for sofá + sillón, 260 € instead of 250 € for sofá + two sillones. The discounts staff gave (190 -> 170, 250 -> 220) are still the only hint of a multi-item discount."
   },
   "summary_card": {
     "_note": "What the owner wants to see before approving a price manually. Implemented by app/quote.py card().",
@@ -72,13 +123,14 @@
       "Foto de lo que desea lavar",
       "¿Para cuándo lo necesita? Si es urgente o lo tiene programado para dentro de varias semanas"
     ],
-    "minimum": "Cliente, teléfono, servicio, ubicación, fotografías recibidas, datos/medidas, resultado del análisis, tarifa utilizada, precio sugerido y observaciones relevantes."
+    "minimum": "Cliente, teléfono, servicio, ubicación, fotografías recibidas, datos/medidas, resultado del análisis, tarifa utilizada, precio sugerido y observaciones relevantes.",
+    "_photos_note": "'Foto de lo que desea lavar': the client wants the customer's photos in the staff notice (2026-11-15). A WhatsApp template carries one image, so the notice comes with the first photo (template solicitud_presupuesto_3) and each further photo as its own message (foto_solicitud_presupuesto), up to 5 - app/staff.py."
   },
   "zones": {
-    "_note": "Turned into config/zones.json.",
+    "_note": "Turned into config/zones.json, together with price_list.",
     "example": "Si un cliente de Dos Hermanas solicita limpieza de un sofá de tres plazas, el sistema reconocerá la localidad, la asociará a la zona tarifaria de Sevilla y aplicará la regla correspondiente al tipo de sofá.",
     "rule": "Las reglas geográficas se basarán en localidad/municipio/código postal asociado a una tarifa principal, indicando las excepciones si existen.",
-    "service_area": "Málaga, Córdoba y Sevilla - see faq_data/chinches.json, entry 'en-que-provincias-o-zonas-prestan'."
+    "service_area": "The provinces and cities of the price sheet (price_list); before it, 'Málaga, Córdoba y Sevilla' had been inferred from the chinches FAQ (faq_data/chinches.json, 'en-que-provincias-o-zonas-prestan'), which is about the chinches service only - kept as a limit on that service (config/zones.json service_limits)."
   },
   "postal_codes": {
     "_note": "The client's postal-code spreadsheets, one per region, converted to config/locations.json.",
@@ -100,7 +152,7 @@
       "País Vasco"
     ],
     "gaps": [
-      "No data for Cantabria, Ceuta, Melilla or Navarra.",
+      "No data for Ceuta, Melilla or Navarra. Cantabria had no spreadsheet: Santander, Torrelavega and Castro-Urdiales were added to config/locations.json because the price sheet names them; other Cantabrian towns resolve by postal code (39xxx) or the province the AI reads.",
       "Only the main towns are listed (37 in Sevilla, 35 in Córdoba, 22 in Málaga); other towns resolve through the province the AI reads, or are flagged for staff.",
       "'Cabanillas de la Sierra' appears under both Cáceres (10134) and Madrid (28721), so it's treated as ambiguous."
     ]
@@ -122,18 +174,25 @@
   },
   "odoo": {
     "current_use": "Nosotros de Odoo actualmente solo usamos la parte de conversaciones, contactos y plantillas de WhatsApp. No usamos la parte del CRM, porque la venta es muy directa. No debe de ir pasando por embudo de venta. Sí nos haría falta para cuando nos llegan propuestas de clientes (empresas), para hacerle seguimiento a esas propuestas.",
-    "to_verify": "The plan shown in the client's Odoo screenshots (Standard) may not allow external API access - check before building the integration."
+    "to_verify": "Set up 2026-11-17: data backup (read-only export) in ../backups/odoo_sr-cleaner_2026-11-17/; API key 'Bot WhatsApp' of the user 'Sr Cleaner', valid until 2027-11-17; tags mapped to the client's own (config/odoo.json). Live once the bot restarts.",
+    "environment": "From the client's subscription screenshots: Odoo Online, database sr-cleaner.odoo.com, version 19.0 (saas-19.3 offered), 'Plan estándar' with 1 user, yearly, renewing March 2028.",
+    "whatsapp": "The older number +34 644 30 79 35 is connected to Odoo's own WhatsApp app - Ajustes -> Cuenta de WhatsApp Business 'sr cleaner' (client's screenshot, 2026-11-16: 'eso es la configuracion de whatsapp en odoo'): Meta App ID 1671585923747499, Phone Number ID 582694121597445, WhatsApp Business Account ID 675132472138315, 105 templates, webhook to Odoo's own callback URL, default user 'Sr Cleaner'. Direct Meta Cloud API, not 360dialog - left untouched: changing its callback URL or token would cut WhatsApp off in Odoo. The bot's number (+34 634 016 266) goes through 360dialog Coexistence and isn't in Odoo. App secret and access token weren't shared (and aren't needed for the Odoo integration, which uses Odoo's own API).",
+    "api_access": "Odoo 19 documentation: 'Access to data via the external API is only available on Custom Odoo pricing plans. Access to the external API is not available on One App Free or Standard plans.' On the client's Standard plan it works anyway: checked 2026-11-17 (XML-RPC login and a read; then the JSON-2 API with the bot's key). Odoo may enforce the restriction later - the sync then waits and retries.",
+    "structure": "Read 2026-11-17: ~6,864 contacts (phone_sanitized E.164, 9 duplicate numbers), almost all from Odoo's WhatsApp app; contacts tagged by service and province (and source: 'SR CLEANER.COM/ES', 'SR CLEANER.ES'); CRM installed but barely used (team Sales; stages New/Proposition/En Proceso/Won/Perdido); 7 sale products matching the Sevilla/Córdoba/Málaga prices; Calendar and Appointments installed; one user."
   },
   "pending": [
-    "The missing prices (null in config/pricing.json) for each tariff zone - Sevilla, Córdoba, Málaga; only Sevilla's 3-seat sofa (130 €) and armchair (60 €) are known - and the multi-item discount rule.",
+    "Odoo: which tag marks customers of the bot's number (config/odoo.json source_tag - 'SR CLEANER.ES'?); the owner should change the password shared for the setup and turn on two-factor login; renew the API key 'Bot WhatsApp' before 2027-11-17.",
+    "Prices the price sheet doesn't have yet (empty in config/price_list.json): every region listed without prices, Zaragoza's rinconera, 4- and 5-seat sofas, chairs, rugs, office carpet, the surcharges (white upholstery, dirt level, pet urine), the chair discounts (4 / 6) and the multi-item discount rule.",
+    "Confirm Sevilla's 'Sillón individual' at 70 € - Córdoba and Málaga have the same prices as Sevilla except this one (60 €), and staff quoted 60 € in the real Alcalá de Guadaíra conversation.",
+    "Whether the distance surcharge and the 'no nos desplazamos por una sola cosa de poco importe' rule have amounts or a list of towns - for now both are warnings on the card (price_list.notes).",
     "Which municipalities get the +10/20 € wealthy-town adjustment (config/zones.json 'adjustments').",
     "Whether awnings ('toldos') are in scope.",
     "Whether the two WhatsApp numbers have different commercial roles (cities, brands, campaigns) or serve the same customers.",
     "What the additional mobile number is for: another WhatsApp, calls/SMS, or just a contact phone in the CRM.",
     "The postal-code gaps listed under postal_codes.gaps.",
     "Whether the client agrees that customers' photos are sent to OpenAI to be read for the quote (GDPR). PHOTO_ANALYSIS=false turns it off.",
-    "The dirt-level surcharges (suciedad media / alta): photos now give the dirt level, and an unpriced surcharge leaves the request without a suggested total.",
-    "Which phone(s) get the WhatsApp notice that a request is waiting for staff (STAFF_NOTIFY_NUMBERS - not the business number), and the 'solicitud_presupuesto' template (Utility, Spanish) created and approved in the 360dialog Hub so the notice arrives at any time (README: Staff are told).",
+    "The dirt-level surcharges (suciedad media / alta): photos give the dirt level; until they're priced, the card shows the sheet's price plus 'suciedad alta (sin precio en la tabla)' for staff to add.",
+    "Which phone(s) get the WhatsApp notice that a request is waiting for staff (STAFF_NOTIFY_NUMBERS - a staff member's own WhatsApp, not the business number). The 'solicitud_presupuesto_2' template (Utility, Spanish) is approved and set as STAFF_NOTIFY_TEMPLATE, so the notice arrives at any time (README: Staff are told). The photo templates solicitud_presupuesto_3 and foto_solicitud_presupuesto were submitted on 2026-11-15, waiting for Meta's approval - until then the notice goes without photos.",
     "Some FAQ answers in faq_data/ use 'tú' ('te lo confirmamos', 'Si te encuentras...', 'Déjame tu teléfono y nombre' - odd on WhatsApp, where we already have the number) while everything else the bot writes uses 'usted'. Confirm which the client wants."
   ]
 }

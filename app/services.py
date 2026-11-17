@@ -25,6 +25,7 @@ class Detail:
     question: Optional[str] = None
     choices: Tuple[str, ...] = ()
     from_photo: bool = False  # a photo shows it reliably - read from the customer's photos when they don't say it
+    short: Any = None  # how a value reads on the staff card: "{} plazas", or [if yes, if no] for a yes/no
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,8 @@ class Service:
     details: Dict[str, Detail]
     ask: Tuple[AskGroup, ...]
     human_review: bool = False
+    a_label: str = ""  # with its article, for replies: "un colchón" / "unas sillas"
+    the_label: str = ""  # "el colchón" / "las sillas"
 
 
 def _load() -> Dict[str, Service]:
@@ -57,7 +60,13 @@ def _load() -> Dict[str, Service]:
         for detail_key, spec in entry["details"].items():
             detail = Detail(key=detail_key, label=spec["label"], type=spec["type"],
                             required=spec.get("required", False), question=spec.get("question"),
-                            choices=tuple(spec.get("choices", ())), from_photo=spec.get("from_photo", False))
+                            choices=tuple(spec.get("choices", ())), from_photo=spec.get("from_photo", False),
+                            short=spec.get("short"))
+            if detail.short is not None and not (
+                    (detail.type == "boolean" and isinstance(detail.short, list) and len(detail.short) == 2)
+                    or (detail.type != "boolean" and isinstance(detail.short, str) and "{}" in detail.short)):
+                raise RuntimeError(f"services.json: {key}.{detail_key} 'short' must be "
+                                   + ("[if yes, if no]" if detail.type == "boolean" else "a text with {} for the value"))
             if detail.type not in _TYPES:
                 raise RuntimeError(f"services.json: {key}.{detail_key} has unknown type {detail.type!r}")
             if detail.from_photo and detail.type == "photo":
@@ -82,6 +91,7 @@ def _load() -> Dict[str, Service]:
             patterns=tuple(re.compile(p) for p in entry["patterns"]),
             faq_topic=entry.get("faq_topic"), details=details, ask=ask,
             human_review=entry.get("human_review", False),
+            a_label=entry["a_label"], the_label=entry["the_label"],
         )
     return catalog
 
@@ -262,6 +272,39 @@ def answer_value(detail: Detail, text: str) -> Any:
     if value is None and detail.type != "choice":
         value = clean_value(detail, text)
     return value
+
+
+def short_value(detail: Detail, value: Any) -> Optional[str]:
+    """How a value reads on the staff card - "3 plazas", "con chaise longue", "150 cm",
+    "120 m²" (services.json "short"). A count of one goes without saying (None)."""
+    if detail.key == "quantity" and value == 1:
+        return None
+    if isinstance(value, float) and value == int(value):
+        value = int(value)
+    if detail.type == "boolean" and isinstance(value, bool) and detail.short:
+        return detail.short[0] if value else detail.short[1]
+    if detail.short and detail.type != "boolean":
+        fixed = detail.short.replace("{}", "").strip(" :")
+        if fixed and _plain(fixed) in _plain(str(value)):  # "de color gris" already says it: not "color de color gris"
+            return str(value)
+        return detail.short.format(value)
+    shown = ("sí" if value else "no") if isinstance(value, bool) else value  # a yes/no kept as typed stays as typed
+    return f"{detail.label}: {shown}"
+
+
+def summary(service_key: str, values: Dict[str, Any], from_photo: List[str]) -> str:
+    """One item's details for the staff card, short: what the customer said, then what
+    their photo showed - "3 plazas, sin chaise longue; de la foto: color beige, suciedad alta"."""
+    service = SERVICES[service_key]
+    said, seen = [], []
+    for key, detail in service.details.items():  # in the catalog's order, not the order they came in
+        if key in values:
+            text = short_value(detail, values[key])
+            if text:
+                (seen if key in from_photo else said).append(text)
+    if seen and not said:
+        return "(de la foto): " + ", ".join(seen)
+    return ", ".join(said) + (f"; de la foto: {', '.join(seen)}" if seen else "")
 
 
 def _described(detail: Detail) -> str:

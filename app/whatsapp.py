@@ -31,23 +31,49 @@ def send_text_message(channel: Channel, to: str, body: str) -> None:
     )
 
 
-def send_template_message(channel: Channel, to: str, name: str, language: str, parameters: Sequence[str]) -> None:
+def send_template_message(channel: Channel, to: str, name: str, language: str, parameters: Sequence[str],
+                          header_image_id: Optional[str] = None) -> bool:
     """An approved message template - the only kind WhatsApp delivers outside the 24 h
     after `to` last wrote to this number. `parameters` fill the body's {{1}}, {{2}}...
-    in order (single-line text: WhatsApp refuses line breaks and tabs in them)."""
-    _post(
+    in order (single-line text: WhatsApp refuses line breaks and tabs in them);
+    `header_image_id` is the uploaded image (upload_media) of a template with an image
+    header. False if 360dialog refused it (e.g. a template not approved yet)."""
+    components = [{"type": "body", "parameters": [{"type": "text", "text": p} for p in parameters]}]
+    if header_image_id:
+        components.insert(0, {"type": "header", "parameters": [{"type": "image", "image": {"id": header_image_id}}]})
+    return _post(
         channel,
         {
             "messaging_product": "whatsapp",
             "to": to,
             "type": "template",
-            "template": {
-                "name": name,
-                "language": {"code": language},
-                "components": [{"type": "body", "parameters": [{"type": "text", "text": p} for p in parameters]}],
-            },
+            "template": {"name": name, "language": {"code": language}, "components": components},
         },
     )
+
+
+# what WhatsApp takes as an image to send: JPEG or PNG, up to 5 MB (360dialog's media docs)
+UPLOADABLE_IMAGE_TYPES = {"image/jpeg", "image/png"}
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+
+async def upload_media(channel: Channel, data: bytes, mime_type: str) -> Optional[str]:
+    """Upload an image so a message can carry it (a template's image header): its media
+    id, or None if 360dialog refused it. Kept by WhatsApp 30 days after last use."""
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.post(
+                f"{channel.api_base_url}/media", headers={"D360-API-KEY": channel.api_key},
+                data={"messaging_product": "whatsapp"},
+                files={"file": ("foto." + mime_type.split("/")[-1], data, mime_type)})
+            response.raise_for_status()
+            return response.json()["id"]
+    except httpx.HTTPStatusError as exc:
+        logger.warning("[%s] photo not uploaded: 360dialog answered %s %s",
+                       channel.id, exc.response.status_code, exc.response.text[:200])
+    except (httpx.HTTPError, KeyError, ValueError) as exc:
+        logger.warning("[%s] photo not uploaded: %s", channel.id, type(exc).__name__)
+    return None
 
 
 def send_button_message(channel: Channel, to: str, body: str, buttons: Sequence[Tuple[str, str]]) -> None:
@@ -112,12 +138,15 @@ async def download_media(channel: Channel, media: dict) -> Optional[Tuple[bytes,
     return response.content, mime_type or response.headers.get("content-type", "image/jpeg")
 
 
-def _post(channel: Channel, payload: dict, _attempt: int = 0) -> None:
+def _post(channel: Channel, payload: dict, _attempt: int = 0) -> bool:
+    """Send it; True if 360dialog accepted it (WhatsApp may still fail to deliver it -
+    that comes back later as a status, see app/main.py _log_failed_deliveries)."""
     url = f"{channel.api_base_url}/messages"
     headers = {"D360-API-KEY": channel.api_key, "Content-Type": "application/json"}
     try:
         response = httpx.post(url, headers=headers, json=payload, timeout=10)
         response.raise_for_status()
+        return True
     except httpx.HTTPStatusError as exc:
         # 429s are common on brand-new numbers without throughput history yet - worth one retry
         if exc.response.status_code == 429 and _attempt < _MAX_RETRIES_ON_RATE_LIMIT:
@@ -126,13 +155,13 @@ def _post(channel: Channel, payload: dict, _attempt: int = 0) -> None:
                 "[%s] 360dialog rate limit (429) - retrying in %.1fs", channel.id, delay
             )
             time.sleep(delay)
-            _post(channel, payload, _attempt=_attempt + 1)
-            return
+            return _post(channel, payload, _attempt=_attempt + 1)
         logger.error(
             "[%s] 360dialog API error %s: %s", channel.id, exc.response.status_code, exc.response.text
         )
     except httpx.HTTPError as exc:
         logger.error("[%s] 360dialog API request failed: %s", channel.id, exc)
+    return False
 
 
 def _retry_delay_seconds(response: httpx.Response) -> float:

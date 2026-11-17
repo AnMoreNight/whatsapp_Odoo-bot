@@ -11,22 +11,27 @@ the app and the API/bot at once. Two numbers today, same bot code for both.
 Customer message ──► 360dialog ──► POST /webhook/{channel_id} ──► FAQ match ──► reply via 360dialog API
                                           │
 Human reply from the Business App ───────┘ (arrives as a separate "echo" event,
-                                             pauses the bot for that customer)
+                                             pauses the bot for that customer
+                                             for HUMAN_PAUSE_MINUTES)
 ```
 
 - `app/channels.py` — registry of your WhatsApp numbers, loaded from `channels.json`. Each number = one 360dialog channel = one API key.
 - `app/main.py` — webhook route `/webhook/{channel_id}`; routes each event by type (customer message / human-app echo / history sync).
 - `app/conversation.py` + `app/store.py` — everything the bot knows about one customer (services requested and their details, city, photos, current question, FAQ topic, human-takeover pause...), keyed by phone number and stored in SQLite (`DATABASE_PATH`, default `data/bot.db`) so it survives restarts. Both WhatsApp numbers share the same record.
 - `config/services.json` + `app/services.py` — the service catalog: how each service is recognised and which details it needs (see "Services and details" below).
-- `config/pricing.json` + `app/pricing.py` — the client's pricing rules as data; computes the internal suggested price staff approve (see "Client data" below).
-- `config/locations.json`, `config/zones.json` + `app/locations.py` — town / postal code → municipality → province → tariff zone. `locations.json` is the client's postal-code spreadsheets, already converted, and the only copy: towns they send later are added to it directly (`postal_codes`: code → town; `municipalities`: name, province, postal codes).
+- `config/price_list.json` — the client's price table (their price sheet): one row per tariff zone, one column per item (colchón 90…180 cm, sillón, sofá 2/3 plazas with and without chaise longue, rinconera). Prices are changed here.
+- `config/pricing.json` + `app/pricing.py` — the client's pricing rules as data: which item of the price table a request's details point to; computes the internal suggested price staff approve (see "Client data" below).
+- `config/locations.json`, `config/zones.json` + `app/locations.py` — town / postal code → municipality → province → tariff zone. `zones.json` is the zones of the price sheet (which provinces, their main cities, where there's no service); `locations.json` is the client's postal-code spreadsheets, already converted, and the only copy: towns they send later are added to it directly (`postal_codes`: code → town; `municipalities`: name, province, postal codes; `town_aliases` / `province_aliases`: other names customers use - "Santiago", "Vizcaya", "Mallorca").
 - `config/client_reference.json` — what the client told us in the documents they shared, quoted, for the other config files to cite. Not read at runtime.
 - `app/quote.py` — the quote request built when the intake is complete: its record, its status lifecycle and the summary card staff review.
-- `app/staff.py` — tells staff by WhatsApp that a request is theirs and the bot has gone quiet for that customer (see "Staff are told" below).
+- `app/staff.py` — tells staff by WhatsApp that a request is waiting for their price (see "Staff are told" below).
+- `app/odoo.py` + `app/odoo_sync.py` + `config/odoo.json` — the client's Odoo: each request goes to the customer's contact (found by phone, or created, tagged with the client's own service/province tags) as a note with the card and photos, plus a "Revisar presupuesto" to-do; a company's request also as a CRM opportunity (see "Odoo" below). Off while `ODOO_URL` / `ODOO_API_KEY` are empty.
+- `app/background.py` — runs work alongside the conversation (forwarding photos to staff, the Odoo sync) so the customer's reply never waits for it.
+- `app/aftercare.py` — what the bot says when it isn't collecting a request, above all while staff have it: "¿Tiene alguna otra pregunta?" after a thanks, a goodbye after a "no", "Dígame." to "una consulta", "our team is reviewing it" to a price question, "se lo pasamos a nuestro equipo" for anything else (see "While staff have the request" below).
 - `app/whatsapp.py` — sends replies via 360dialog's API. Base URL is per-channel (`channel.api_base_url`), since Sandbox and production use different hosts.
 - `app/faq.py` / `faq_data/*.json` — matches text to an answer (one JSON file per service: chinches, colchones, alfombras/moquetas, sofás; `general.json` for company-wide questions).
 - `app/topic.py` — spots which FAQ topic a message names, so a generic follow-up resolves against the right one (the topic itself is remembered on the conversation).
-- `app/ai_match.py` — optional OpenAI classifier: picks an FAQ entry when the fuzzy matcher can't, reads the services/details/city a customer's message gives us, and what their photo shows (see below). Never writes a message itself, never sets a price.
+- `app/ai_match.py` — optional OpenAI classifier: picks an FAQ entry when the fuzzy matcher can't or isn't sure, reads the services/details/city a customer's message gives us, and what their photo shows (see below). Never writes a message itself, never sets a price.
 - `app/intake.py` — greeting + the intake: works out what's still missing for each requested service and asks for it (see "Intake" and "Services and details" below).
 
 ## Services and details (Phase 3 foundation)
@@ -96,15 +101,36 @@ and only stores what fits:
 - services by keyword, counts ("seis sillas"), details stated outright anywhere
   ("sofá de 3 plazas sin chaise", "colchón de 135", "unos 120 m2");
 - the town after "en ..." / "vivo en ..." when it's a town in the client's
-  files ("en cordoba para el lunes" → Córdoba) or a capitalised name; a town
-  written alone ("Alcalá de Guadaira (Sevilla)") when we asked for the city.
-  Exact names only - no fuzzy guessing ("Mañana" is one letter from the town
-  Añana), typos are left to the AI or staff;
+  files ("en cordoba para el lunes" → Córdoba) or a capitalised name; a known
+  town or province after "de" ("somos una empresa de Toledo") or in a short
+  part of the message ("Sofá 2 plazas con chaise longue, Huesca", "estoy en
+  mallorca"). A town whose name is an everyday word in the bot's own texts
+  (camas, tarifa, feria, ronda...) is only taken after "en" or as the answer to
+  our city question. Exact names only - no fuzzy guessing ("Mañana" is one
+  letter from the town Añana), typos are left to the AI or staff. A short
+  reply to the city question is the town unless it's something else - a when
+  ("Urgente", "A finales de mes"), a sí/no, a thanks, a price question. A
+  postal code answers the city question too;
+- the when: the reply to "¿Para cuándo lo necesitaría?" unless it's about the
+  item ("solo tienen tela en el asiento" - a note); and a message that's
+  nothing but a when even if we didn't ask ("Para el viernes" while staff had
+  the chat, "Urgente" to the city question) - every word a time word or the
+  small words around one, so "Mañana le mando la foto" isn't;
 - a reply as the answer to what we just asked - each sentence about the
   service it names, the rest about what we asked; a number, yes/no or choice
-  only when the reply says one (raw words never fill those fields); a reply
-  that answers nothing and names the item is kept as a note and the question
-  stays open.
+  only when the reply says one (raw words never fill those fields); a part of
+  the reply that stated one detail doesn't answer another ("120 metros
+  cuadrados, de color gris": the colour is "de color gris"); a price demand
+  ("dime el precio ya") answers nothing; a reply that answers nothing and
+  names the item is kept as a note and the question stays open. A question
+  still records the details it states ("¿cuánto cuesta un sofá de 4 plazas sin
+  chaise?").
+
+With no request open, a message that only says where the customer is
+("Estoy en Sevilla") or gives the details of the item the last FAQ answer was
+about ("De 135, en Sevilla" after an answer about mattresses) starts the
+request, instead of going to the FAQ - "Sevilla" alone matched a chinches
+answer that names the city.
 
 **Reading the customer's photos.** When a photo arrives, the bot downloads it
 from 360dialog and `ai_match.ai_read_photo` (the same model) says what it
@@ -131,8 +157,24 @@ Then:
 - each item needs a photo of it: when the photos were read and none shows an
   item (the sofa's photo for a sofa and two armchairs, an empty room), the bot
   asks once for one of it ("¡Gracias! ¿Nos podría mandar fotos de lo que desea
-  lavar (sillas y colchón)...?"), then leaves it to staff;
+  lavar (sillas y colchón)...?"), then leaves it to staff - the card says
+  "colchón: ninguna foto lo muestra - ver las fotos en el chat";
+- a photo of something that isn't in the request at all is named, so the
+  customer knows why it's asked again: "¡Gracias! Parece que nos ha enviado una
+  foto de una alfombra, pero nos pidió presupuesto para un colchón. ¿Nos podría
+  mandar una foto del colchón para ver su estado?" - or, when it shows nothing
+  we clean, "Parece que la foto no es del colchón." (`intake.photo_mismatch`;
+  each service's name with its article is `a_label` / `the_label` in
+  `config/services.json`);
 - an item added later ("y también los sillones, son dos") always gets a reply;
+- several photos sent at once - WhatsApp delivers them one by one, seconds apart,
+  sometimes several in one webhook (all are handled) - get **one** reply: each photo
+  is read as it arrives, but the reply waits until none has come for
+  `PHOTO_BURST_SECONDS` (3). Before, the sofa's photo was answered with "¿Nos podría
+  mandar una foto del sillón?" while the armchair's was on its way, and a request
+  completed by the first photo sent staff one notice and the customer "Se la pasamos a
+  nuestro equipo" for each of the others; now the notice carries all of them. If the
+  customer's next message is answered meanwhile, that reply stands for both;
 - a photo sent before saying what it is ("[foto]" as the first message) names
   the service when it shows exactly one thing; otherwise the bot asks;
 - the reader counts a sofa's seats without the chaise longue (on an L-shaped
@@ -166,8 +208,9 @@ by key (`"_sources": {"rules": "client_reference.json: pricing_rules"}`).
 |---|---|
 | `service_data` - data needed per service | required details per service in `config/services.json` |
 | `process` - the quote lifecycle, price approved before it's sent | statuses in `app/quote.py` |
+| `price_list` - the client's price sheet: prices per province/city, the travel and small-job notes, where there's no service | `config/price_list.json`, `config/zones.json` |
 | `pricing_rules` - the variables behind each quote | `config/pricing.json` |
-| `conversations` - two real staff conversations | the known prices (sofá 3 plazas 130 €, sillón 60 €), how price requests are handled, two replayed test conversations |
+| `conversations` - two real staff conversations | how price requests are handled, two replayed test conversations |
 | `summary_card` - what the owner wants before approving | the summary card in `app/quote.py`: ciudad, qué desea lavar, foto, para cuándo |
 | `zones`, `postal_codes` | `config/zones.json`; `config/locations.json` (the client's postal-code spreadsheets, converted) |
 | `wording` - client feedback | no emojis, exact greeting, "Quedamos a la espera de la foto..." |
@@ -188,30 +231,39 @@ logged - one line per field, the owner's list, short enough for a phone:
 Cliente: María López (+34611222333)
 Ciudad: Alcalá de Guadaíra, Sevilla - tarifa Sevilla
 Qué desea lavar:
-  - sofá (cantidad de sofás: 1, número de plazas: 3, tiene chaise longue: no)
-  - sillón (cantidad de sillones: 2) - De una plaza
+  - sofá: 3 plazas, sin chaise longue
+  - sillón: 2 sillones - De una plaza
 Para cuándo: Cuando tengáis hueco
 Fotos: 2 recibida(s), en el chat
-Precio sugerido: 250 €
-  - 1 x sofá: 130 €
-  - 2 x sillón: 120 €
+Precio sugerido: 260 €
+  - 1 x Sofá 3 plazas: 120 €
+  - 2 x Sillón individual: 140 €
 Revisar:
+  - Alcalá de Guadaíra: fuera de Sevilla - el precio puede subir por la distancia
   - sofá: nivel de suciedad (ver foto)
-  - descuento por varios artículos a criterio del equipo (ej.: 190 € -> 170 €, 250 € -> 220 €)
+  - sofá: color de la tapicería (ver foto)
+  - sillón: nivel de suciedad (ver foto)
+  - descuento por varios artículos a criterio (ej.: 190 € -> 170 €)
 ```
 
-That's the client's real conversation 2 replayed through the bot: 250 € is
-exactly the staff's total before their discount. Without a price for something,
-"Precio sugerido: sin calcular" lists what's missing ("falta: sofá: falta el
-precio para número de plazas 3").
+That's the client's real conversation 2 replayed through the bot, priced from
+their price sheet (Sevilla: sofá 3 plazas 120 €, sillón individual 70 €).
+Without a price for something, "Precio sugerido: sin calcular" lists what's
+missing ("falta: sofá (número de plazas: 4, tiene chaise longue: no): no está en
+la tabla de precios - a criterio del equipo"). A range on the sheet shows as a
+range ("160-170 €"); a surcharge the client hasn't priced yet is added after the
+price ("150 € + suciedad alta (sin precio en la tabla)") for staff to add.
+"Revisar" lists what needs a decision (the location, an added item) before what
+the photo should confirm.
 
 With photo reading on, each photo's description goes under "Fotos", values
-read from a photo are marked `(foto)`, and a photo that disagrees with what
-the customer said is flagged:
+read from a photo come after "de la foto:" (each detail in its short form from
+`config/services.json` "short" - "3 plazas", "con chaise longue", "150 cm"), and
+a photo that disagrees with what the customer said is flagged:
 
 ```
 Qué desea lavar:
-  - sofá (cantidad de sofás: 1, número de plazas: 2, tiene chaise longue: no, color de la tapicería: beige (foto), material de la tapicería: cuero (foto), nivel de suciedad: bajo (foto))
+  - sofá: 2 plazas, sin chaise longue; de la foto: color beige, cuero, suciedad: bajo
 Fotos: 1 recibida(s), en el chat
   - Sofá de cuero beige de tres plazas, con desgaste y arrugas visibles, sin manchas destacables.
 ...
@@ -219,53 +271,106 @@ Revisar:
   - sofá: número de plazas - el cliente: 2, la foto: 3
 ```
 
-**Pricing** (`config/pricing.json`, `app/pricing.py`). Deterministic rules
-only - the AI never sets a price. **Prices differ by region**: every price is
-given per tariff zone (`{"sevilla": 130, "cordoba": null, "malaga": null}`), and
-the estimate uses the customer's zone ("Estimación (tarifa Córdoba)" on the card).
-A single number is refused at startup, so one zone's price can't be charged in
-another; a town outside every zone, or one we couldn't place, gets no tariff and
-staff price it. On top of the zone's price, specific towns can add extra euros
-(`adjustments` in `config/zones.json` - the client's "10 / 20 euros más" for
-wealthier towns). Base price per unit, by a detail (sofa by
-seats, mattress by size, chairs by upholstery), or per m² (rugs by material,
-office carpet); surcharges (chaise longue, white/light colour, high dirt level,
-pet urine); quantity discounts; multi-item discount; `manual: true` for fin de
-obra, chinches and placas solares. **`null` means the client hasn't given that
-price yet**: the estimate then has no suggested total and lists exactly what's
-missing ("Faltan precios: colchón: falta el precio para medida (cm) 135"), so
-staff price it by hand. A detail the reader couldn't interpret is listed under
-"Comprobar" rather than silently priced as "no surcharge". Details read from a
-photo price like the customer's own - a photo showing "suciedad alta" adds that
-surcharge (unpriced for now, so it shows under "Faltan precios"). Not implemented on
-purpose: "si se ve casa lujosa, se puede subir un poco" - the price doesn't
-depend on how wealthy a customer looks; staff can still adjust the approved
-price, with a reason.
+**Pricing** (`config/price_list.json`, `config/pricing.json`, `app/pricing.py`).
+Deterministic rules only - the AI never sets a price. **The prices are the
+client's price sheet**, kept in `config/price_list.json` as a table: one row per
+tariff zone (Sevilla, Zaragoza, Asturias, Cantabria...), one column per item -
+`colchon_90` … `colchon_180`, `sillon`, `sofa_2`, `sofa_3`, `sofa_2_chaise`,
+`sofa_3_chaise`, `rinconera`. A value is a price, `[160, 170]` a range (the
+sheet's "160/170"), `"depende"` for staff to price case by case; an item missing
+from a row hasn't been given for that zone. `config/pricing.json` only says
+which column a request's details point to: mattress by size; sofa by seats and
+chaise longue (1 plaza = sillón individual, 6 or more = rinconera, 4-5 plazas
+aren't on the sheet); sillón per unit; chairs by upholstery and rugs/office
+carpet per m² (the sheet has no columns for these yet). Surcharges (white/light
+colour, high dirt level, pet urine), the chair quantity discounts and the
+multi-item discount each have a column too, empty until the client prices them -
+an unpriced surcharge doesn't void the price: the card shows the table's price
+plus what to add. `manual: true` for fin de obra, chinches and placas solares.
+On top of the zone's price, specific towns can add extra euros (`adjustments` in
+`config/zones.json` - the client's "10 / 20 euros más" for wealthier towns,
+empty until they list them). Everything is checked at startup: an unknown zone,
+item or detail, or a malformed price, stops the bot from starting. A detail the
+reader couldn't interpret is listed under "Revisar" rather than silently priced
+as "no surcharge". Not implemented on purpose: "si se ve casa lujosa, se puede
+subir un poco" - the price doesn't depend on how wealthy a customer looks; staff
+can still adjust the approved price, with a reason.
 
 **Location** (`app/locations.py`). Postal code first (its first two digits
 are the province - the official rule), then the town name in
 `config/locations.json` (accents, case, "Sevilla capital", "Alacant /
-Alicante", "Albuera (La)" all handled; exact names only), then the province the
-AI read for a town that isn't listed. The province gives the tariff zone (`config/zones.json`:
-Sevilla, Córdoba, Málaga). Outside those, or unresolved, the request still goes
-through and the card says why staff should look ("fuera de la zona habitual
-(Madrid) - acordar desplazamiento").
+Alicante", "Albuera (La)", "Santiago", "Vitoria" all handled; exact names
+only), then the province the AI read for a town that isn't listed. The province
+gives the tariff zone in `config/zones.json`, grouped as the price sheet groups
+them - each Andalusian province, Huesca, Zaragoza, Asturias (Oviedo, Gijón,
+Avilés), Cantabria (Santander, Torrelavega, Castro-Urdiales), Toledo, Ciudad
+Real, Albacete, and the regions the sheet lists without prices yet (Castilla y
+León, Cataluña, Comunidad Valenciana, Extremadura, Galicia, Baleares, Canarias,
+La Rioja, Madrid, Murcia, País Vasco). The sheet's notes become what the bot
+does and what the card says:
+
+| Price sheet | What happens |
+|---|---|
+| Teruel, Cuenca: "POR AHORA NO DAMOS SERVICIO" | the customer is told "Lo sentimos, por ahora no damos servicio en Teruel." as soon as the town or postal code is known, and the intake ends - only when we're sure of the place; a province the AI guessed goes to staff instead |
+| "algunas veces tienen un aumento dependiendo de la distancia a la ciudad principal" | a town that isn't one of the zone's main cities: "Dos Hermanas: fuera de Sevilla - el precio puede subir por la distancia" |
+| "a algunas ciudades si es solo una cosa a lavar de poco importe no nos desplazamos" | one item outside the main city: "un solo artículo fuera de la ciudad principal - confirmar que se va por una sola cosa" |
+| a region listed without prices | "tarifa Madrid (sin precios aún)" - staff price it |
+| a province not on the sheet (Guadalajara, Navarra, Ceuta, Melilla) | "Guadalajara no está en la tabla de precios - acordar si se va y el desplazamiento" |
+
+Chinches are only offered in Málaga, Córdoba and Sevilla (the FAQ says so;
+`service_limits` in `config/zones.json`): a chinches request elsewhere is
+flagged for staff.
 
 **Still needed from the client** (the structure is ready for each; full list
 in `client_reference.json` → `pending`):
-- the missing prices (the `null`s in `config/pricing.json`), for each zone, and the multi-item discount rule. Only two Sevilla prices are known (3-seat sofa 130 €, armchair 60 €), so Córdoba and Málaga requests have no suggested total yet; most urgent after those are the dirt surcharges (suciedad media / alta): photos now give the dirt level, and an unpriced surcharge leaves the request without a suggested total;
+- prices the sheet doesn't have yet: the regions listed without prices, Zaragoza's rinconera, 4-5 seat sofas, chairs, rugs, office carpet, the surcharges (white upholstery, dirt level, pet urine), the chair discounts (4 / 6) and the multi-item discount;
+- to confirm: Sevilla's sillón individual is 70 € on the sheet, 60 € in Córdoba and Málaga (and 60 € in the real Alcalá de Guadaíra conversation);
 - whether they agree to customers' photos being sent to OpenAI to read them (GDPR) - `PHOTO_ANALYSIS=false` turns it off;
 - which municipalities get the "+10/20 €" wealthy-town adjustment (`adjustments` in `config/zones.json`);
 - whether awnings (toldos) are in scope;
-- postal-code data: no Cantabria, Ceuta, Melilla or Navarra, and only the main towns (37 in Sevilla, 35 in Córdoba, 22 in Málaga) - other towns resolve through the AI's province; "Cabanillas de la Sierra" appears under both Cáceres (10134) and Madrid (28721), so it's treated as ambiguous.
+- postal-code data: no Ceuta, Melilla or Navarra; for Cantabria only Santander, Torrelavega and Castro-Urdiales (other Cantabrian towns resolve by postal code or the AI's province); only the main towns of each province (37 in Sevilla, 35 in Córdoba, 22 in Málaga); "Cabanillas de la Sierra" appears under both Cáceres (10134) and Madrid (28721), so it's treated as ambiguous.
 
 ## AI fallback matching (optional)
 
 Local fuzzy matching (stemming + fuzzy string comparison) handles the vast
-majority of phrasing on its own, instantly and for free. But pure text
+majority of phrasing on its own, instantly and for free. Greetings, thanks and
+"quería saber si" are dropped before matching (they frame a question, they
+aren't what it's about), and so is "buenas tardes" as a phrase - "tardes" and
+"tarda" share a stem, so a request opening with "Buenas tardes" read as "¿cuánto
+tarda?". Among the questions that score above the threshold, the one sharing
+the most telling words wins (IDF-weighted overlap): "¿El precio incluye el
+IVA?" scored the chinches "¿El precio incluye una sola visita...?" as high as
+the IVA question and got the chinches answer; "IVA" is in a handful of
+questions, "precio" in dozens. But pure text
 matching has a real ceiling: it can't bridge a genuine vocabulary gap like
 "¿cómo funciona...?" vs "¿qué método utilizan...?" — same meaning, zero
 shared words. That's what the OpenAI fallback is for.
+
+It also decides when the local match isn't sure. The local score
+(`token_set_ratio`) rates one way only: a message whose words are all inside an
+FAQ question counts as a perfect match however much of the question is missing -
+"Esta semana" scored 100 against "¿Hacen recogida de alfombras los fines de
+semana?", "El sofá es de piel" matched "¿Tienen servicio de limpieza de sofás?".
+So a local match only stands on its own when the message and the question have
+the same words both ways (`matches_both_ways`, same threshold); otherwise it's a
+candidate and the AI picks that entry, another, or none. Something the customer
+says about their own case that an entry resolves is answered ("Vivo en un tercero
+sin ascensor" -> the portable-machines answer, "Es un colchón viscoelástico" ->
+the viscoelastic one); a date, a time or an address for the appointment gets
+none ("El fin de semana no puedo" is not "¿Trabajan los fines de semana?"), and
+while staff have the request it's passed on to them. Without an API key the
+local match is used as before - and so it is when the AI can't be reached (no
+credit left, network down: `ai_match.Unavailable`), which is not the same as the
+AI finding nothing. Messages are then read by the local rules and a photo just
+counts as received, so the bot carries on as it does without a key; the log says
+`OpenAI ... failed` with the reason (`429 insufficient_quota` = add credit at
+platform.openai.com). Checked by running every case with a key out of credit:
+the same replies as with no key.
+
+With no entry at all, a question naming something we clean ("¿Hacen limpieza de
+colchones a domicilio?") is answered the way staff do: "¡Claro!" and the questions
+to quote it - not "no le he entendido". Only a question about nothing we clean
+gets that.
 
 **Model** (`.env`): `gpt-6-astra`, OpenAI's flagship, for every AI call - cost
 not a factor. Messages and the FAQ pick (`OPENAI_MODEL`, `OPENAI_REASONING_EFFORT=low`;
@@ -372,7 +477,7 @@ wildly on a single shared letter. Every earlier greeting-matching fix had
 been another threshold tweak chasing the same underlying instability.
 
 Fixed by replacing the ratio check with absolute Levenshtein distance,
-capped relative to each trigger's own length (`faq.is_greeting_like()`),
+capped relative to each word's own length (`faq.is_greeting_like()`),
 on plain cleaned text (lowercase, accents stripped, punctuation dropped -
 *not* run through the FAQ stemmer/truncator, which is what collapsed
 "chinches" down to something coincidentally close to "hi" in the first
@@ -381,6 +486,14 @@ place). A trigger like "hola" (4 letters) only matches within 1 edit;
 normalized. This removes the failure mode structurally rather than
 patching another one-off threshold - a future short service name won't
 coincidentally collide with a short greeting trigger.
+
+Later the check went word by word: a greeting is a message made only of greeting
+words, in any combination ("Hola, buenos días", "Muy buenas", "Buenas, ¿qué
+tal?", "Holaaa buenas tardes"). Matching the whole message against each trigger
+missed every combination - "Hola, buenos días", the most common way to open a
+chat in Spain, got "Disculpe, no le he entendido bien". And any message that
+opens with a greeting is greeted back, whatever the reply: "Hola, ¿el IVA está
+incluido?" -> "¡Hola! ¡Buenas tardes! ¡Todos nuestros precios...".
 
 ## Intake: ask only for what's missing, confirm only when complete (client feedback)
 
@@ -405,8 +518,8 @@ It never repeats a question within a minute of asking it (customers often send
 several messages in a row - "Un saludo, gracias" right after the question
 isn't a reason to ask again); if the customer moves on without answering, a
 minute or more later, the still-missing part is asked again. An
-acknowledgement ("vale", "ok gracias", 👍) gets at most one photo reminder,
-then no reply. A reply that isn't a question never falls through to the FAQ's
+acknowledgement ("vale", "ok gracias", 👍) gets at most one photo reminder - or
+what we still need, if we haven't asked it yet - then no reply. A reply that isn't a question never falls through to the FAQ's
 "no te he entendido": a remark ("el sofá no se aprecia bien") is kept as a
 note for staff; a change before the closing line ("ah no, estoy en Sevilla")
 updates what we have.
@@ -434,39 +547,82 @@ gato?") is read as the answer, not as an "ok" to let pass, and "3 y sí" answers
 necesitaría?", a reply about the item that says no time ("son 6 plazas", "el
 sofá es gris") is read as a detail or a note, not as the date.
 
-**After the closing line the bot steps back.** The client's process: "el bot se
-pausa y el propietario revisa, ajusta y aprueba la estimación antes de
-enviarla" - and the price, the customer's answer and the appointment are all
-staff's. So once the request is complete, the bot sends nothing more to that
-customer: a greeting, a question, another photo, a new item, "vale, de acuerdo"
-to the price all get no reply (and no read receipt), and staff answer them from
-the WhatsApp Business App, where they see the whole chat. The request card isn't
-changed by those later messages. The bot comes back when:
-- staff type `/bot` in the chat - the next message starts a new request (the
-  customer sees the `/bot` message, so it can go at the end of a normal reply:
-  "Le esperamos el lunes /bot");
+**While staff have the request** (`app/aftercare.py`). The client's process:
+the owner reviews, adjusts and approves the estimate before it's sent - the
+price, the customer's answer and the appointment are staff's. That pauses the
+*price*, not the conversation: customers keep writing while they wait, and get an
+answer like a receptionist's, not silence:
+
+| the customer writes | the bot |
+|---|---|
+| "Muchas gracias", "ok, gracias" | "A usted. ¿Tiene alguna otra pregunta?" (once - a further "ok" gets nothing). *Otra*: they've been helped already - not a fresh "¿En qué le podemos ayudar?" |
+| "No, nada más" (to that) | "Muy bien. Que tenga una buena tarde." (buen día / buena tarde / buena noche by Spain's clock) |
+| "Sí, una cosa" (to that), "Una consulta" | "Claro, dígame." ("¡Hola! ¡Buenas tardes! Dígame." when it opens with a greeting) |
+| "No, quería saber si hacen factura" | the answer - only a bare sí or no answers our question |
+| "Gracias, hasta luego" | "A usted. Que tenga una buena tarde." |
+| "Hola", "Hola, buenos días" | "¡Hola! ¡Buenas tardes! ¿Tiene alguna otra pregunta?" - the request isn't started over |
+| an FAQ question ("¿Cuánto tarda en secarse?"), or something about their case an FAQ answer resolves ("vivo en un tercero sin ascensor") | its answer |
+| "¿Cuánto me costaría?", "¿Ya tienen el presupuesto?" | "Nuestro equipo ya está revisando su solicitud. En breve le confirmamos el precio." |
+| a new item ("También quiero limpiar un colchón") | its details are collected (city, date and the sofa aren't asked again), then the same request is updated and staff are told again - "el cliente ha añadido colchón..." under *Revisar* |
+| a photo | read like any photo: something new in it is added as above; another photo of the sofa: "¡Gracias! Se la pasamos a nuestro equipo." |
+| anything else - a date, when they're free, an address, their location | "De acuerdo, se lo pasamos a nuestro equipo." (a question: "Se lo consultamos a nuestro equipo y en breve le respondemos.") - staff see it in the chat |
+| a 👍 or a reaction | nothing |
+
+The same thanks / "¿otra pregunta?" / goodbye replies follow an FAQ answer when
+no request is open. The bot only goes quiet while staff write by hand: each
+message they send from the Business App pauses it for that customer for
+`HUMAN_PAUSE_MINUTES` (default 60), so it never talks over them - e.g. while they
+give the price. Quiet isn't deaf: if staff step in mid-intake, what the customer
+tells them (the town, the seats, a photo) still goes into the request, so the bot
+doesn't ask it again once it's back - and when that completes the request, staff
+get the card (the customer gets no closing message: staff are talking to them).
+The request stays with staff until:
+- staff type `/bot` in the chat - the request is closed and the next thing the
+  customer asks for is a new request (the customer sees the `/bot` message, so it
+  can go at the end of a normal reply: "Le esperamos el lunes /bot"); `/bot` also
+  ends the pause at once;
 - or the chat - customer and staff - has been quiet for `REVIEW_PAUSE_DAYS`
-  (default 14, so a job booked a week or two ahead isn't interrupted).
+  (default 14, so a job booked a week or two ahead keeps its request).
 
-Later, the Odoo approval step can end it instead, when staff close the request.
+Later, the Odoo approval step can close it instead.
 
-**Staff are told** (`app/staff.py`). The moment the bot goes quiet, each number
-in `STAFF_NOTIFY_NUMBERS` gets a WhatsApp message from the business number the
-customer wrote to: "Nueva solicitud de presupuesto. El bot ha dejado de
-contestar a este cliente hasta que ustedes terminen.", the summary card above,
-and "Cuando terminen con este cliente, escriban /bot en su chat y el bot volverá
-a atenderle." Staff then find the customer's chat in the Business App by name or
-number.
+**Staff are told** (`app/staff.py`). When a request is complete - and again when
+the customer adds an item to it - each number in `STAFF_NOTIFY_NUMBERS` gets a
+WhatsApp message from the business number the customer wrote to: "Solicitud de
+presupuesto para revisar. El precio y la cita los dan ustedes; el bot sigue
+respondiendo las demás preguntas del cliente.", the summary card above, and
+"Cuando ustedes le escriben, el bot deja de contestarle mientras le atienden.
+Al terminar con esta solicitud, escriban /bot en su chat." Staff then find the
+customer's chat in the Business App by name or number.
+
+**With the customer's photos** (the client asked for them in the notice). A
+template carries one image, in an image header, so: the notice goes as
+`STAFF_NOTIFY_PHOTO_TEMPLATE` (`solicitud_presupuesto_3`: the same body under
+the first photo), and each further photo as `STAFF_EXTRA_PHOTO_TEMPLATE`
+(`foto_solicitud_presupuesto`: the photo and "Otra foto que el cliente {{1}} ha
+enviado para su solicitud de presupuesto (foto {{2}} de {{3}}). El resto de la
+conversación está en su chat."), up to 5 photos per notice. A photo sent while
+staff already have the request is forwarded the same way. The bot fetches each
+photo from WhatsApp and uploads it again (JPEG/PNG up to 5 MB - videos and
+documents stay in the chat); this runs alongside the conversation, so the reply
+to the customer doesn't wait. If no photo can be sent, or the photo template is
+refused (not approved yet), the notice goes as `STAFF_NOTIFY_TEMPLATE` without
+photos - staff are always told. Both photo templates were submitted on
+2026-11-15 (Utility, Spanish; the example image is 360dialog's documented sample:
+their API takes only a public URL for it).
 
 WhatsApp only delivers free text to someone within 24 h of their last message
 to the business number, so for production the notice needs an approved
 **message template** (`STAFF_NOTIFY_TEMPLATE`). Create it in the 360dialog Hub
 (WhatsApp Manager → Message templates) on each business number that should send
-it: category **Utility**, language **Spanish (es)**, name e.g.
-`solicitud_presupuesto`, body exactly `TEMPLATE_BODY` in `app/staff.py`:
+it: category **Utility**, language **Spanish (es)**, body exactly
+`TEMPLATE_BODY` in `app/staff.py`. On SR Cleaner's number it's submitted as
+`solicitud_presupuesto_2` (2026-11-12; the first version, `solicitud_presupuesto`,
+said the bot stops answering the customer and was deleted while still pending) -
+once Meta approves it, set `STAFF_NOTIFY_TEMPLATE=solicitud_presupuesto_2`:
 
 ```
-Nueva solicitud de presupuesto. El bot ha dejado de contestar a este cliente hasta que ustedes terminen.
+Solicitud de presupuesto para revisar. El precio y la cita los dan ustedes; el bot sigue respondiendo las demás preguntas del cliente.
 
 Cliente: {{1}}
 Ciudad: {{2}}
@@ -476,13 +632,16 @@ Fotos: {{5}}
 Precio sugerido: {{6}}
 Revisar: {{7}}
 
-Cuando terminen con este cliente, escriban /bot en su chat y el bot volverá a atenderle.
+Cuando ustedes le escriben, el bot deja de contestarle mientras le atienden. Al terminar con esta solicitud, escriban /bot en su chat.
 ```
 
 Meta reviews it (usually minutes to a day) and charges a small fee per template
 message. Template fields can't hold line breaks, so lists are joined with ";" and
-long ones are cut to fit WhatsApp's 1024-character limit - the full card is in
-the log. Without a template the notice goes as plain text: fine for testing
+long ones are cut to fit WhatsApp's 1024-character limit for the whole filled-in
+message: the fixed text takes 358, a field shorter than its share of the rest
+passes what it doesn't use to the others ("Para cuándo: Mañana" leaves room for
+the item list), and only when the card still doesn't fit are the longest fields
+cut with "…" - the full card is in the log. Without a template the notice goes as plain text: fine for testing
 (the Sandbox only sends to your own phone, which has written to it), but not
 delivered to a staff phone that hasn't written to the business number in the
 last 24 h - WhatsApp reports that afterwards, and the bot logs it ("WhatsApp
@@ -727,7 +886,7 @@ Make `id` long and unguessable (it's part of the webhook URL and your main defen
 
 **Leave `send_read_receipts` set to `false` for a newly connected number.** Learned the hard way: a brand-new WABA (no messaging quality history yet with Meta) hit `429 Too many requests for one number` the first time it tried to both mark a message read *and* send the reply back to back — two calls fired in immediate succession tripped its (very low, for new numbers) throughput limit, and the customer's reply silently failed to send. Revisit this once the number has some real send history and Meta's raised its limits — for now it's not worth the risk for a purely cosmetic feature (the blue double-check mark).
 
-Edit `.env` if you want to change `HUMAN_PAUSE_MINUTES` (default 60), `REVIEW_PAUSE_DAYS` (default 14 - how long a completed request stays with staff when the chat goes quiet), set who's told about new requests (`STAFF_NOTIFY_NUMBERS`, `STAFF_NOTIFY_TEMPLATE` - see "Staff are told"), turn off photo reading (`PHOTO_ANALYSIS=false`), or set `WEBHOOK_SHARED_SECRET` (only useful if the Hub lets you attach a custom header per webhook — check when you get there).
+Edit `.env` if you want to change `HUMAN_PAUSE_MINUTES` (default 60), `REVIEW_PAUSE_DAYS` (default 14 - how long a completed request stays open with staff when the chat goes quiet), set who's told about new requests (`STAFF_NOTIFY_NUMBERS`, `STAFF_NOTIFY_TEMPLATE` - see "Staff are told"), turn off photo reading (`PHOTO_ANALYSIS=false`), or set `WEBHOOK_SHARED_SECRET` (only useful if the Hub lets you attach a custom header per webhook — check when you get there).
 
 ## 3. Run the server
 
@@ -761,8 +920,8 @@ i.e. the Madrid channel points at `/webhook/a7f3c9-store-madrid`, Valencia at `/
 
 - Message either number from an external phone → should get the FAQ reply, logged in the terminal as `[channel-id] message from ... matched ...`.
 - Reply manually to that same customer from the WhatsApp Business App → terminal logs `human agent messaged ... pausing bot for 60 min`.
-- Message again from that customer within the pause window → terminal logs `bot paused ... skipping auto-reply`, and the bot stays silent so the human can keep handling it.
-- Finish a quote request (city, photo, details, when) → after "En breve le confirmamos todo" the bot answers nothing more (`bot paused ... (request with staff for the price)`) until you type `/bot` in that chat from the Business App - and each `STAFF_NOTIFY_NUMBERS` phone gets "Nueva solicitud de presupuesto..." with the card (terminal: `staff told about request ...`).
+- Message again from that customer within the pause window → terminal logs `staff replied to ... by hand recently - bot quiet`, and the bot stays silent so the human can keep handling it.
+- Finish a quote request (city, photo, details, when) → after "En breve le confirmamos todo" each `STAFF_NOTIFY_NUMBERS` phone gets "Solicitud de presupuesto para revisar..." with the card (terminal: `staff told about request ...`). Then write "gracias" (→ "¿Tiene alguna otra pregunta?"), an FAQ question (→ its answer), "¿cuánto me costaría?" (→ the team is reviewing it), "también quiero limpiar un colchón" (→ its questions, then the same request updated and staff told again). Type `/bot` in that chat from the Business App to close the request.
 - The pause is per customer, not per number: both numbers share one customer record, so pausing a customer on one number pauses them on the other too; other customers aren't affected.
 
 ## Customizing the FAQ
@@ -794,8 +953,61 @@ answer - see the data audit above.
 - The local reader (no AI) only understands what's stated outright or answers our own question: a remark in reply to "¿Para cuándo?" is stored as the timing, and a free-text detail (colour, measurements) takes whatever the reply says. Staff see it as typed on the card; with the AI on, this doesn't arise.
 - Quote requests are built and logged, and the approval/sending steps aren't wired yet (next steps).
 
+## Odoo
+
+The client's Odoo is **Odoo Online 19** at `sr-cleaner.odoo.com` (database
+`sr-cleaner`), on the **Standard plan** with one user ("Sr Cleaner", admin). They use it for contacts,
+Conversaciones and WhatsApp templates - not the CRM for ordinary customers ("la
+venta es muy directa. No debe de ir pasando por embudo de venta"), only for
+companies' proposals. The older WhatsApp number is connected to Odoo's own
+WhatsApp app; the bot's number (360dialog Coexistence) isn't in Odoo.
+
+**What the bot puts in Odoo** (`app/odoo_sync.py`):
+
+| When | In Odoo |
+|---|---|
+| a request goes to staff | the customer's **contact**, found by phone (`phone_sanitized`, or the last 9 digits) - also one Odoo's WhatsApp app created for the other number, so the two numbers share it - or created once with name, phone, city, postal code and country; an existing contact only gets a city/postal code/country it doesn't have. **Tags**: the client's own, from `config/odoo.json` - the service's ("Individual tapiceria" for sofás/sillones/sillas, "Colchon", "Cliente alfombra", "Limpieza MOQUETAS", "Final de Obra", "Chinches", "Limpieza FOTOVOLTAICAS") and the province's ("Sevilla", "Málaga"... - "La Coruña", "Vizcaya", "Guipúzcoa", "Islas Baleares", "Jaen" where they spell it their way); only tags that exist, only ever added. On it: an **internal note** with the summary card (the same as staff get on WhatsApp) and the customer's photos attached, and a **To-Do "Revisar presupuesto"** for `ODOO_REVIEW_USER`, due today |
+| it's a company's request ("somos una empresa", "la oficina", a hotel...; an office carpet; end-of-works of premises or an office) | also a **CRM opportunity** linked to the contact - skipped if the CRM app isn't installed |
+| an item is added while staff have it | a note "El cliente ha añadido ... a su solicitud" with the card and that item's photos |
+| another photo of what staff have | a note with the photo |
+| staff close the request with `/bot` | the to-do is marked done |
+
+The bot's chats stay in the WhatsApp Business App: Odoo's Conversaciones can't
+host a number connected through 360dialog (Odoo's WhatsApp app needs its own
+direct Meta connection). Approving the price or booking the appointment in Odoo
+are possible next steps, not done.
+
+**How.** Odoo 19's JSON-2 API (`app/odoo.py`): `POST {ODOO_URL}/json/2/<model>/<method>`,
+the method's arguments as JSON, `Authorization: bearer <API key>` and
+`X-Odoo-Database`. Not XML-RPC/JSON-RPC: Odoo removes them in Odoo Online 21.1.
+Field names are checked against the database (`fields_get`) rather than assumed.
+Each change is queued on the request (`request["odoo"]["jobs"]`) and worked
+through in the background, in order; the customer never waits for Odoo. A job
+that fails stays queued - Odoo down, the key expired - and is retried at the
+customer's next message and when the bot starts; the log says why
+("Odoo rejected the API key - expired..."), never the key itself.
+
+**Set up (2026-11-17).** Odoo's documentation reserves the external API for the
+Custom plan, but on the client's Standard plan it works: checked with a read before
+anything was set up. If Odoo starts refusing it, every sync fails, waits and is
+retried - the customer's conversation never notices - and the client upgrades then.
+Before the first write, the client's data was exported read-only to
+`../backups/odoo_sr-cleaner_2026-11-17/` (one JSON per model; not the file contents
+of attachments, nor secrets) - the full backup with files is "Descargar copia de
+seguridad" in the owner's odoo.com database page. The bot's API key **"Bot WhatsApp"**
+belongs to the "Sr Cleaner" user (no extra paid user) and is valid 1 year, until
+**2027-11-17**: a new one (Preferencias → Seguridad de la cuenta → Nueva clave API)
+goes in `ODOO_API_KEY` before then. `.env` has `ODOO_URL=https://sr-cleaner.odoo.com`,
+`ODOO_DB=sr-cleaner` and the key; `ODOO_REVIEW_USER` stays empty - the to-dos go to the
+key's user, their only one.
+
+**Still open:** which tag marks customers of the bot's number (`source_tag` in
+`config/odoo.json` - the client tags sources as "SR CLEANER.COM/ES" / "SR CLEANER.ES");
+the client should change the password they shared and turn on two-factor login (the
+bot uses the API key, so that doesn't affect it).
+
 ## Next steps (toward the Odoo integration)
 
 1. Price approval by staff from the summary card (approve / adjust with a reason), then the bot sends the approved price; follow-ups for no answer, rejected or postponed requests; scheduling once accepted - the request record already has the fields and statuses for each.
-2. Odoo: create the contact, the quote and the appointment from the request record (`xmlrpc.client` / `odoorpc`). Two things to settle first (`client_reference.json` → `odoo`): the client uses only Odoo's conversations, contacts and WhatsApp templates today, not the CRM (they'd want it for company proposals), and their plan (Standard) may not allow external API access.
+2. Odoo: live once the bot restarts with the `ODOO_*` settings (see "Odoo" above). Later: a draft quotation from their products once staff approve the price, and the appointment in their Calendar/Appointments.
 3. Deploy the server somewhere persistent (small VPS, Render, Fly.io) instead of ngrok, with a real domain + HTTPS.

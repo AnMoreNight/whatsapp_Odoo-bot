@@ -1,5 +1,5 @@
 {
- "_source": "The client's postal-code spreadsheets, converted (client_reference.json: postal_codes); this is the only copy, so new towns are added here. Partial coverage - towns not listed are resolved by postal code or flagged for staff.",
+ "_source": "The client's postal-code spreadsheets, converted (client_reference.json: postal_codes); this is the only copy, so new towns are added here. Partial coverage - towns not listed are resolved by postal code or flagged for staff. Santander, Torrelavega and Castro-Urdiales (Cantabria had no spreadsheet) were added because the price sheet names them (client_reference.json: price_list). 'town_aliases' and 'province_aliases' are the other names customers use - Castilian, the old spelling, the island.",
  "provinces": {
   "01": "Álava",
   "02": "Albacete",
@@ -53,6 +53,44 @@
   "50": "Zaragoza",
   "51": "Ceuta",
   "52": "Melilla"
+ },
+ "province_aliases": {
+  "Baleares": "Illes Balears",
+  "Islas Baleares": "Illes Balears",
+  "Balears": "Illes Balears",
+  "Mallorca": "Illes Balears",
+  "Menorca": "Illes Balears",
+  "Vizcaya": "Bizkaia",
+  "Guipúzcoa": "Gipuzkoa",
+  "Araba": "Álava",
+  "Orense": "Ourense",
+  "La Coruña": "A Coruña",
+  "Coruña": "A Coruña",
+  "Gerona": "Girona",
+  "Lérida": "Lleida",
+  "Castelló": "Castellón",
+  "Tenerife": "Santa Cruz de Tenerife",
+  "Gran Canaria": "Las Palmas",
+  "Lanzarote": "Las Palmas",
+  "Fuerteventura": "Las Palmas",
+  "Rioja": "La Rioja",
+  "Principado de Asturias": "Asturias",
+  "Comunidad de Madrid": "Madrid",
+  "Región de Murcia": "Murcia"
+ },
+ "town_aliases": {
+  "Santiago": "Santiago de Compostela",
+  "Vitoria": "Vitoria-Gasteiz",
+  "Castellón": "Castelló de la Plana",
+  "Castellón de la Plana": "Castelló de la Plana",
+  "Ibiza": "Eivissa",
+  "Mahón": "Maó-Mahón",
+  "Palma de Mallorca": "Palma",
+  "La Coruña": "A Coruña",
+  "Coruña": "A Coruña",
+  "Orense": "Ourense",
+  "Gerona": "Girona",
+  "Lérida": "Lleida"
  },
  "postal_codes": {
   "01001": "Vitoria-Gasteiz",
@@ -2486,6 +2524,20 @@
   "38900": "Valverde",
   "38911": "Frontera",
   "38917": "El Pinar de El Hierro",
+  "39001": "Santander",
+  "39002": "Santander",
+  "39003": "Santander",
+  "39004": "Santander",
+  "39005": "Santander",
+  "39006": "Santander",
+  "39007": "Santander",
+  "39008": "Santander",
+  "39009": "Santander",
+  "39010": "Santander",
+  "39011": "Santander",
+  "39012": "Santander",
+  "39300": "Torrelavega",
+  "39700": "Castro-Urdiales",
   "40001": "Segovia",
   "40002": "Segovia",
   "40003": "Segovia",
@@ -3295,6 +3347,13 @@
    ]
   },
   {
+   "name": "Castro-Urdiales",
+   "province": "Cantabria",
+   "postal_codes": [
+    "39700"
+   ]
+  },
+  {
    "name": "Cedeira",
    "province": "A Coruña",
    "postal_codes": [
@@ -3656,6 +3715,24 @@
    ]
   },
   {
+   "name": "Santander",
+   "province": "Cantabria",
+   "postal_codes": [
+    "39001",
+    "39002",
+    "39003",
+    "39004",
+    "39005",
+    "39006",
+    "39007",
+    "39008",
+    "39009",
+    "39010",
+    "39011",
+    "39012"
+   ]
+  },
+  {
    "name": "Santiago de Compostela",
    "province": "A Coruña",
    "postal_codes": [
@@ -3701,6 +3778,13 @@
    "province": "A Coruña",
    "postal_codes": [
     "15683"
+   ]
+  },
+  {
+   "name": "Torrelavega",
+   "province": "Cantabria",
+   "postal_codes": [
+    "39300"
    ]
   },
   {

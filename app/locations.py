@@ -1,11 +1,11 @@
 """Where a customer is: town or postal code -> municipality -> province -> tariff
 zone. Data: config/locations.json (the client's postal-code spreadsheets,
-converted) and config/zones.json."""
+converted) and config/zones.json (the zones of the client's price sheet)."""
 
 import json
 import re
 import unicodedata
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -24,11 +24,26 @@ with (_CONFIG / "zones.json").open(encoding="utf-8") as f:
 
 PROVINCES: Dict[str, str] = _LOCATIONS["provinces"]  # postal code prefix -> province
 _PROVINCE_BY_PLAIN = {_plain(p): p for p in PROVINCES.values()}
-ZONE_LABELS: Dict[str, str] = {z["key"]: z["label"] for z in _ZONES["zones"]}  # each has its own tariff
-_ZONE_BY_PROVINCE = {p: z for z in _ZONES["zones"] for p in z["provinces"]}
-for _province in _ZONE_BY_PROVINCE:
+for _alias, _province in _LOCATIONS.get("province_aliases", {}).items():  # "Vizcaya", "Mallorca"
     if _province not in PROVINCES.values():
-        raise RuntimeError(f"config/zones.json: unknown province {_province!r}")
+        raise RuntimeError(f"config/locations.json: province alias {_alias!r} -> unknown province {_province!r}")
+    _PROVINCE_BY_PLAIN.setdefault(_plain(_alias), _province)
+
+ZONES: Dict[str, dict] = {z["key"]: z for z in _ZONES["zones"]}
+ZONE_LABELS: Dict[str, str] = {key: z["label"] for key, z in ZONES.items()}  # each has its own row of prices
+_ZONE_BY_PROVINCE: Dict[str, dict] = {}
+for _zone_entry in _ZONES["zones"]:
+    for _province in _zone_entry["provinces"]:
+        if _province not in PROVINCES.values():
+            raise RuntimeError(f"config/zones.json: unknown province {_province!r}")
+        if _province in _ZONE_BY_PROVINCE:
+            raise RuntimeError(f"config/zones.json: {_province!r} is in two zones")
+        _ZONE_BY_PROVINCE[_province] = _zone_entry
+SERVICE_LIMITS: Dict[str, List[str]] = {key: limit["provinces"] for key, limit in _ZONES.get("service_limits", {}).items()}
+for _key, _provinces in SERVICE_LIMITS.items():
+    for _province in _provinces:
+        if _province not in PROVINCES.values():
+            raise RuntimeError(f"config/zones.json: service_limits.{_key}: unknown province {_province!r}")
 
 _ARTICLES = {"el", "la", "los", "las", "l", "o", "a", "os", "as", "els", "les"}
 
@@ -50,16 +65,30 @@ _MUNICIPALITIES: Dict[str, List[dict]] = {}  # plain name -> entries (a name can
 for _m in _LOCATIONS["municipalities"]:
     for _key in _name_keys(_m["name"]):
         _MUNICIPALITIES.setdefault(_key, []).append(_m)
+for _alias, _name in _LOCATIONS.get("town_aliases", {}).items():  # "Santiago", "Vitoria", "Orense"
+    _entries = [m for key in _name_keys(_name) for m in _MUNICIPALITIES.get(key, []) if m["name"] == _name]
+    if not _entries:
+        raise RuntimeError(f"config/locations.json: town alias {_alias!r} -> unknown municipality {_name!r}")
+    _MUNICIPALITIES.setdefault(_plain(_alias), _entries)
+
+TOWN_NAMES = frozenset(_MUNICIPALITIES)  # every town name as customers write it, plain (app/intake.py)
+plain = _plain
 
 # words customers add around a town name: "Sevilla capital", "el centro de Málaga"
 _FILLER = {"capital", "ciudad", "centro", "provincia", "de", "del", "la", "el", "en", "zona", "pueblo"}
+
+# where we can trust the place enough to tell a customer we don't go there
+_RELIABLE = {"postal_code", "town"}
 
 
 @dataclass
 class Location:
     municipality: Optional[str] = None
     province: Optional[str] = None
-    zone: Optional[str] = None  # tariff zone key, None = outside the usual service area
+    zone: Optional[str] = None  # tariff zone key, None = no zone on the price sheet
+    no_service: bool = False  # the price sheet says "por ahora no damos servicio" there
+    main_city: Optional[bool] = None  # one of the zone's main cities; None = can't tell (town unknown)
+    main_cities: List[str] = field(default_factory=list)  # the zone's, as the sheet names them
     adjustment: float = 0  # extra euros for this municipality (zones.json)
     source: str = "unresolved"  # postal_code | town | ai_province | unresolved
 
@@ -74,6 +103,8 @@ def province_from_postal_code(postal_code: Optional[str]) -> Optional[str]:
 
 
 def canonical_province(name: Optional[str]) -> Optional[str]:
+    """The province a name means - its own name or another customers use ("Vizcaya",
+    "Mallorca", "Orense")."""
     return _PROVINCE_BY_PLAIN.get(_plain(name)) if name else None
 
 
@@ -85,7 +116,7 @@ def _province_hint(text: str) -> Optional[str]:
 
 def find_municipality(text: str) -> Optional[dict]:
     """The municipality a customer's town text names, if it's in locations.json
-    and unambiguous - preferring one inside the service area when names repeat.
+    and unambiguous - preferring one with a tariff zone when names repeat.
     Exact names only (accents, case and words like "capital" aside): a near miss is
     no evidence - "Mañana" is one letter from Añana, "Cordova" one from Córdoba -
     so typos are for the AI (it returns the corrected name) or staff to settle."""
@@ -107,17 +138,36 @@ def _pick(entries: List[dict], hint: Optional[str]) -> Optional[dict]:
         entries = [e for e in entries if e["province"] == hint] or entries
     by_province = {e["province"]: e for e in reversed(entries)}  # "Peñíscola / Peníscola" twice is one town
     if len(by_province) > 1:
-        by_province = {p: e for p, e in by_province.items() if p in _ZONE_BY_PROVINCE} or by_province
+        by_province = {p: e for p, e in by_province.items()
+                       if p in _ZONE_BY_PROVINCE and not _ZONE_BY_PROVINCE[p].get("no_service")} or by_province
     return next(iter(by_province.values())) if len(by_province) == 1 else None
+
+
+# each zone's main cities, as locations.json names them - checked at startup
+_MAIN_CITY_NAMES: Dict[str, set] = {}
+for _zone_entry in _ZONES["zones"]:
+    _names = set()
+    for _city in _zone_entry.get("main_cities", []):
+        _found = find_municipality(_city)
+        if not _found or _found["province"] not in _zone_entry["provinces"]:
+            raise RuntimeError(f"config/zones.json: main city {_city!r} of {_zone_entry['key']!r} "
+                               f"isn't a municipality of {_zone_entry['provinces']} in config/locations.json")
+        _names.add(_found["name"])
+    _MAIN_CITY_NAMES[_zone_entry["key"]] = _names
 
 
 def _zone(location: Location) -> Location:
     zone = _ZONE_BY_PROVINCE.get(location.province)
-    if zone:
-        location.zone = zone["key"]
-        for adjustment in zone.get("adjustments", []):
-            if location.municipality and _plain(adjustment["municipality"]) == _plain(location.municipality):
-                location.adjustment = adjustment["amount"]
+    if not zone:
+        return location
+    location.zone = zone["key"]
+    location.no_service = bool(zone.get("no_service"))
+    location.main_cities = list(zone.get("main_cities", []))
+    if location.main_cities and location.municipality:
+        location.main_city = location.municipality in _MAIN_CITY_NAMES[zone["key"]]
+    for adjustment in zone.get("adjustments", []):
+        if location.municipality and _plain(adjustment["municipality"]) == _plain(location.municipality):
+            location.adjustment = adjustment["amount"]
     return location
 
 
@@ -127,8 +177,9 @@ def resolve(city: Optional[str], postal_code: Optional[str], ai_province: Option
     municipality = find_municipality(city) if city else None
     province = province_from_postal_code(postal_code)
     if province:
+        # the town the code is for - or as the customer wrote it, when our files don't have it
         name = municipality["name"] if municipality and municipality["province"] == province else \
-            _LOCATIONS["postal_codes"].get(postal_code)
+            _LOCATIONS["postal_codes"].get(postal_code) or (None if municipality else city)
         return _zone(Location(municipality=name, province=province, source="postal_code"))
     if municipality:
         return _zone(Location(municipality=municipality["name"], province=municipality["province"], source="town"))
@@ -140,12 +191,41 @@ def resolve(city: Optional[str], postal_code: Optional[str], ai_province: Option
     return Location(municipality=city)
 
 
-def coverage_note(location: Location) -> Optional[str]:
-    """Why staff should look at the location, if they should."""
+def not_served(location: Location) -> Optional[str]:
+    """Where we don't go - the price sheet's "por ahora no damos servicio" - when the
+    place is certain enough to tell the customer (a postal code, a known town); a
+    province only the AI guessed goes to staff instead."""
+    if location.no_service and location.source in _RELIABLE:
+        return ZONE_LABELS[location.zone]
+    return None
+
+
+def _cities(names: List[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " o " + names[-1]
+
+
+def review_notes(location: Location) -> List[str]:
+    """What staff should look at about the location."""
     if location.source == "unresolved":
-        return "ubicación no reconocida - comprobar ciudad y zona"
+        return ["ubicación no reconocida - comprobar ciudad y zona"]
     if location.zone is None:
-        return f"fuera de la zona habitual ({location.province}) - acordar desplazamiento"
+        return [f"{location.province} no está en la tabla de precios - acordar si se va y el desplazamiento"]
+    notes = []
+    if location.no_service:
+        notes.append(f"la tabla de precios dice 'por ahora no damos servicio' en {ZONE_LABELS[location.zone]}")
+        return notes
     if location.source == "ai_province":
-        return "municipio no está en los ficheros de códigos postales - provincia indicada por la IA, comprobar"
+        notes.append("municipio no está en los ficheros de códigos postales - provincia indicada por la IA, comprobar")
+    if location.main_cities and not location.main_city:
+        place = location.municipality if location.main_city is False else "el municipio no se sabe"
+        notes.append(f"{place}: fuera de {_cities(location.main_cities)} - el precio puede subir por la distancia")
+    return notes
+
+
+def service_limit(service: str, location: Location) -> Optional[str]:
+    """The provinces a service is only offered in (zones.json 'service_limits'), when
+    the customer's isn't one of them."""
+    provinces = SERVICE_LIMITS.get(service)
+    if provinces and location.province and location.province not in provinces:
+        return "solo se presta en " + _cities(provinces)
     return None

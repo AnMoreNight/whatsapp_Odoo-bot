@@ -1,68 +1,72 @@
 {
-  "_help": "Deterministic pricing rules - the AI never sets prices. Every price (n below) is per tariff zone - {\"sevilla\": 130, \"cordoba\": null, \"malaga\": null}, one key per zone in config/zones.json - because the price differs by region; a single number is refused at startup, so one zone's price can't be charged in another. null = price not given by the client yet (for that zone, or for all of them): the estimate then has no suggested total and lists what's missing, and staff price it by hand. A town outside every zone has no tariff: staff price it. Base types: {'price': n} per unit; {'by': detail, 'prices': {value: n}} per unit by a detail's value; {'per_m2': n} or {'per_m2_by': detail, 'prices': {...}} for surfaces; 'manual': true = always priced by staff. Surcharges add 'amount' (n) per unit when the detail 'equals' a value or 'contains' a text. 'check' lists details staff should confirm (usually seen in the photo). Extra euros for specific towns inside a zone go in config/zones.json 'adjustments'.",
+  "_help": "How each service is priced - deterministic rules, the AI never sets a price. The euros are in config/price_list.json (the client's price table: one row per tariff zone, one column per item); these rules only say which item a request's details point to. Base: {'item': i} = one price per unit; {'by': detail, 'items': {value: i}} = per unit by one detail's value ('135 cm' -> '135'); {'table': [{'when': {detail: value, ...}, 'item': i}, ...]} = per unit by several details, the first row whose 'when' fits wins (a value {'min': n} means n or more), no row = not on the price sheet, staff price it; {'per_m2': i} or {'per_m2_by': detail, 'items': {value: i}} = per square metre; 'manual': true = always priced by staff. Surcharges add their item's amount per unit when the detail 'equals' a value or 'contains' a text - while the client hasn't priced one, it's listed on the card for staff to add and the base price still stands. 'quantity_discounts' take their item's amount off per unit from 'min_quantity' units. 'check' lists details staff should confirm (usually seen in the photo). Extra euros for specific towns go in config/zones.json 'adjustments'.",
   "_sources": {
+    "prices": "client_reference.json: price_list",
     "rules": "client_reference.json: pricing_rules",
-    "zones": "client_reference.json: zones.rule - localidad/municipio/código postal asociado a una tarifa principal, indicando las excepciones",
-    "prices": "client_reference.json: conversations.known_prices - sofá de tres plazas 130 €, sillón individual 60 € (Alcalá de Guadaíra: zona Sevilla)",
     "not_implemented": "client_reference.json: pricing_rules.luxury_house - the price must not depend on how wealthy a customer looks; staff can still adjust the approved price, with a reason."
   },
-  "currency": "EUR",
   "services": {
     "sofa": {
       "unit": "sofá",
-      "base": {"by": "seats", "prices": {"1": null, "2": null, "3": {"sevilla": 130, "cordoba": null, "malaga": null},
-                                         "4": null, "5": null, "6": null},
-               "_source": "3 plazas = 130 € (cliente 2, zona Sevilla)"},
+      "base": {"table": [
+        {"when": {"seats": 1}, "item": "sillon"},
+        {"when": {"seats": 2, "chaise_longue": false}, "item": "sofa_2"},
+        {"when": {"seats": 2, "chaise_longue": true}, "item": "sofa_2_chaise"},
+        {"when": {"seats": 3, "chaise_longue": false}, "item": "sofa_3"},
+        {"when": {"seats": 3, "chaise_longue": true}, "item": "sofa_3_chaise"},
+        {"when": {"seats": {"min": 6}}, "item": "rinconera"}
+      ], "_note": "The sheet has no 4- or 5-seat sofa: staff price those."},
       "surcharges": [
-        {"detail": "chaise_longue", "equals": true, "amount": null, "label": "chaise longue"},
-        {"detail": "colour", "contains": "blanc", "amount": null, "label": "tapicería blanca", "_source": "si es blanco sube un poco el presupuesto"},
-        {"detail": "dirt_level", "equals": "alto", "amount": null, "label": "suciedad alta"}
+        {"detail": "colour", "contains": "blanc", "item": "recargo_sofa_blanco", "label": "tapicería blanca", "_source": "si es blanco sube un poco el presupuesto"},
+        {"detail": "dirt_level", "equals": "alto", "item": "recargo_sofa_suciedad_alta", "label": "suciedad alta"}
       ],
       "check": ["dirt_level", "colour"]
     },
     "armchair": {
       "unit": "sillón",
-      "base": {"price": {"sevilla": 60, "cordoba": null, "malaga": null}, "_source": "sillón individual = 60 € (cliente 2, zona Sevilla)"},
+      "base": {"item": "sillon"},
       "surcharges": [
-        {"detail": "colour", "contains": "blanc", "amount": null, "label": "tapicería blanca"},
-        {"detail": "dirt_level", "equals": "alto", "amount": null, "label": "suciedad alta"}
+        {"detail": "colour", "contains": "blanc", "item": "recargo_sillon_blanco", "label": "tapicería blanca"},
+        {"detail": "dirt_level", "equals": "alto", "item": "recargo_sillon_suciedad_alta", "label": "suciedad alta"}
       ],
       "check": ["dirt_level"]
     },
     "chairs": {
       "unit": "silla",
-      "base": {"by": "upholstery", "prices": {"solo asiento": null, "tapizada entera": null, "tipo butaca con brazos tapizados": null},
+      "base": {"by": "upholstery", "items": {"solo asiento": "silla_solo_asiento", "tapizada entera": "silla_tapizada_entera",
+                                              "tipo butaca con brazos tapizados": "silla_butaca"},
                "_source": "tela abajo solamente / tela en la silla completa / tipo pequeño sillón con reposabrazos tapizados (más caro)"},
-      "surcharges": [{"detail": "dirt_level", "equals": "alto", "amount": null, "label": "suciedad alta"}],
-      "quantity_discounts": [{"min_quantity": 4, "amount_per_unit": null}, {"min_quantity": 6, "amount_per_unit": null}],
+      "surcharges": [{"detail": "dirt_level", "equals": "alto", "item": "recargo_silla_suciedad_alta", "label": "suciedad alta"}],
+      "quantity_discounts": [{"min_quantity": 4, "item": "descuento_sillas_4"}, {"min_quantity": 6, "item": "descuento_sillas_6"}],
       "_quantity_discounts_source": "cuando son varias 4 / 6, se hace un descuento",
       "check": ["upholstery", "dirt_level"]
     },
     "mattress": {
       "unit": "colchón",
-      "base": {"by": "size", "prices": {"90": null, "105": null, "135": null, "150": null, "180": null}},
+      "base": {"by": "size", "items": {"90": "colchon_90", "105": "colchon_105", "135": "colchon_135", "150": "colchon_150", "180": "colchon_180"}},
       "surcharges": [
-        {"detail": "dirt_level", "equals": "medio", "amount": null, "label": "suciedad media"},
-        {"detail": "dirt_level", "equals": "alto", "amount": null, "label": "suciedad alta"}
+        {"detail": "dirt_level", "equals": "medio", "item": "recargo_colchon_suciedad_media", "label": "suciedad media"},
+        {"detail": "dirt_level", "equals": "alto", "item": "recargo_colchon_suciedad_alta", "label": "suciedad alta"}
       ],
       "check": ["dirt_level"],
       "_check_source": "nivel de suciedad: debe de mandar foto"
     },
     "rug": {
       "unit": "alfombra",
-      "base": {"per_m2_by": "material", "prices": {"sintética": null, "lana": null, "seda": null, "persa": null},
+      "base": {"per_m2_by": "material", "items": {"sintética": "alfombra_sintetica_m2", "lana": "alfombra_lana_m2",
+                                                  "seda": "alfombra_seda_m2", "persa": "alfombra_persa_m2"},
                "_source": "sintéticas más baratas, las otras más caras; FAQ: se calcula por metro cuadrado"},
-      "minimum": null,
+      "minimum": "alfombra_minimo",
       "_minimum_source": "FAQ alfombras: tarifa mínima de servicio por desplazamiento y gestión en nave",
-      "surcharges": [{"detail": "pet_urine", "equals": true, "amount": null, "label": "orina de mascota"}],
+      "surcharges": [{"detail": "pet_urine", "equals": true, "item": "recargo_alfombra_orina", "label": "orina de mascota"}],
       "check": ["material"]
     },
     "office_carpet": {
       "unit": "moqueta",
-      "base": {"per_m2": null},
+      "base": {"per_m2": "moqueta_m2"},
       "surcharges": [
-        {"detail": "colour", "contains": "clar", "amount": null, "label": "moqueta de color claro"},
-        {"detail": "dirt_level", "equals": "alto", "amount": null, "label": "suciedad alta"}
+        {"detail": "colour", "contains": "clar", "item": "recargo_moqueta_clara", "label": "moqueta de color claro"},
+        {"detail": "dirt_level", "equals": "alto", "item": "recargo_moqueta_suciedad_alta", "label": "suciedad alta"}
       ],
       "check": ["dirt_level"],
       "_source": "número de metros de la oficina, color de la moqueta, nivel de suciedad, ciudad"
@@ -75,7 +79,7 @@
                      "_source": "no pricing rules received yet (cantidad/superficie, accesibilidad)"}
   },
   "multi_item_discount": {
-    "amount": null,
+    "item": "descuento_varios",
     "_source": "cliente 2: 190 € -> 170 € (sofá + 1 sillón), 250 € -> 220 € (sofá + 2 sillones) - staff round down multi-item quotes; no fixed rule given"
   }
 }
