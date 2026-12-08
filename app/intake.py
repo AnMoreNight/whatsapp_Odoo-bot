@@ -461,6 +461,8 @@ def apply_extraction(conversation: Conversation, extraction: Extraction, add_ser
     """Record what a message told us. True if any of it is new - a correction
     ("ah no, estoy en Sevilla") counts too, so it reaches the request record."""
     changed = False
+    if extraction.city or extraction.postal_code:
+        conversation.place_from = None  # they said where: their word, not what we knew of them
     if extraction.city:
         if _plain(extraction.city) != _plain(conversation.city or ""):
             changed = True
@@ -1098,7 +1100,9 @@ def read_locally(text: str, conversation: Conversation) -> Extraction:
     which_town = any(q in conversation.last_asked for q in (WHICH_TOWN_QUESTION, PROVINCE_TOWN_QUESTION))
     # only a place is a city: a town or province we know, a postal code - or, asked where, a name
     # written as one ("Villanueva de Algaidas"). Never "Es bastante viejo", nor over a city they gave
-    if conversation.city is None or town_asked:
+    # a place we knew of them (their last request, their Odoo contact - place_from) wasn't said: one they say now counts
+    said_none = conversation.city is None or bool(conversation.place_from)
+    if said_none or town_asked:
         place_asked = (CITY_QUESTION in conversation.last_asked or town_asked) and not extraction.question
         area = None
         city, rest = _known_town(text, asked=True) if place_asked else (None, text)  # "Jerez de la Frontera"
@@ -1111,7 +1115,7 @@ def read_locally(text: str, conversation: Conversation) -> Extraction:
         if city is None:
             city, rest = _known_town(text, asked=place_asked)
         if (city is None and place_asked and _proper_name(text) and not named and not _not_a_town(text)
-                and (conversation.city is None or which_town)):
+                and (said_none or which_town)):
             city, rest = text.strip(" .,;:!"), ""  # a town we don't know, written as its name
         if conversation.city and town_asked and city:
             if _plain(_place(city) or city) == _plain(_place(conversation.city) or conversation.city):

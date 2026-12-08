@@ -251,11 +251,11 @@ async def ai_read_staff_price(text: str, items: str, earlier: Optional[str] = No
     return parsed
 
 
-_FOLLOW_UP_PROMPT = """Lees un mensaje de WhatsApp de un cliente de una empresa de limpieza de España que ya nos pidió presupuesto. Te decimos en qué punto está su solicitud y lees qué nos dice. Nunca le escribes.
+_FOLLOW_UP_PROMPT = """Lees un mensaje de WhatsApp de un cliente de una empresa de limpieza de España. Te decimos qué sabemos de él: en qué punto está su solicitud de presupuesto o, si no tenemos ninguna anotada, lo que sepamos de él. Lees qué nos dice. Nunca le escribes.
 
-Responde SOLO en JSON: {"decision": "acepta" | "lo_pensara" | "rechaza" | "otra", "motivo": string o null, "cuando": string o null, "pide_fecha": true o false, "sobre_precio": true o false}
+Responde SOLO en JSON: {"decision": "acepta" | "lo_pensara" | "rechaza" | "otra", "motivo": string o null, "cuando": string o null, "pide_fecha": true o false, "sobre_precio": true o false, "ya_hablado": true o false}
 
-- decision: qué decide sobre el precio que le mandamos (si aún no se lo hemos mandado, "otra").
+- decision: qué decide sobre el precio que le mandamos (si aún no se lo hemos mandado, "otra"). Si no tenemos anotada ninguna solicitud suya: "acepta" si dice que quiere hacerlo o seguir adelante con lo que habló con nosotros ("sí, quiero el servicio", "al final sí lo hacemos", "vale, adelante"), y "otra" si pide información o un presupuesto.
   - acepta: quiere hacerlo ("sí, adelante", "resérvelo"). Un "ok", "vale", "sí", "perfecto" o "de acuerdo" como respuesta al precio también es aceptarlo, sobre todo si se lo propusimos con una pregunta ("¿Qué tal 110?", "¿Le parece bien?"). Pedir fecha o cita para hacerlo también, aunque escriba días después.
   - lo_pensara: aún no decide: lo va a pensar, lo consulta con alguien, avisará más adelante.
   - rechaza: dice que no lo hará: no le interesa, lo hará con otra empresa, ya lo ha encontrado o ya está hecho, o le parece caro y dice que no.
@@ -263,7 +263,8 @@ Responde SOLO en JSON: {"decision": "acepta" | "lo_pensara" | "rechaza" | "otra"
 - motivo: la razón que da de su decisión, con sus palabras ("le parece caro", "lo consulta con su pareja"), o null.
 - cuando: si dice para cuándo lo necesita o qué día le viene bien ("el sábado", "lo antes posible", "la semana que viene", "cuando puedan, sin prisa", "por las tardes"), con sus palabras y breve; si le preguntamos para cuándo lo necesita, lo que conteste a eso ("me da igual", "cuando ustedes digan" también); si acepta un día que le propusimos nosotros, ese día. Si no, null.
 - pide_fecha: true si pide que le demos fecha, día u hora para hacer la limpieza, pide cita o pregunta por disponibilidad ("quisiera confirmar la fecha de la limpieza", "¿qué día pueden venir?", "¿cuándo podrían venir?", "¿tienen hueco el jueves?", "quería pedir cita", "¿puede ser el viernes?"); si no, false.
-- sobre_precio: true solo si se queja del precio que le mandamos o lo regatea sin decidir nada: le parece caro, pide descuento o pide que se lo dejemos más barato ("uf, es un poco caro", "¿me lo pueden dejar en 80?", "¿hay algún descuento?"). Una pregunta sobre qué incluye el precio o cómo se paga ("¿el precio incluye IVA?", "¿incluye el desplazamiento?", "¿se puede pagar con tarjeta?") no: false. Si no, false."""
+- sobre_precio: true solo si se queja del precio que le mandamos o lo regatea sin decidir nada: le parece caro, pide descuento o pide que se lo dejemos más barato ("uf, es un poco caro", "¿me lo pueden dejar en 80?", "¿hay algún descuento?"). Una pregunta sobre qué incluye el precio o cómo se paga ("¿el precio incluye IVA?", "¿incluye el desplazamiento?", "¿se puede pagar con tarjeta?") no: false. Si no, false.
+- ya_hablado: true si el mensaje da por hecho que ya hablamos antes de lo que quiere: responde a algo que le dijimos o vuelve a algo ya hablado, aunque sea días después ("sí, quiero el servicio", "al final sí", "ya me he decidido", "vale, adelante", "lo del sofá que le comenté", "¿cuándo podrían venir?" para hacer lo que ya hablamos). false si escribe como quien consulta por primera vez: pide información, precio o presupuesto, o pregunta por un servicio ("quería información", "quiero presupuesto para limpiar un sofá", "¿hacen limpieza de colchones?", "quería el servicio de limpieza de alfombras"). Si dudas y no sabemos nada de él, false."""
 
 
 async def ai_read_follow_up(text: str, situation: str) -> Optional[Dict]:

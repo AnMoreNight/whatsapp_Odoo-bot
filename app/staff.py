@@ -204,12 +204,14 @@ def _date_lines(request: dict, text: str) -> List[Tuple[str, str]]:
     """What staff need to give a date: who, what they wrote, the job, the price, when."""
     fields = {label: _one_line(value, items) for label, value, items in quote.card_fields(request)}
     price = request.get("price") or {}
+    accepted = " - aceptado" if request.get("status") == "accepted" else ""
     if price.get("approved") is not None or price.get("message"):
         sent = budget.price_label(request) or f"«{price['message']}»"  # "80-90 €" when they gave a range
-        accepted = " - aceptado" if request.get("status") == "accepted" else ""
         price_line = f"enviado al cliente: {sent}{accepted}"
-    else:
-        price_line = f"aún no enviado (sugerido: {fields['Precio sugerido']})"
+    elif quote.is_from_chat(request):  # they talked about it with staff before, by hand
+        price_line = f"lo hablaron en el chat, el bot no lo tiene{accepted}"
+    else:  # not sent yet - or sent where the bot couldn't read it (a voice note, a photo)
+        price_line = f"el bot no lo tiene{accepted} (sugerido: {fields['Precio sugerido']})"
     return [("Cliente", _customer(request)), ("Su mensaje", f"«{text.strip()}»"),
             ("Qué desea lavar", fields["Qué desea lavar"]), ("Ciudad", fields["Ciudad"]),
             ("Precio", price_line), ("Para cuándo", request.get("when_needed") or "aún no lo ha dicho - el bot se lo pregunta")]

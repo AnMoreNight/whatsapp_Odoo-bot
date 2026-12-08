@@ -1278,6 +1278,49 @@ fixed (the replays and their checks are kept with the work, outside the reposito
   or "Es grande" no longer get an unrelated answer (with staff: "De acuerdo, lo tendremos
   en cuenta.").
 
+## Customers who come back (2026-12-08)
+
+The client: *"muchos clientes a los dos o tres días te escriben para decirte que sí quieren el
+servicio y no queda bien que le pregunte de nuevo qué quiere lavar"*. Before this, a customer
+the bot had no record of who wrote "Hola, sí quiero el servicio" got "Disculpe, no le he
+entendido bien", and "Buenas, quería el servicio" got "¿Qué desea lavar? / ¿En qué ciudad se
+encuentra?" again. `app/returning.py` uses what the bot knows of a customer:
+
+- **their earlier requests**: what was asked for, where, the price, their answer;
+- **staff's messages by hand**: that staff wrote to them, and the last thing staff said
+  (`staff_last`). This only covers messages since the bot was connected;
+- **their contact in the client's Odoo**, looked up by phone with one call, at most once a
+  week, and never holding the reply more than 4 s. A contact older than a day is a client
+  from before. A contact Odoo's WhatsApp app made at their first message isn't. The city
+  and street are kept only if the price sheet can place the town: 2,910 of the 3,127
+  contacts with a city.
+
+What the bot does with it:
+
+| The customer writes | The bot |
+|---|---|
+| "Sí, quiero el servicio" / "Al final sí lo hacemos" / "Vale, adelante", with no request in the bot (they talked to staff by hand, or before the bot) | Opens a request for it (`origin: "chat"`, the items the message names, the place we know) and runs the date step: "Muy bien. / ¿Para cuándo lo necesitaría?". Staff get the date notice: "Qué desea lavar: lo que hablaron antes en el chat", "Precio: lo hablaron en el chat, el bot no lo tiene" |
+| "¿Cuándo podrían venir?", same case | "Vamos a revisar disponibilidad y en un momento le indicamos. / ¿Para cuándo lo necesitaría?" + notice |
+| "Sí" hours after staff priced it by hand ("Serían 90 €, ¿le parece bien?") | The date step; the price staff wrote is put on the request |
+| "Vale, adelante" after staff gave the day by hand ("Le esperamos el martes") | Nothing: that "ok" is staff's to answer |
+| "Vale, adelante" to a request whose price the bot never read (staff sent a voice note), days later | A yes to it: the date step. The notice says "el bot no lo tiene (sugerido: …)" |
+| "Hola, sigo queriendo el servicio" after saying yes before and getting no day | The date step again, and staff are told again |
+| "Buenas tardes" from a customer we know | "Buenas tardes, / Dígame." (not the intake questions). What they want comes next |
+| A new request from a customer we know | No "¿En qué ciudad...?": it starts from the place of their last request, or of their Odoo contact. The card says "Sevilla (de su solicitud anterior)" / "(de su ficha de Odoo)" and the address. A place they say, or share, replaces it. A place we only knew never gets them turned away ("no damos servicio"): staff judge |
+
+**Not taken as coming back:** a new customer's first messages ("Quería información",
+"Quiero limpiar un sofá", "¿Hacen factura?", a bare "Vale"). Also any chat staff are typing in
+right now: that chat is theirs.
+
+**How it decides:** the AI reads whether a message comes back to something already talked
+about (`ya_hablado` in the follow-up reading), knowing what we know of the customer. A cheap
+filter (`main._might_continue`) skips plain first-contact messages so they don't cost an AI
+call. Without the AI, the local rules accept a yes said in words or a date request.
+
+Checked by `tests/returning_customer_check.py` (18 scenarios, local rules). The same
+scenarios pass with the real AI. In a check of 18 first messages, the AI kept all 10 new
+customers new and recognised all 8 returning ones.
+
 ## Known limits of this version
 
 - Conversation state and seen-message ids live in a local SQLite file, which assumes one server process. Running several workers would need a shared database (e.g. PostgreSQL) and a shared per-customer lock.
@@ -1286,7 +1329,9 @@ fixed (the replays and their checks are kept with the work, outside the reposito
 - Messages are held for `REPLY_WAIT_SECONDS` only: a customer who takes longer to write the next one gets the reply to the first in between (as from a person). The held reply is in memory: a restart in those seconds loses it. Videos and documents aren't read, and on the Sandbox no photo is (it can't download media). Whether a photo arrived is counted per request, not per item (a customer may send the sofa and the armchairs before naming the armchairs). The bot can't listen to voice notes. Replies are plain text (buttons are off by default).
 - FAQ matching is local (stemming + TF-IDF + fuzzy) with the AI as fallback - fine for a focused FAQ set.
 - The local reader (no AI) only understands what's stated outright or answers our own question: a free-text detail (colour, measurements) takes whatever the reply says. Staff see it as typed on the card; with the AI on, this doesn't arise.
-- The price is read from staff's text message: a price sent as a photo or PDF isn't read (the request stays in price review, as before). The appointment isn't recorded yet (next steps).
+- The price is read from staff's text message: a price sent as a photo, PDF or voice note isn't read (the request stays in price review). The customer's yes to it still counts once they come back to it (see "Customers who come back"). The appointment isn't recorded yet (next steps).
+- What the customer and staff said before the bot was connected isn't available to it (WhatsApp shares a chat's history only once, when the number is connected). A customer who comes back to that is recognised by what they write, and staff are told to look at the chat.
+- Tests: `python tests/smoke_360dialog_check.py`, `python tests/returning_customer_check.py`, `python tests/odoo_number_check.py` (local rules, Odoo faked, nothing sent). They aren't needed on the server.
 
 ## Odoo
 

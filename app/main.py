@@ -9,7 +9,8 @@ from typing import Dict, Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 
-from app import aftercare, ai_match, budget, conversation as conversations, locations, odoo_channel, odoo_sync, quote, services, staff
+from app import (aftercare, ai_match, budget, conversation as conversations, locations, odoo_channel, odoo_sync,
+                 quote, returning, services, staff)
 from app.background import run_alongside
 from app.channels import Channel, get_channel
 from app.config import settings
@@ -264,6 +265,7 @@ async def _handle_agent_echo(channel: Channel, value: dict) -> None:
 
         async with conversations.lock(contact):
             conversation = conversations.load(contact)
+            returning.note_staff_message(conversation, {**echo, "text": {"body": said}} if resume else echo)
             if resume:
                 request = _request_priced(conversation)
                 if price and request:
@@ -351,24 +353,38 @@ async def _follow_up(channel: Channel, conversation: Conversation, message: dict
     Also while an item is being added to the request, and when a greeting has just opened
     an empty intake ("Buenas tardes", then "Quisiera confirmar la fecha"). Not a bare sí
     or no to "¿Tiene alguna otra pregunta?": that answers our question, not the price.
+    Coming back days later, a customer isn't asked again what they want cleaned (the
+    client, 2026-12-08 - app/returning.py): a price staff gave where the bot couldn't read
+    it (a voice note) is still a price to say yes to (_priced_in_chat); having said yes
+    before, "sí, sigo queriendo el servicio" is the date step again; and with no request
+    in the bot at all, it's _came_back.
     True when the message was taken care of here; anything else (a question, a thanks)
     goes on to the usual replies."""
-    if message.get("type") != "text" or not conversation.requests:
+    if message.get("type") != "text":
         return False
     if conversation.is_collecting() and conversation.services and not conversation.adding_to:
         return False  # a new request being collected: its answers are the intake's
-    request = conversation.requests[-1]
     text = message["text"]["body"].strip()
+    if not conversation.requests:
+        return await _came_back(channel, conversation, message, text)
+    request = conversation.requests[-1]
     if set(services.detect_services(text)) - {block["service"] for block in request["services"]}:
         return False  # something new to clean: a new request (or an item added), not this one
     if aftercare.answers_offer(conversation, text):
         return False  # "No, gracias" / "Sí" to "¿Tiene alguna otra pregunta?"
     # "¿Para cuándo...?" asked - or about to be, by the date step held for this burst ("Ok" + "Para el viernes")
     when_asked = budget.awaits_when(request) or bool((_held.get(conversation.phone) or {}).get("date_step"))
-    read = await budget.read_follow_up(text, request, when_asked, just_asked=_own_question_pending(conversation))
+    in_chat = _priced_in_chat(conversation, request)
+    read = await budget.read_follow_up(text, request, when_asked, just_asked=_own_question_pending(conversation),
+                                       in_chat=in_chat,
+                                       staff_said=returning.staff_said(conversation) if in_chat else "")
     decision = read.decision
-    if read.wants_date and request.get("status") in ("price_sent", "postponed", "rejected"):
+    if read.wants_date and (request.get("status") in ("price_sent", "postponed", "rejected") or in_chat):
         decision = budget.ACCEPTED  # asking for a date is a yes - also days later
+    came_back = not conversation.has_request_with_staff()
+    if (not decision and read.wants and came_back and request.get("status") == budget.ACCEPTED
+            and not budget.staff_moved_on(request)):
+        decision = budget.ACCEPTED  # said yes before, never got a day: "Hola, sí, sigo queriendo el servicio"
     answers_when = bool(when_asked and read.when)
     if not (decision or read.wants_date or answers_when or read.about_price):
         return False
@@ -407,6 +423,98 @@ async def _follow_up(channel: Channel, conversation: Conversation, message: dict
         odoo_sync.when_given(conversation, request, text)
     _date_step(channel, conversation, request, text, hello, asks=read.wants_date, answered=answers_when,
                accepted=decision == budget.ACCEPTED, moved_on=moved_on)
+    return True
+
+
+def _priced_in_chat(conversation: Conversation, request: dict) -> bool:
+    """Staff gave this request's price where the bot couldn't read it - a voice note, a photo
+    of the quote, a call: no price on record, and the request has since closed (they're
+    back days later) or staff have written to them since it reached them and aren't writing
+    now. Their "Vale, adelante" is a yes to it."""
+    if request.get("status") != "pending_price_review":
+        return False
+    if not conversation.has_request_with_staff():
+        return True
+    staff_wrote = conversation.human_active_at or 0
+    return staff_wrote > _epoch(request.get("created_at")) and not conversation.is_paused()
+
+
+def _epoch(stamp: Optional[str]) -> float:
+    """A request's "2026-12-08 10:15:00" (the server's local time, time.strftime) as seconds."""
+    try:
+        return time.mktime(time.strptime(stamp or "", "%Y-%m-%d %H:%M:%S"))
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+
+
+async def _came_back(channel: Channel, conversation: Conversation, message: dict, text: str) -> bool:
+    """A customer the bot has no request of, coming back to go ahead with what they talked
+    about with staff before - by hand, or before the bot was there: "Sí, quiero el
+    servicio", "Al final sí lo hacemos", "¿Cuándo podrían venir?". Answering "¿Qué desea
+    lavar?" there "no queda bien" (the client, 2026-12-08): a request is opened for what
+    they talked about (quote.from_chat - the items the message names, the place we know of
+    them, the price staff wrote them last if they did) and it takes the date step like any
+    other: "Muy bien. ¿Para cuándo lo necesitaría?", and staff are told, to give the date.
+    The AI reads whether the message comes back to something (app/budget.py read_return),
+    knowing what we know of them (app/returning.py). Not while staff are writing to them:
+    that chat is theirs. True when taken care of here."""
+    if conversation.is_paused() or not _might_continue(conversation, text):
+        return False
+    staff_said = returning.staff_said(conversation)
+    staff_priced = bool(staff_said and budget.read_price_locally(staff_said))
+    read = await budget.read_return(text, returning.situation(conversation), staff_priced)
+    if read.decision != budget.ACCEPTED:
+        return False
+    logger.info("[%s] message from %s: %s", channel.id, conversation.phone, text)
+    logger.info("[%s] %s comes back to what they talked about before - no request in the bot: one is opened",
+                channel.id, conversation.phone)
+    if channel.send_read_receipts:
+        mark_as_read(channel, message["id"])
+    pests = services.pest_places(text)
+    conversation.start_intake([key for key in services.detect_services(text) if key not in pests])  # the place we know
+    record = quote.from_chat(conversation, text)
+    conversation.requests = (conversation.requests + [record])[-10:]
+    conversation.stage = "ready"
+    for block in conversation.services:
+        block.sent = True  # staff have it - in the chat
+    if staff_said:  # what staff wrote them last: the price ("Serían 90 €"), the day ("Le esperamos el martes")
+        price = await budget.read_price(staff_said, record) if budget.may_give_price(staff_said) else None
+        if price:
+            budget.record_price(record, price, staff_said)
+        _note_staff_date(conversation, staff_said)
+    if read.when:
+        _note_when(conversation, record, read.when)
+    budget.record_answer(record, budget.ACCEPTED, None, text)
+    odoo_sync.answer_given(conversation, record, wants_date=read.wants_date)
+    moved_on = budget.staff_moved_on(record)
+    if moved_on and not read.wants_date:
+        logger.info("[%s] %s: a yes to the day staff gave - no date step", channel.id, conversation.phone)
+        return True
+    _date_step(channel, conversation, record, text, hello_back(text), asks=read.wants_date, answered=False,
+               accepted=True, moved_on=moved_on)
+    return True
+
+
+def _might_continue(conversation: Conversation, text: str) -> bool:
+    """Whether a message from a customer with no request in the bot could come back to an
+    earlier conversation - worth the AI's reading. Not what any first message is: a greeting,
+    a question announced, a bare "gracias" / "ok" (unless staff wrote them last - it may
+    answer that), asking for information or a quote when we don't know them ("Quería
+    información"), something to clean named as a new request ("Quiero limpiar un sofá"), a
+    question for the FAQ ("¿Hacen factura?") - unless it refers back ("lo del sofá que le
+    comenté", "le escribí la semana pasada") or asks for a date ("¿Cuándo podrían venir?")."""
+    if is_greeting_like(text, _GREETING_TRIGGERS) or aftercare.announces_question(text):
+        return False
+    if is_acknowledgement(text):
+        return returning.staff_wrote_recently(conversation)
+    if returning.refers_back(text) or budget.says_yes_in_words(text) or budget.asks_for_date(text):
+        return True  # "Soy la del sofá, quería decirle que sí", "Sigo interesada en lo del colchón": the AI judges
+    if asks_to_start(text) and not returning.known(conversation):
+        return False
+    if services.detect_services(text) and (looks_like_order_intent(text) or asks_for_quote(text)):
+        return False
+    if "?" in text:
+        return budget.asks_for_date(text)
     return True
 
 
@@ -486,8 +594,8 @@ def _own_question_pending(conversation: Conversation) -> bool:
     """"¿Para cuándo lo necesitaría?" is the last thing we said, unanswered, and staff
     haven't written since: the reply to it is ours to answer, staff's pause or not -
     "lo necesitaría dependiendo del precio y no ha contestado" (client, 2026-11-21)."""
-    if not conversation.requests:
-        return False
+    if not conversation.requests or not conversation.has_request_with_staff():
+        return False  # back days later, once the request closed: not an answer to what we asked then
     request = conversation.requests[-1]
     asked = request.get("when_asked")
     return bool(asked and asked["by"] == budget.BOT and not request.get("when_needed")
@@ -570,6 +678,7 @@ async def _handle_customer_message(channel: Channel, message: dict, profile_name
             conversation.last_message_sent_at = _timestamp(message)
             if channel.id not in conversation.channels:
                 conversation.channels.append(channel.id)
+            await returning.look_up(conversation)  # a client from before? (their contact in Odoo - once a week)
             try:
                 await _process_customer_message(channel, conversation, message, reading)
             finally:
@@ -709,7 +818,10 @@ async def _process_customer_message(channel: Channel, conversation: Conversation
         # "¿cuánto me costaría?", "¿ya tienen el presupuesto?" about their request - also once it
         # closed (REVIEW_PAUSE_DAYS): the price is staff's to give; once given, it's the answer
         if not budget.price_given(last) or conversation.adding_to:  # an item being added: not priced yet
-            _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, aftercare.WITH_STAFF)))
+            # a request opened for what they talked about with staff in the chat: its price is there, not here
+            said = aftercare.QUESTION_PASSED_ON if quote.is_from_chat(last) and not conversation.adding_to \
+                else aftercare.WITH_STAFF
+            _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, said)))
             return
         await _answer_question(channel, conversation, text, hello, priced=last)
         return
@@ -887,6 +999,8 @@ def _hold(channel: Channel, conversation: Conversation, opener: str = "", force:
     held["reminder"] = held.get("reminder", False) or reminder
     if go_ahead:
         held["go_ahead"] = True
+    elif not courtesy:  # "Hola, una consulta" / "Buenas" + something to answer in the same burst: that's the reply
+        held["go_ahead"] = None
     if photo:
         unanswered = False  # a photo is an answer
     if unanswered is not None:  # every message of the burst answered none of what we asked
@@ -942,7 +1056,7 @@ def _say_held(channel: Channel, conversation: Conversation, held: dict) -> None:
     if held.get("date_step") and _say_date_step(channel, conversation, held["date_step"], greeting):
         greeting = ""
         held = {**held, "opener": "" if _greeting_in(held["opener"]) else held["opener"], "courtesy": None,
-                "fallback": None}
+                "fallback": None, "go_ahead": None}  # "Buenas" + "Sí, quiero el servicio": answered, no "Dígame." after
     if conversation.is_paused() or not held.get("reply", True):
         return  # staff are talking to them; or only the date step was held, or a reply mid-burst answered it
     if held.get("go_ahead"):  # "Una consulta": "Dígame." - nothing asked over it
@@ -1069,8 +1183,8 @@ def _declined_area(channel: Channel, conversation: Conversation, greeting: str =
     ends, instead of being asked for photos of a job staff would turn down. Only for a place
     we're sure of (a postal code, a known town); an item added to a request staff already
     have isn't turned away."""
-    if conversation.adding_to or not (conversation.city or conversation.postal_code):
-        return False
+    if conversation.adding_to or conversation.place_from or not (conversation.city or conversation.postal_code):
+        return False  # a place we knew of them (not said now) isn't reason to turn them away: staff judge it
     place = locations.not_served(locations.resolve(conversation.city, conversation.postal_code,
                                                    conversation.province_hint))
     if place is None:
@@ -1153,11 +1267,17 @@ def _greet(channel: Channel, conversation: Conversation, text: str = "") -> None
     over. With the request at staff's, it isn't started over either: the customer has
     been helped already, so "¿Tiene alguna otra pregunta?" - unless what they write next
     says what they want ("Buenas noches" + "Deseo limpiar un colchón": the greeting opens
-    the reply to that). Everything in already: the request goes to staff."""
+    the reply to that). Everything in already: the request goes to staff. A customer we
+    know (app/returning.py) - an earlier request, staff have written to them, a client in
+    Odoo - is coming back: "Dígame.", not "¿Qué desea lavar?" - what they want comes next
+    ("Sí, quiero el servicio": the date step, not the intake again)."""
     if conversation.is_with_staff():
         offered = conversation.last_courtesy == aftercare.OFFERED  # asked already: the greeting only
         _hold(channel, conversation, greeting_opener(text),
               fallback=("" if offered else aftercare.ANYTHING_ELSE, aftercare.OFFERED))
+        return
+    if not conversation.is_collecting() and returning.known(conversation):
+        _hold(channel, conversation, greeting_opener(text), go_ahead=True)
         return
     if not conversation.is_collecting():
         conversation.start_intake()
@@ -1397,6 +1517,9 @@ def _location_place(location: dict) -> tuple:
 
 
 def _take_location(conversation: Conversation, city: Optional[str], postal_code: Optional[str], address: str) -> None:
+    if conversation.place_from and (city or postal_code):  # where they are now, not the place we knew of them
+        conversation.city = conversation.postal_code = conversation.province_hint = conversation.in_main_city = None
+        conversation.place_from = None
     if city and conversation.city is None:
         conversation.city = city
     if postal_code and not conversation.postal_code:

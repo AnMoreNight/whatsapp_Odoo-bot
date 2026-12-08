@@ -243,8 +243,10 @@ async def _do(job: dict, request: dict, partner_id: int) -> Dict:
         return {"activity_id": None}
     if job["do"] == "answer":
         price = f" ({job['price']})" if job.get("price") else ""
-        said = {budget.ACCEPTED: f"El cliente acepta el presupuesto{price}"
-                                 + (" y pide fecha para la limpieza." if job.get("date") else "."),
+        accepted = (f"El cliente vuelve y quiere el servicio que habló antes con ustedes en el chat{price} "
+                    "(el bot no tiene esa conversación)" if quote.is_from_chat(request)
+                    else f"El cliente acepta el presupuesto{price}")
+        said = {budget.ACCEPTED: accepted + (" y pide fecha para la limpieza." if job.get("date") else "."),
                 budget.POSTPONED: f"El cliente lo pensará{price}.",
                 budget.REJECTED: f"El cliente no acepta el presupuesto{price}."}[job["decision"]]
         reason = f"<br/>Motivo: {html.escape(job['reason'])}" if job.get("reason") else ""

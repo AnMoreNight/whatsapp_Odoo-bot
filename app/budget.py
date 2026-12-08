@@ -236,53 +236,108 @@ class FollowUp:
     wants_date: bool = False        # they ask for a date / an appointment / availability
     about_price: bool = False       # they comment on the price they were sent without deciding ("es muy caro",
                                     # "¿me lo dejan en 80?") - staff's to answer
+    wants: bool = False             # they say they want it done ("Sí, quiero el servicio") - whatever the price's state
+    earlier: bool = False           # it comes back to something talked about before (app/returning.py)
 
 
-def _situation(request: dict, when_asked: bool) -> str:
-    """Where the request stands, for the AI."""
+def _situation(request: dict, when_asked: bool, in_chat: bool = False, staff_said: str = "") -> str:
+    """Where the request stands, for the AI. `in_chat`: staff gave the price by hand in a way
+    the bot didn't read (a voice note, a photo) - `staff_said`, the last thing they wrote."""
     status = request.get("status")
     said = request["price"].get("message") or price_label(request)
-    lines = [{
-        "price_sent": f"Le mandamos el precio: {said!r}.",
-        "postponed": f"Le mandamos el precio: {said!r}. Dijo que lo pensaría.",
-        ACCEPTED: "Ya aceptó el precio.",
-        REJECTED: "Le mandamos el precio y dijo que no.",
-    }.get(status, "Aún no le hemos mandado el precio.")]
+    if in_chat:
+        lines = ["Le dimos el precio por el chat, pero no lo tenemos anotado."]
+    else:
+        lines = [{
+            "price_sent": f"Le mandamos el precio: {said!r}.",
+            "postponed": f"Le mandamos el precio: {said!r}. Dijo que lo pensaría.",
+            ACCEPTED: "Ya aceptó el precio.",
+            REJECTED: "Le mandamos el precio y dijo que no.",
+        }.get(status, "Aún no le hemos mandado el precio.")]
     if request.get("date_by_staff"):
         lines.append(f"Después le escribimos: {request['date_by_staff']['text']!r}.")
+    elif staff_said:
+        lines.append(f"Lo último que le escribimos a mano: {staff_said!r}.")
     if when_asked:
         lines.append("Le preguntamos: ¿Para cuándo lo necesitaría?")
     return " ".join(lines)
 
 
-async def read_follow_up(text: str, request: dict, when_asked: bool, just_asked: bool = False) -> FollowUp:
+async def read_follow_up(text: str, request: dict, when_asked: bool, just_asked: bool = False,
+                         in_chat: bool = False, staff_said: str = "") -> FollowUp:
     """What the message says about the request: their answer to the price (only while it
     awaits one; a bare "ok" / "vale" / "sí" to it is a yes, and asking for a date is too),
     when they need it, whether they ask for a date, and whether they comment on the price
     without deciding. All empty for anything else (a question, a thanks) - the usual
     replies take it. `just_asked`: "¿Para cuándo lo necesitaría?" is the last thing we
-    said - a short reply is its answer even without a day in it ("Me da igual")."""
-    awaiting, priced = awaits_answer(request), price_given(request)
+    said - a short reply is its answer even without a day in it ("Me da igual").
+    `in_chat`: the price was given by hand where the bot couldn't read it - it awaits their
+    answer all the same, but only a yes said in words counts ("Vale, adelante"), not a bare
+    "sí", which may answer something else staff asked. A no can change too: "al final sí,
+    adelante" after turning it down is a yes - said in words, not a bare "vale" to our
+    goodbye."""
+    awaiting, priced = awaits_answer(request) or in_chat, price_given(request)
+    changing_mind = request.get("status") == REJECTED
     if ai_match.is_configured():
         try:
-            read = await ai_match.ai_read_follow_up(text, _situation(request, when_asked))
+            read = await ai_match.ai_read_follow_up(text, _situation(request, when_asked, in_chat, staff_said))
         except ai_match.Unavailable:
             read = None
         else:
             read = read or {}
+            wants = read.get("decision") == "acepta"
             decision = _DECISIONS.get(read.get("decision")) if awaiting else None
+            if (in_chat or changing_mind) and wants and is_acknowledgement(text):
+                decision = None  # a bare "sí" / "vale" - not a yes to a price we didn't see
+            elif changing_mind and wants:
+                decision = ACCEPTED
             return FollowUp(decision, _said(read.get("motivo"), 200) if decision else None,
                             _said(read.get("cuando"), 120), read.get("pide_fecha") is True,
-                            priced and not decision and read.get("sobre_precio") is True)
+                            priced and not decision and read.get("sobre_precio") is True,
+                            wants and not is_acknowledgement(text), read.get("ya_hablado") is True)
     said = plain(text)
     wants_date = bool(_DATE_RE.search(said))
+    explicit = _yes_in_words(said)  # a yes said in words, not a bare "ok"
     decision = read_answer_locally(text) if awaiting else None
+    if (in_chat or changing_mind) and not explicit and decision == ACCEPTED and not wants_date:
+        decision = None
+    elif changing_mind and explicit:
+        decision = ACCEPTED
     if when_asked or wants_date or decision == ACCEPTED:  # the day they want, if they name one
         when = read_when_locally(text, just_asked and not wants_date)  # "Quisiera confirmar la fecha" names none
     else:
         when = text.strip()[:120] if only_when(text) else None
     about_price = priced and not decision and bool(_PRICEY_RE.search(said) or _HAGGLE_RE.search(said))
-    return FollowUp(decision, None, when, wants_date, about_price)
+    return FollowUp(decision, None, when, wants_date, about_price, explicit, explicit or wants_date)
+
+
+async def read_return(text: str, situation: str, staff_priced: bool = False) -> FollowUp:
+    """For a customer with no request in the bot (app/returning.py): whether their message
+    comes back to something they talked about with us before - to go ahead with it ("Sí,
+    quiero el servicio", "Al final sí lo hacemos") or to ask for a date ("¿Cuándo podrían
+    venir?") - as opposed to a first enquiry ("Quería información", "¿Hacen factura?").
+    decision ACCEPTED when it does. `situation`: what we know of them, for the AI. Without
+    the AI, a yes said in words or asking for a date; a bare "sí" / "vale" only as the
+    answer to a price staff wrote them (`staff_priced`)."""
+    if ai_match.is_configured():
+        try:
+            read = await ai_match.ai_read_follow_up(text, situation)
+        except ai_match.Unavailable:
+            read = None
+        else:
+            read = read or {}
+            wants_date = read.get("pide_fecha") is True
+            comes_back = (read.get("decision") == "acepta" or wants_date) and read.get("ya_hablado") is True
+            return FollowUp(ACCEPTED if comes_back else None, None,
+                            _said(read.get("cuando"), 120) if comes_back else None, wants_date and comes_back,
+                            wants=comes_back, earlier=comes_back)
+    said = plain(text)
+    wants_date = bool(_DATE_RE.search(said))
+    yes = read_answer_locally(text) == ACCEPTED
+    comes_back = wants_date or _yes_in_words(said) or (yes and staff_priced)
+    when = read_when_locally(text) if comes_back else None
+    return FollowUp(ACCEPTED if comes_back else None, None, when, wants_date and comes_back,
+                    wants=comes_back, earlier=comes_back)
 
 
 def _said(value, limit: int) -> Optional[str]:
@@ -290,7 +345,9 @@ def _said(value, limit: int) -> Optional[str]:
 
 
 _REJECT_RE = re.compile(r"\b(no me (interesa|compensa|convence)|no nos (interesa|compensa|convence)|"
-                        r"lo dejo|lo dejamos|otra empresa|ya (lo )?(he|hemos) (encontrado|hecho|limpiado|contratado))\b")
+                        r"lo dejo|lo dejamos|otra empresa|ya (lo )?(he|hemos) (encontrado|hecho|limpiado|contratado)|"
+                        r"no (quiero|queremos|queria|quisiera) (el|este|ese) servicio|no (lo|la) (quiero|queremos)|"
+                        r"no (quiero|queremos) (hacerlo|hacerla|contratarlo|contratarla|que vengan))\b")
 # "es caro" alone may be the start of a haggle - staff's to answer; with a "no", it's a no
 _PRICEY_RE = re.compile(r"\b(caro|cara)\b")
 _NO_RE = re.compile(r"\bno\b")
@@ -298,8 +355,16 @@ _NOT_PRICEY_RE = re.compile(r"\bno (es|esta) (tan |muy )?car")
 _POSTPONE_RE = re.compile(r"\b(lo (pienso|pensare|pensaremos|voy a pensar|vamos a pensar|consulto|hablo)|pensarlo|"
                           r"(ya )?(le|te|les|os) (digo|dire|aviso|avisare|confirmo|comento) (algo|mas adelante)?|"
                           r"mas adelante|ya (le|te) (digo|aviso|confirmo))\b")
+# a yes said in words - also days later, coming back to it (the client, 2026-12-08: "a los dos o tres
+# días te escriben para decirte que sí quieren el servicio"): "Sí, quiero el servicio", "Al final sí",
+# "Ya me he decidido", "Queremos que vengan", "Me gustaría contratarlo"
 _ACCEPT_RE = re.compile(r"\b(adelante|me interesa|nos interesa|lo hacemos|acepto|aceptamos|me parece bien|"
-                        r"reservar|reservamos|reservelo|lo quiero|si,? por favor)\b")
+                        r"reservar|reservamos|reservelo|lo quiero|si,? por favor|"
+                        r"(quiero|queremos|queria|queriamos|quisiera|quisieramos) (el|este|ese) servicio|"
+                        r"(quiero|queremos|queria|queriamos|quisiera) (hacerlo|hacerla|contratarlo|contratarla|"
+                        r"que (vengan|venga|vengais))|(lo|la) (quiero|queremos) hacer|lo vamos a hacer|vamos a hacerlo|"
+                        r"contratar(lo|la|los)?|contratamos|(me|nos) (he |hemos )?decidi(do)?|al final si|"
+                        r"sigo queriendo|seguimos queriendo|sigo interesad[oa]|seguimos interesad[oa]s)\b")
 # a comment on the price that decides nothing: "¿hay descuento?", "¿me lo dejan en 80?"
 _HAGGLE_RE = re.compile(r"\b(descuento|rebaja|rebajar|mas barato|dejar(lo|la)? en|lo dejan en|lo dejais en|"
                         r"me lo deja|nos lo deja|un poco menos)\b")
@@ -316,6 +381,21 @@ _DATE_RE = re.compile(r"\b(fecha|cita|disponibilidad|hueco|que dia|"
                       r"(pueden|podeis|podrian|podriais|puede|podria|podrias) (venir|pasar|pasarse|hacerlo|hacerla)|"
                       r"cuando (pueden|podeis|podrian|podrias|puede|vienen|venis|vendrian|vendria|vendran|vendrais|"
                       r"pasarian|pasan|lo harian|la harian))\b")
+
+
+def asks_for_date(text: str) -> bool:
+    """"¿Cuándo podrían venir?", "Quería pedir cita", "¿Tienen hueco el jueves?"."""
+    return bool(_DATE_RE.search(plain(text)))
+
+
+def says_yes_in_words(text: str) -> bool:
+    return _yes_in_words(plain(text))
+
+
+def _yes_in_words(said: str) -> bool:
+    """A yes said in words ("Sí, quiero el servicio", "Vale, adelante") - not a bare "ok", nor
+    "no quiero el servicio"."""
+    return bool(_ACCEPT_RE.search(said)) and not _REJECT_RE.search(said)
 
 
 def read_answer_locally(text: str) -> Optional[str]:

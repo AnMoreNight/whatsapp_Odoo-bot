@@ -3,6 +3,7 @@ shared across both WhatsApp business numbers. Persisted in app/store.py."""
 
 import asyncio
 import time
+import unicodedata
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Dict, List, Optional
 
@@ -10,6 +11,18 @@ from app import store
 from app.config import settings
 
 _STALE_SECONDS = 24 * 3600  # an intake untouched for a day starts over
+
+# where a place we didn't ask for came from - the card says "(de su solicitud anterior)"
+KNOWN_FROM_REQUEST = "su solicitud anterior"
+KNOWN_FROM_ODOO = "su ficha de Odoo"
+
+
+def _flat(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower().split())
+
+
+def _same_name(a: str, b: str) -> bool:
+    return _flat(a) == _flat(b)
 
 # each customer's record is changed one step at a time: their messages, staff's, the Odoo sync
 _locks: Dict[str, asyncio.Lock] = {}
@@ -74,6 +87,10 @@ class Conversation:
     last_reply: str = ""  # the last message the bot sent them - "¿Para cuándo lo necesitaría?" still open (app/main.py)
     business: bool = False  # a company's request ("somos una empresa", an office) - a CRM lead in Odoo too
     odoo_partner_id: Optional[int] = None  # the customer's contact in Odoo, once found or created (app/odoo_sync.py)
+    # what the bot knows of a customer coming back (app/returning.py):
+    odoo_contact: Optional[dict] = None  # their contact in the client's Odoo, looked up by phone: {"id", "known", "place", "since", "checked_at"}
+    staff_last: Optional[dict] = None  # the last message staff wrote them by hand: {"text", "type", "at"}
+    place_from: Optional[str] = None  # this intake's place is what we knew (KNOWN_FROM_*), not asked again - None once they say one
     updated: float = field(default_factory=time.time)
 
     def block(self, service: str) -> Optional[ServiceBlock]:
@@ -88,6 +105,38 @@ class Conversation:
         self.when_needed = None  # a new request may be for a different date
         self.adding_to = None
         self._clear_questions()
+        self.use_known_place()
+
+    def known_place(self) -> Optional[dict]:
+        """Where this customer is, from what we already know of them: the place of their
+        last request - else the one in their contact in the client's Odoo (app/returning.py
+        keeps it only when it's a place the price sheet knows). None when neither says."""
+        for request in reversed(self.requests):
+            location = request.get("location") or {}
+            if location.get("city") or location.get("postal_code"):
+                in_city = location.get("in_main_city")
+                if in_city is None and location.get("municipality") and location.get("city"):
+                    # recorded before in_main_city was kept: the town they named is the one it resolved to
+                    in_city = _same_name(location["municipality"], location["city"]) or None
+                return {"city": location.get("city"), "postal_code": location.get("postal_code"),
+                        "province_hint": location.get("province"), "in_main_city": in_city,
+                        "address": location.get("address"), "from": KNOWN_FROM_REQUEST}
+        place = (self.odoo_contact or {}).get("place") if (self.odoo_contact or {}).get("known") else None
+        return {**place, "from": KNOWN_FROM_ODOO} if place else None
+
+    def use_known_place(self) -> None:
+        """A customer we know isn't asked where they are again ("no queda bien" - the client,
+        2026-12-08): the intake starts with the place we know, and the card says where it
+        came from, for staff to confirm. The place they say, if they say one, wins."""
+        if self.city or self.postal_code:
+            return
+        place = self.known_place()
+        if place is None:
+            return
+        self.city, self.postal_code = place.get("city"), place.get("postal_code")
+        self.province_hint, self.in_main_city = place.get("province_hint"), place.get("in_main_city")
+        self.address = self.address or place.get("address")
+        self.place_from = place["from"]
 
     def add_to_request(self) -> None:
         """The customer adds something to the request staff already have ("también el
@@ -145,12 +194,15 @@ class Conversation:
             self.finish_request()
 
     def finish_request(self) -> None:
-        """The request is over: the next message starts a new one, asked from the
-        start - the city too, since the next job can be elsewhere (a second home)."""
+        """The request is over: the next message starts a new one. The place goes with it -
+        the next one starts from the place of this one's request (use_known_place), noted
+        as such on the card: the next job can be elsewhere (a second home), and the
+        customer saying so changes it."""
         self.stage = "idle"
         self.services = []
         self.adding_to = self.adding_since = self.pending_price = None
-        self.city = self.postal_code = self.province_hint = self.in_main_city = None
+        self.city = self.postal_code = self.province_hint = self.in_main_city = self.address = None
+        self.place_from = None
         self.business = False
 
 

@@ -78,7 +78,10 @@ def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
         "created_at": now,
         "updated_at": now,
         "customer": {"phone": conversation.phone, "name": conversation.name, "channels": conversation.channels},
-        "location": {"city": conversation.city, "postal_code": conversation.postal_code, **location.to_dict()},
+        # "from": the place is what we knew of them (their last request, their Odoo contact) - not asked
+        "location": {"city": conversation.city, "postal_code": conversation.postal_code,
+                     "in_main_city": conversation.in_main_city, "address": conversation.address,
+                     "from": conversation.place_from, **location.to_dict()},
         "when_needed": conversation.when_needed,
         "services": blocks,
         "photos": conversation.photos,
@@ -100,6 +103,27 @@ def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
         "faq_interruptions": conversation.faq_interruptions,
         "business": _is_business(conversation),  # a company's request: a CRM lead in Odoo too
     }
+
+
+CHAT_ORIGIN = "chat"
+CHAT_REVIEW = "vuelve por lo que habló antes con ustedes en el chat (el bot no tiene esa conversación) - ver el chat"
+
+
+def from_chat(conversation: Conversation, text: str) -> dict:
+    """The request of a customer coming back to a job they talked about with staff before -
+    by hand, or before the bot was there - and now want done ("Sí, quiero el servicio"):
+    what the bot didn't collect is in the chat (app/returning.py). Built like any other -
+    the items their message names, if any, the place we know of them - so the date step,
+    staff's notice and Odoo take it as they take the rest; origin "chat"."""
+    record = build(conversation)
+    record["origin"] = CHAT_ORIGIN
+    record["human_review"] = [CHAT_REVIEW] + record["human_review"]
+    record["first_message"] = text.strip()[:500]
+    return record
+
+
+def is_from_chat(request: dict) -> bool:
+    return request.get("origin") == CHAT_ORIGIN
 
 
 def _is_business(conversation: Conversation) -> bool:
@@ -127,6 +151,9 @@ def amend(previous: dict, added: dict, adding_since: Optional[float] = None) -> 
     new_items = [b["label"] for b in added["services"] if b["service"] not in known]
     priced_since = bool(adding_since and (previous["price"].get("approved_ts") or 0) > adding_since)
     repriced = bool(new_items) and previous["status"] != "pending_price_review" and not priced_since
+    if is_from_chat(previous):  # what they talked about before is still in the chat
+        added = {**added, "origin": CHAT_ORIGIN, "first_message": previous.get("first_message"),
+                 "human_review": [CHAT_REVIEW] + added["human_review"]}
     return {
         **added,
         "id": previous["id"],
@@ -203,9 +230,13 @@ def card_fields(request: dict) -> List[Tuple[str, str, List[str]]]:
     show, the suggested price, and what to check. Always these seven, in this order:
     the WhatsApp template's {{1}}..{{7}} (app/staff.py) follow it."""
     loc, estimate, customer = request["location"], request["estimate"], request["customer"]
+    chat = is_from_chat(request)
     place = loc.get("municipality") or loc.get("city")
     place = place.title() if place and place.islower() else place  # as typed: "mallorca" -> "Mallorca"
     where = ", ".join(filter(None, [place, loc.get("province")])) or "-"
+    if loc.get("from") and where != "-":  # not asked: what we knew of them - for staff to confirm
+        where += f" (de {loc['from']})"
+    address = f"; dirección: {loc['address']}" if loc.get("address") else ""
     zone = estimate.get("zone")
 
     items = []
@@ -243,12 +274,18 @@ def card_fields(request: dict) -> List[Tuple[str, str, List[str]]]:
     # what needs a decision (where it is, what was added) before what the photo should confirm -
     # the template has room for the first few only
     check = ([f"el cliente ha añadido {', '.join(added)} a la solicitud que ya tenían"] if added else [])         + request["human_review"] + estimate["to_check"]
+    photos = f"{request['photos']} recibida(s)" + (", en el chat" if request["photos"] else "")
+    if chat:  # what they talked about before is in the chat, not here: no details, photos or estimate
+        items = items or ["lo que hablaron antes en el chat"]
+        photos = "las del chat, si las mandó" if not request["photos"] else photos
+        if not added:  # an item added since was collected as usual: its estimate counts
+            price, priced = "no calculado - lo hablaron en el chat", []
     return [
         ("Cliente", f"{customer['name'] or '-'} (+{customer['phone']})", []),
-        ("Ciudad", f"{where} - {_tariff(zone)}", []),
+        ("Ciudad", f"{where} - {_tariff(zone)}{address}", []),
         ("Qué desea lavar", "", items),
         ("Para cuándo", request["when_needed"] or "-", []),
-        ("Fotos", f"{request['photos']} recibida(s)" + (", en el chat" if request["photos"] else ""), readings),
+        ("Fotos", photos, readings),
         ("Precio sugerido", price, priced),
         ("Revisar", "" if check else "nada", check),
     ]
