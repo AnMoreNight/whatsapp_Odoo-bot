@@ -15,15 +15,21 @@ set - the same body under an image header - the notice carries the first photo, 
 each further one comes as STAFF_EXTRA_PHOTO_TEMPLATE (an image and EXTRA_PHOTO_BODY).
 A template carries one image, so that's one message per photo, up to MAX_PHOTOS. A
 photo that can't be fetched or sent leaves the notice as the text-only template:
-staff are always told."""
+staff are always told.
+
+A customer who wants it done - accepted the price, asked for a date, or said when they
+need it - is a notice of its own: the date is staff's to give ("me debe de avisar a mí
+para que yo le diga fecha") (notify_date_request): STAFF_DATE_TEMPLATE
+(DATE_TEMPLATE_BODY) once approved; until then the request notice's template, "DARLE
+FECHA..." first under "Revisar"."""
 
 import logging
 import re
 from typing import List, Optional, Sequence, Tuple
 
-from app import quote
+from app import budget, quote
 from app.background import run_alongside
-from app.channels import Channel, business_numbers
+from app.channels import Channel, business_numbers, get_channel
 from app.config import settings
 from app.whatsapp import (MAX_IMAGE_BYTES, UPLOADABLE_IMAGE_TYPES, download_media, send_template_message,
                           send_text_message, upload_media)
@@ -53,6 +59,19 @@ TEMPLATE_LANGUAGE = "es"
 EXTRA_PHOTO_BODY = ("Otra foto que el cliente {{1}} ha enviado para su solicitud de presupuesto "
                     "(foto {{2}} de {{3}}). El resto de la conversación está en su chat.")
 MAX_PHOTOS = 5  # forwarded per notice - any more are in the chat
+
+DATE_HEADLINE = "Hay que darle fecha al cliente para la limpieza. La fecha la dan ustedes: escríbanle desde su chat."
+# The date-request template to register, word for word: {{1}} the customer, {{2}} what they
+# wrote, {{3}} what to clean, {{4}} the city, {{5}} the price, {{6}} when they need it.
+DATE_TEMPLATE_BODY = """Hay que darle fecha al cliente {{1}} para la limpieza.
+
+Su mensaje: {{2}}
+Qué desea lavar: {{3}}
+Ciudad: {{4}}
+Precio: {{5}}
+Para cuándo: {{6}}
+
+La fecha la dan ustedes: escríbanle desde su chat."""
 
 # A template message can't run past 1024 characters, fields included (Meta's limit): what the
 # fixed text leaves is shared out between the fields. A field shorter than its share hands the
@@ -93,6 +112,18 @@ def _parameters(fields: List[Tuple[str, str, List[str]]]) -> List[str]:
     return [t if len(t) <= limits[label] else t[:limits[label] - 1].rstrip() + "…" for label, t in texts.items()]
 
 
+def _sender(channel: Channel) -> Optional[Channel]:
+    """The number staff notices go out from: the customer's own - or, for a number the bot
+    answers through Odoo (it can't send templates there), the one in its "notify_via"."""
+    if channel.provider != "odoo":
+        return channel
+    sender = get_channel(channel.notify_via) if channel.notify_via else None
+    if sender is None or sender.provider == "odoo":
+        logger.warning("[%s] no number to tell staff from: set notify_via in channels.json", channel.id)
+        return None
+    return sender
+
+
 def _staff_numbers(channel: Channel, request: dict) -> List[str]:
     if not settings.staff_notify_numbers:
         logger.warning("[%s] request %s is waiting for staff, but STAFF_NOTIFY_NUMBERS is empty - nobody was told",
@@ -113,25 +144,26 @@ def notify(channel: Channel, request: dict, photos: Sequence[dict] = ()) -> None
     """Tell staff this request (new, or with an item added) is waiting for their price -
     with the customer's `photos` of it ({"id", "mime_type"} from the webhook) when the
     photo templates are set."""
-    numbers = _staff_numbers(channel, request)
-    if not numbers:
+    numbers, sender = _staff_numbers(channel, request), _sender(channel)
+    if not numbers or sender is None:
         return
     if photos and settings.staff_notify_template and settings.staff_notify_photo_template:
-        run_alongside(_notify_with_photos(channel, numbers, request, list(photos)[:MAX_PHOTOS]))
+        run_alongside(_notify_with_photos(channel, sender, numbers, request, list(photos)[:MAX_PHOTOS]))
         return
     for number in numbers:
         if settings.staff_notify_template:
             parameters = _parameters(quote.card_fields(request))
-            send_template_message(channel, number, settings.staff_notify_template, TEMPLATE_LANGUAGE, parameters)
+            send_template_message(sender, number, settings.staff_notify_template, TEMPLATE_LANGUAGE, parameters)
         else:
-            send_text_message(channel, number, f"{HEADLINE}\n\n{quote.card(request)}\n\n{FOOTER}")
+            send_text_message(sender, number, f"{HEADLINE}\n\n{quote.card(request)}\n\n{FOOTER}")
     logger.info("[%s] staff told about request %s (%s)", channel.id, request["id"],
                 "template " + settings.staff_notify_template if settings.staff_notify_template else "plain text")
 
 
-async def _sendable(channel: Channel, media: dict) -> Optional[str]:
-    """The customer's photo, fetched and uploaded again so a message to staff can carry
-    it (a media id) - None if it can't be: not a JPEG/PNG, over 5 MB, or 360dialog refused."""
+async def _sendable(channel: Channel, media: dict, sender: Optional[Channel] = None) -> Optional[str]:
+    """The customer's photo, fetched (from the number they sent it to) and uploaded again so
+    a message to staff from `sender` can carry it (a media id) - None if it can't be: not a
+    JPEG/PNG, over 5 MB, or 360dialog refused."""
     downloaded = await download_media(channel, media)
     if downloaded is None:
         return None
@@ -141,7 +173,7 @@ async def _sendable(channel: Channel, media: dict) -> Optional[str]:
         logger.info("[%s] photo %s not forwarded to staff (%s, %d bytes) - it's in the chat",
                     channel.id, media.get("id"), mime_type, len(data))
         return None
-    return await upload_media(channel, data, mime_type)
+    return await upload_media(sender or channel, data, mime_type)
 
 
 def _customer(request: dict) -> str:
@@ -149,22 +181,71 @@ def _customer(request: dict) -> str:
     return f"{customer['name'] or '-'} (+{customer['phone']})"
 
 
-async def _notify_with_photos(channel: Channel, numbers: List[str], request: dict, photos: List[dict]) -> None:
-    uploaded = [media_id for media_id in [await _sendable(channel, media) for media in photos] if media_id]
+async def _notify_with_photos(channel: Channel, sender: Channel, numbers: List[str], request: dict,
+                              photos: List[dict]) -> None:
+    uploaded = [media_id for media_id in [await _sendable(channel, media, sender) for media in photos] if media_id]
     parameters = _parameters(quote.card_fields(request))
     for number in numbers:
-        if not (uploaded and send_template_message(channel, number, settings.staff_notify_photo_template,
+        if not (uploaded and send_template_message(sender, number, settings.staff_notify_photo_template,
                                                    TEMPLATE_LANGUAGE, parameters, header_image_id=uploaded[0])):
             # no photo could be sent (or the photo template isn't approved): the notice without it
-            send_template_message(channel, number, settings.staff_notify_template, TEMPLATE_LANGUAGE, parameters)
+            send_template_message(sender, number, settings.staff_notify_template, TEMPLATE_LANGUAGE, parameters)
             continue
         if settings.staff_extra_photo_template:
             for index, media_id in enumerate(uploaded[1:], start=2):
-                send_template_message(channel, number, settings.staff_extra_photo_template, TEMPLATE_LANGUAGE,
+                send_template_message(sender, number, settings.staff_extra_photo_template, TEMPLATE_LANGUAGE,
                                       [_customer(request), str(index), str(len(uploaded))], header_image_id=media_id)
     logger.info("[%s] staff told about request %s (template %s, %d of %d photo(s) attached)", channel.id,
                 request["id"], settings.staff_notify_photo_template if uploaded else settings.staff_notify_template,
                 len(uploaded), len(photos))
+
+
+def _date_lines(request: dict, text: str) -> List[Tuple[str, str]]:
+    """What staff need to give a date: who, what they wrote, the job, the price, when."""
+    fields = {label: _one_line(value, items) for label, value, items in quote.card_fields(request)}
+    price = request.get("price") or {}
+    if price.get("approved") is not None or price.get("message"):
+        sent = budget.price_label(request) or f"«{price['message']}»"  # "80-90 €" when they gave a range
+        accepted = " - aceptado" if request.get("status") == "accepted" else ""
+        price_line = f"enviado al cliente: {sent}{accepted}"
+    else:
+        price_line = f"aún no enviado (sugerido: {fields['Precio sugerido']})"
+    return [("Cliente", _customer(request)), ("Su mensaje", f"«{text.strip()}»"),
+            ("Qué desea lavar", fields["Qué desea lavar"]), ("Ciudad", fields["Ciudad"]),
+            ("Precio", price_line), ("Para cuándo", request.get("when_needed") or "aún no lo ha dicho - el bot se lo pregunta")]
+
+
+def notify_date_request(channel: Channel, request: dict, text: str) -> None:
+    """The customer asks for a date for the cleaning (or, having accepted, said when they
+    need it): staff are told, to give it. As STAFF_DATE_TEMPLATE; until that's approved, as
+    the request notice (STAFF_NOTIFY_TEMPLATE) with the date request first under "Revisar"
+    and the price sent in the price field; without either, as plain text."""
+    numbers, sender = _staff_numbers(channel, request), _sender(channel)
+    if not numbers or sender is None:
+        return
+    lines = _date_lines(request, text)
+    values = dict(lines)
+    for number in numbers:
+        if settings.staff_date_template:
+            parameters = [re.sub(r"\s+", " ", value).strip()[:250] or "-" for _, value in lines]
+            send_template_message(sender, number, settings.staff_date_template, TEMPLATE_LANGUAGE, parameters)
+        elif settings.staff_notify_template:
+            card = []
+            for label, value, items in quote.card_fields(request):
+                if label == "Revisar":  # its value is "nada" when there's nothing else to check
+                    value, items = f"DARLE FECHA PARA LA LIMPIEZA - su mensaje: {values['Su mensaje']}", items
+                elif label == "Precio sugerido":
+                    value, items = values["Precio"], []
+                elif label == "Para cuándo":
+                    value, items = values["Para cuándo"], []
+                card.append((label, value, items))
+            send_template_message(sender, number, settings.staff_notify_template, TEMPLATE_LANGUAGE, _parameters(card))
+        else:
+            body = "\n".join(f"{label}: {value}" for label, value in lines)
+            send_text_message(sender, number, f"{DATE_HEADLINE}\n\n{body}")
+    logger.info("[%s] staff told %s asks for a date (request %s, %s)", channel.id, request["customer"]["phone"],
+                request["id"], "template " + (settings.staff_date_template or settings.staff_notify_template)
+                if (settings.staff_date_template or settings.staff_notify_template) else "plain text")
 
 
 def forward_photo(channel: Channel, request: dict, media: dict) -> None:
@@ -172,17 +253,17 @@ def forward_photo(channel: Channel, request: dict, media: dict) -> None:
     forwarded on its own (STAFF_EXTRA_PHOTO_TEMPLATE) - it's in the chat either way."""
     if not settings.staff_extra_photo_template:
         return
-    numbers = _staff_numbers(channel, request)
-    if numbers:
-        run_alongside(_forward_photo(channel, numbers, request, media))
+    numbers, sender = _staff_numbers(channel, request), _sender(channel)
+    if numbers and sender is not None:
+        run_alongside(_forward_photo(channel, sender, numbers, request, media))
 
 
-async def _forward_photo(channel: Channel, numbers: List[str], request: dict, media: dict) -> None:
-    media_id = await _sendable(channel, media)
+async def _forward_photo(channel: Channel, sender: Channel, numbers: List[str], request: dict, media: dict) -> None:
+    media_id = await _sendable(channel, media, sender)
     if media_id is None:
         return
     count = str(request["photos"])  # it's the latest of the request's photos
     for number in numbers:
-        send_template_message(channel, number, settings.staff_extra_photo_template, TEMPLATE_LANGUAGE,
+        send_template_message(sender, number, settings.staff_extra_photo_template, TEMPLATE_LANGUAGE,
                               [_customer(request), count, count], header_image_id=media_id)
     logger.info("[%s] another photo of request %s forwarded to staff", channel.id, request["id"])

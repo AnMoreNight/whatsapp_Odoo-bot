@@ -22,6 +22,10 @@ _db = sqlite3.connect(_path, check_same_thread=False, isolation_level=None)
 _db.execute("PRAGMA journal_mode=WAL")
 _db.execute("CREATE TABLE IF NOT EXISTS conversations (phone TEXT PRIMARY KEY, data TEXT NOT NULL, updated REAL NOT NULL)")
 _db.execute("CREATE TABLE IF NOT EXISTS seen_messages (id TEXT PRIMARY KEY, seen REAL NOT NULL)")
+# app/odoo_channel.py: how far it has read each Odoo number, and the messages the bot itself posted there
+_db.execute("CREATE TABLE IF NOT EXISTS bot_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+_db.execute("CREATE TABLE IF NOT EXISTS own_messages (id TEXT PRIMARY KEY, at REAL NOT NULL)")
+_db.execute("DELETE FROM own_messages WHERE at < ?", (time.time() - _SEEN_RETENTION_SECONDS,))
 _db.execute("DELETE FROM seen_messages WHERE seen < ?", (time.time() - _SEEN_RETENTION_SECONDS,))
 logger.info("Conversation store: %s", _path.resolve())
 
@@ -42,6 +46,25 @@ def save_conversation(phone: str, data: dict) -> None:
 def phones() -> list:
     """Every customer with a stored conversation (app/odoo_sync.py looks for unsynced requests at startup)."""
     return [row[0] for row in _db.execute("SELECT phone FROM conversations").fetchall()]
+
+
+def get_state(key: str) -> Optional[str]:
+    row = _db.execute("SELECT value FROM bot_state WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def set_state(key: str, value: str) -> None:
+    _db.execute("INSERT INTO bot_state (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+
+
+def remember_own(message_id: str) -> None:
+    """A message the bot itself sent where staff send too (an Odoo chat): not theirs."""
+    _db.execute("INSERT OR IGNORE INTO own_messages (id, at) VALUES (?, ?)", (message_id, time.time()))
+
+
+def is_own(message_id: str) -> bool:
+    return _db.execute("SELECT 1 FROM own_messages WHERE id = ?", (message_id,)).fetchone() is not None
 
 
 def first_time_seen(message_id: str) -> bool:

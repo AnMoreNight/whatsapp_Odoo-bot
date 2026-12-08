@@ -1,7 +1,8 @@
 """OpenAI as a classifier, never a writer: it picks an FAQ id from a given
 list when local fuzzy matching finds nothing or isn't sure (ai_select_entry_id), reads
-what a customer's message tells us for the intake (ai_extract), and what their
-photo shows (ai_read_photo). Every message the customer sees comes from
+what a customer's message tells us for the intake (ai_extract), what their
+photo shows (ai_read_photo), and the price staff send and what the customer says next
+(ai_read_staff_price, ai_read_follow_up - app/budget.py). Every message the customer sees comes from
 faq_data/ or app/intake.py, never from the model, and it never sets a price -
 "La IA podrá interpretar fotos o mensajes, pero no decidirá libremente el
 importe" (config/client_reference.json: process)."""
@@ -115,11 +116,11 @@ Te damos lo que ya sabemos, lo último que le preguntamos y el mensaje del clien
 Reglas:
 - servicios: los que el cliente pide o describe en este mensaje, y los ya en curso de los que da datos. Si contesta a lo que le preguntamos sin nombrar el servicio, los datos son de ese servicio. Solo claves de la lista; si describe algo sin nombrarlo ("tengo bichos en la cama" -> bedbugs), usa el servicio que corresponda.
 - datos: solo lo que el cliente dice de verdad, nunca supongas ni completes. Números como números ("seis sillas" -> quantity 6, "un colchón" -> quantity 1), sí/no como true/false.
-- notas: otra información útil sobre ese servicio que no encaje en los datos, o null.
+- notas: otra información útil sobre el artículo en sí (su estado, manchas, el material...) que no encaje en los datos, o null. Nunca sobre la conversación ni sobre lo que el cliente sabe o no sabe ("no sabe cuántas plazas tiene", "responde «no lo sé»", "indica que envía la foto", "cree que es de 150"): eso no es una nota.
 - ciudad: la ciudad, pueblo o localidad donde está el cliente, o null. Escríbela con su nombre oficial y la ortografía corregida ("cordova" -> "Córdoba", "alcala de guadaira" -> "Alcalá de Guadaíra").
-- provincia: la provincia española a la que pertenece esa ciudad o pueblo, solo si estás seguro; si no, null.
+- provincia: la provincia española a la que pertenece esa ciudad o pueblo, solo si estás seguro; si no, null. Si solo nombra la provincia ("vivo en un pueblo de Málaga", "en Asturias", "en la provincia de Jaén"), ciudad null y provincia esa.
 - cuando: para cuándo necesita el servicio (urgente, un día o fecha, "en unas semanas"...), con sus palabras, o null si no lo dice.
-- pregunta: true si nos pregunta algo o pide información, aunque no use "?" - incluida una afirmación general sobre el servicio, el proceso o los productos ("las chinches se van solas con el frío", "el sofá tarda mucho en secarse"), que en WhatsApp suele ser una pregunta sin signos; hablar de su propio caso ("mi sofá está muy sucio") no es una pregunta."""
+- pregunta: true si nos pregunta algo o pide información, aunque no use "?" - incluida una afirmación general sobre el servicio, el proceso o los productos ("las chinches se van solas con el frío", "el sofá tarda mucho en secarse"), que en WhatsApp suele ser una pregunta sin signos; hablar de su propio caso ("mi sofá está muy sucio") no es una pregunta, ni pedir presupuesto o información sin nombrar nada más ("quiero presupuesto", "quería información")."""
 
 
 async def ai_extract(user_text: str, known: str, asked: str) -> Optional[Dict]:
@@ -206,4 +207,88 @@ async def ai_read_photo(image: bytes, mime_type: str, caption: str = "",
     if not isinstance(parsed, dict):
         return None
     logger.info("OpenAI read a photo as %s", json.dumps(parsed, ensure_ascii=False))
+    return parsed
+
+
+_STAFF_PRICE_PROMPT = """Lees un mensaje que una empresa de limpieza de España ha mandado por WhatsApp a un cliente que le pidió presupuesto. Nunca escribes a nadie: solo dices si en ese mensaje le da el precio de lo que pidió.
+
+Responde SOLO en JSON: {"presupuesto": true o false, "precio": número o null, "precio_max": número o null}
+
+Reglas:
+- presupuesto: true si el mensaje le dice cuánto le costará lo que pidió (el total o el precio de cada cosa); un precio nuevo o rebajado también. false si pregunta algo, habla de la cita, da información general, o un importe que no es el de su trabajo (solo el desplazamiento, un ejemplo).
+- precio: lo que pagará en total, en euros. Con precios por separado, la suma; con un rango o varias opciones, el menor; con descuentos o recargos, el final. null si no se puede saber el total (un precio por m² sin las medidas).
+- precio_max: el mayor de un rango o de las opciones; si no hay, null.
+- Fechas, horas, plazas, medidas, teléfonos y referencias no son precios.
+- Si te damos el precio que ya le mandamos antes y este mensaje añade el de otra cosa de la misma solicitud ("Y la alfombra 40 €"), precio = el anterior más este; si lo cambia o lo rebaja, el nuevo."""
+
+
+async def ai_read_staff_price(text: str, items: str, earlier: Optional[str] = None) -> Optional[Dict]:
+    """The AI's reading of a message staff sent the customer: whether it gives the price,
+    and the total - it reads the amount staff wrote, it never sets one (validated by
+    app/budget.py). Raises Unavailable when the call fails: the local rules read it."""
+    if _client is None:
+        return None
+    try:
+        response = await _client.chat.completions.create(
+            model=settings.openai_model,
+            messages=[
+                {"role": "system", "content": _STAFF_PRICE_PROMPT},
+                {"role": "user", "content": f"El cliente pidió: {items}\n"
+                                            + (f"Antes ya le mandamos este precio: {earlier!r}\n" if earlier else "")
+                                            + f"Mensaje de la empresa: {text!r}"},
+            ],
+            response_format={"type": "json_object"},
+            timeout=25,
+            **_EFFORT,
+        )
+        parsed = json.loads(response.choices[0].message.content)
+    except Exception as exc:  # noqa: BLE001 - the local rules read it instead
+        logger.error("OpenAI price reading failed, using local rules instead: %s", exc)
+        raise Unavailable(str(exc)) from exc
+    if not isinstance(parsed, dict):
+        return None
+    logger.info("OpenAI read staff's message %r as %s", text[:200], json.dumps(parsed, ensure_ascii=False))
+    return parsed
+
+
+_FOLLOW_UP_PROMPT = """Lees un mensaje de WhatsApp de un cliente de una empresa de limpieza de España que ya nos pidió presupuesto. Te decimos en qué punto está su solicitud y lees qué nos dice. Nunca le escribes.
+
+Responde SOLO en JSON: {"decision": "acepta" | "lo_pensara" | "rechaza" | "otra", "motivo": string o null, "cuando": string o null, "pide_fecha": true o false, "sobre_precio": true o false}
+
+- decision: qué decide sobre el precio que le mandamos (si aún no se lo hemos mandado, "otra").
+  - acepta: quiere hacerlo ("sí, adelante", "resérvelo"). Un "ok", "vale", "sí", "perfecto" o "de acuerdo" como respuesta al precio también es aceptarlo, sobre todo si se lo propusimos con una pregunta ("¿Qué tal 110?", "¿Le parece bien?"). Pedir fecha o cita para hacerlo también, aunque escriba días después.
+  - lo_pensara: aún no decide: lo va a pensar, lo consulta con alguien, avisará más adelante.
+  - rechaza: dice que no lo hará: no le interesa, lo hará con otra empresa, ya lo ha encontrado o ya está hecho, o le parece caro y dice que no.
+  - otra: cualquier otra cosa: una pregunta sobre el servicio o el precio, una condición ("depende de cuándo puedan venir"), quejarse del precio sin decir que no ("uf, es un poco caro") o regatear, un dato, un saludo, o un "gracias" solo o un "vale, gracias", que despiden sin decir qué decide - todo eso lo responde la empresa.
+- motivo: la razón que da de su decisión, con sus palabras ("le parece caro", "lo consulta con su pareja"), o null.
+- cuando: si dice para cuándo lo necesita o qué día le viene bien ("el sábado", "lo antes posible", "la semana que viene", "cuando puedan, sin prisa", "por las tardes"), con sus palabras y breve; si le preguntamos para cuándo lo necesita, lo que conteste a eso ("me da igual", "cuando ustedes digan" también); si acepta un día que le propusimos nosotros, ese día. Si no, null.
+- pide_fecha: true si pide que le demos fecha, día u hora para hacer la limpieza, pide cita o pregunta por disponibilidad ("quisiera confirmar la fecha de la limpieza", "¿qué día pueden venir?", "¿cuándo podrían venir?", "¿tienen hueco el jueves?", "quería pedir cita", "¿puede ser el viernes?"); si no, false.
+- sobre_precio: true solo si se queja del precio que le mandamos o lo regatea sin decidir nada: le parece caro, pide descuento o pide que se lo dejemos más barato ("uf, es un poco caro", "¿me lo pueden dejar en 80?", "¿hay algún descuento?"). Una pregunta sobre qué incluye el precio o cómo se paga ("¿el precio incluye IVA?", "¿incluye el desplazamiento?", "¿se puede pagar con tarjeta?") no: false. Si no, false."""
+
+
+async def ai_read_follow_up(text: str, situation: str) -> Optional[Dict]:
+    """The AI's reading of what a customer writes about their request once it's with staff
+    (or closed): their answer to the price, when they need it, whether they ask for a date
+    (validated by app/budget.py). Raises Unavailable when the call fails: the local rules
+    read it."""
+    if _client is None:
+        return None
+    try:
+        response = await _client.chat.completions.create(
+            model=settings.openai_model,
+            messages=[
+                {"role": "system", "content": _FOLLOW_UP_PROMPT},
+                {"role": "user", "content": f"Su solicitud: {situation}\nMensaje del cliente: {text!r}"},
+            ],
+            response_format={"type": "json_object"},
+            timeout=25,
+            **_EFFORT,
+        )
+        parsed = json.loads(response.choices[0].message.content)
+    except Exception as exc:  # noqa: BLE001 - the local rules read it instead
+        logger.error("OpenAI reading of the customer's follow-up failed, using local rules instead: %s", exc)
+        raise Unavailable(str(exc)) from exc
+    if not isinstance(parsed, dict):
+        return None
+    logger.info("OpenAI read the follow-up %r as %s", text[:200], json.dumps(parsed, ensure_ascii=False))
     return parsed

@@ -26,12 +26,23 @@ class Detail:
     choices: Tuple[str, ...] = ()
     from_photo: bool = False  # a photo shows it reliably - read from the customer's photos when they don't say it
     short: Any = None  # how a value reads on the staff card: "{} plazas", or [if yes, if no] for a yes/no
+    # a yes/no a number answers too: yes when it's above this - "¿Ha encontrado chinches en más
+    # de una habitación?" (true_over 1): "en dos" is yes, "solo en una" no
+    true_over: Optional[int] = None
+    question_plural: Optional[str] = None  # asked instead when they have more than one ("de los sillones")
+    answer: Optional["re.Pattern[str]"] = None  # a text detail: what an answer looks like ("2x3") - only that is kept
+    also: Tuple[str, ...] = ()  # more words customers use for it ("dormitorios" for the rooms)
+    vague: Tuple[str, ...] = ()  # a choice: answers that say something but name none ("de matrimonio") - noted for staff
 
 
 @dataclass(frozen=True)
 class AskGroup:
     details: Tuple[str, ...]
     text: Optional[str] = None  # used when every detail in the group is still missing
+    photo_hint: Optional[str] = None  # added to `text` while no photo has come ("Si puede, envíenos también alguna foto.")
+    # the client's wording for part of the group, used when only those details are missing:
+    # ((("home_m2", "rooms_total"), "¿Cuántos metros tiene su casa? ¿Y cuántas habitaciones?"),)
+    subtexts: Tuple[Tuple[Tuple[str, ...], str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -45,6 +56,7 @@ class Service:
     human_review: bool = False
     a_label: str = ""  # with its article, for replies: "un colchón" / "unas sillas"
     the_label: str = ""  # "el colchón" / "las sillas"
+    photo_label: str = ""  # what a photo of it shows ("una obra"), when a_label doesn't fit "una foto de ..."
 
 
 def _load() -> Dict[str, Service]:
@@ -61,7 +73,14 @@ def _load() -> Dict[str, Service]:
             detail = Detail(key=detail_key, label=spec["label"], type=spec["type"],
                             required=spec.get("required", False), question=spec.get("question"),
                             choices=tuple(spec.get("choices", ())), from_photo=spec.get("from_photo", False),
-                            short=spec.get("short"))
+                            short=spec.get("short"), true_over=spec.get("true_over"),
+                            question_plural=spec.get("question_plural"),
+                            answer=re.compile(spec["answer"]) if spec.get("answer") else None,
+                            also=tuple(spec.get("also", ())), vague=tuple(spec.get("vague", ())))
+            if detail.answer is not None and detail.type != "text":
+                raise RuntimeError(f"services.json: {key}.{detail_key} 'answer' is for a text detail")
+            if detail.true_over is not None and detail.type != "boolean":
+                raise RuntimeError(f"services.json: {key}.{detail_key} 'true_over' is for a yes/no")
             if detail.short is not None and not (
                     (detail.type == "boolean" and isinstance(detail.short, list) and len(detail.short) == 2)
                     or (detail.type != "boolean" and isinstance(detail.short, str) and "{}" in detail.short)):
@@ -77,7 +96,9 @@ def _load() -> Dict[str, Service]:
                 raise RuntimeError(f"services.json: {key}.{detail_key} is a choice with no choices")
             details[detail_key] = detail
 
-        ask = tuple(AskGroup(details=tuple(group["details"]), text=group.get("text")) for group in entry["ask"])
+        ask = tuple(AskGroup(details=tuple(group["details"]), text=group.get("text"), photo_hint=group.get("photo_hint"),
+                             subtexts=tuple((tuple(sub["details"]), sub["text"]) for sub in group.get("subtexts", ())))
+                    for group in entry["ask"])
         asked = {d for group in ask for d in group.details}
         if asked - details.keys():
             raise RuntimeError(f"services.json: {key}.ask names unknown details {asked - details.keys()}")
@@ -92,11 +113,36 @@ def _load() -> Dict[str, Service]:
             faq_topic=entry.get("faq_topic"), details=details, ask=ask,
             human_review=entry.get("human_review", False),
             a_label=entry["a_label"], the_label=entry["the_label"],
+            photo_label=entry.get("photo_label") or entry["a_label"],
         )
     return catalog
 
 
 SERVICES = _load()
+
+
+def _load_process_info() -> List[Tuple[str, Tuple[str, ...], str]]:
+    """The client's message about the cleaning process (services.json "process_info"):
+    (key, the services it's for, the message). "services": "all" - every service, also
+    one added to the catalog later."""
+    with _PATH.open(encoding="utf-8") as f:
+        entries = json.load(f).get("process_info", [])
+    loaded = []
+    for entry in entries:
+        keys = tuple(SERVICES) if entry["services"] == "all" else tuple(entry["services"])
+        unknown = set(keys) - SERVICES.keys()
+        if unknown:
+            raise RuntimeError(f"services.json: process_info {entry['key']!r} names unknown services {unknown}")
+        loaded.append((entry["key"], keys, "\n".join(entry["lines"]).strip()))
+    return loaded
+
+
+PROCESS_INFO = _load_process_info()
+
+
+def process_info(service_keys: List[str]) -> List[Tuple[str, str]]:
+    """(key, message) of the client's process messages for these services - each once."""
+    return [(key, text) for key, keys, text in PROCESS_INFO if set(keys) & set(service_keys)]
 
 
 def get(key: str) -> Service:
@@ -120,8 +166,13 @@ def mentions(text: str) -> List[Tuple[int, str]]:
     return sorted(found)
 
 
+# "este colchón", "mi sofá", "el sillón": one
+_SINGULAR_BEFORE = {"este", "esta", "ese", "esa", "aquel", "aquella", "mi", "su", "tu", "el", "la", "del", "al"}
+
+
 def quantity_before(text: str, service_key: str) -> Optional[int]:
-    """"seis sillas", "2 colchones" -> the number right before the service word, if any."""
+    """"seis sillas", "2 colchones" -> the number right before the service word, if any;
+    "este colchón", "mi sofá" -> 1."""
     lowered = text.lower()
     for pattern in SERVICES[service_key].patterns:
         match = pattern.search(lowered)
@@ -132,6 +183,8 @@ def quantity_before(text: str, service_key: str) -> Optional[int]:
                     return int(word)
                 if word in _NUMBER_WORDS:
                     return _NUMBER_WORDS[word]
+            if words and words[-1] in _SINGULAR_BEFORE:
+                return 1
     return None
 
 
@@ -150,11 +203,11 @@ def clean_value(detail: Detail, value: Any) -> Any:
             return int(value)
         if isinstance(value, str):
             words = re.findall(r"\w+", _plain(value))  # "son seis", "6 sillas"
-            digits = [int(w) for w in words if w.isdigit() and int(w) > 0]
-            named = [_NUMBER_WORDS[w] for w in words if w in _NUMBER_WORDS]
-            # a digit first, then a number word other than "un"/"una", usually the
-            # article: "es un sofá de 3 plazas" / "es un sofá de tres plazas" -> 3
-            return (digits or [n for n in named if n > 1] or named or [None])[0]
+            # the first number said, digits or words ("Dos, uno de 135 y otro de 150" -> 2) - "un"/"una"
+            # only when there's no other: it's usually the article ("es un sofá de 3 plazas" -> 3)
+            said = [int(w) if w.isdigit() else _NUMBER_WORDS[w] for w in words
+                    if (w.isdigit() and 0 < int(w) < 100000) or _NUMBER_WORDS.get(w, 0) > 1]
+            return (said or [_NUMBER_WORDS[w] for w in words if w in _NUMBER_WORDS] or [None])[0]
         return None
     if detail.type == "number":
         if isinstance(value, bool):
@@ -168,7 +221,11 @@ def clean_value(detail: Detail, value: Any) -> Any:
     if detail.type == "boolean":
         if isinstance(value, bool):
             return value
+        if _DONT_KNOW_RE.search(_plain(str(value))):
+            return None  # "No lo sé" isn't a no - the detail is left to staff (intake.mark_unknown)
         words = re.findall(r"\w+", _plain(str(value)))  # "no, sin chaise" -> no
+        while words and words[0] in {"y", "e", "pues", "bueno", "pero"}:  # "y no, solo en el dormitorio"
+            words = words[1:]
         if words and words[0] in {"si", "true", "yes"}:
             return True
         if words and words[0] in {"no", "false"}:
@@ -180,6 +237,8 @@ def clean_value(detail: Detail, value: Any) -> Any:
             return None
         if detail.type == "choice":
             return _named_choice(detail, text) or text  # an unlisted answer is kept as said, for staff
+        if detail.answer is not None:  # "Mide 2x3, es sintética" -> "2x3"; "Es de lana" isn't a measurement
+            return _answer_in(detail, text)
         return text
     return None  # photos come from images, never from text
 
@@ -187,13 +246,38 @@ def clean_value(detail: Detail, value: Any) -> Any:
 def _named_choice(detail: Detail, text: str) -> Optional[str]:
     """The one choice `text` names: "lana" in "es de lana y no tiene orines",
     "135" in "135x190"."""
+    named = named_choices(detail, text)
+    return named[0] if len(named) == 1 else None
+
+
+def named_choices(detail: Detail, text: str) -> List[str]:
+    """Every choice `text` names, in the order said: "uno de 135 y otro de 150" -> 135, 150."""
     plain = _plain(text)
-    named = []
+    found = []
     for choice in detail.choices:
         edge = r"\d" if choice.isdigit() else r"\w"
-        if re.search(rf"(?<!{edge}){re.escape(_plain(choice))}(?!{edge})", plain):
-            named.append(choice)
-    return named[0] if len(named) == 1 else None
+        match = re.search(rf"(?<!{edge}){re.escape(_plain(choice))}(?!{edge})", plain)
+        if match:
+            found.append((match.start(), choice))
+    return [choice for _, choice in sorted(found)]
+
+
+def vague_said(detail: Detail, text: str) -> Optional[str]:
+    """An answer that says something about a choice but names none ("es de matrimonio"):
+    the word said, for staff - the photo or the visit settles it."""
+    words = set(_words(text))
+    return next((word for word in detail.vague if _plain(word) in words), None)
+
+
+def _answer_in(detail: Detail, text: str) -> Optional[str]:
+    """The part of `text` that answers a text detail with an "answer" pattern: "2x3" in
+    "mide 2x3, es sintética"; None when it has none."""
+    match = detail.answer.search(_plain(text))
+    if not match:
+        return None
+    if match.start() == 0 and match.end() >= len(_plain(text).rstrip()):  # the pattern takes it whole
+        return text.strip()[:200]
+    return match.group().strip()[:200]
 
 
 _NO_WORDS = {"no", "sin", "ni", "nunca", "tampoco"}
@@ -213,23 +297,69 @@ def _stem(word: str) -> str:
 
 
 def _subject(detail: Detail) -> set:
-    """What the detail is called - its label's words: "número de plazas" -> plaza."""
-    return {_stem(w) for w in _words(detail.label) if w not in _NOT_SUBJECT}
+    """What the detail is called - its label's words, and those customers use for it
+    ("also"): "número de plazas" -> plaza; "total de habitaciones" -> habitacion, dormitorio."""
+    return {_stem(w) for w in _words(" ".join((detail.label,) + detail.also)) if w not in _NOT_SUBJECT}
+
+
+# words that say nothing about which of several questions a number answers - "en" is kept:
+# "¿Y en cuántas habitaciones...?" / "las he encontrado en 2"
+_NOT_TELLING = (_NOT_SUBJECT - {"en"}) | {"cuantos", "cuantas", "cuanto", "cuanta", "que", "su", "sus", "ya", "ha",
+                                          "se", "lo", "le", "me", "nos", "es", "son", "hay"}
+
+
+def detail_words(detail: Detail) -> set:
+    """The words a question is about - its label's and its question's, singular: for
+    "¿En cuántas habitaciones ya ha encontrado las chinches?" habitacion, encontrado,
+    chinch, en. The local reader matches them to the words around a number."""
+    said = " ".join((detail.label, detail.question or "") + detail.also)
+    return {_stem(w) for w in _words(said) if w not in _NOT_TELLING}
+
+
+def text_words(text: str) -> List[str]:
+    """A text's words, plain (no accents, lower case), as the local reader sees them."""
+    return _words(text)
+
+
+def stem(word: str) -> str:
+    return _stem(word)
+
+
+def number_word(word: str) -> Optional[int]:
+    """The number a word is - "3", "tres" - or None ("un"/"una" are 1: the caller decides
+    whether it's the article)."""
+    if word.isdigit():
+        return int(word) if int(word) > 0 else None
+    return _NUMBER_WORDS.get(word)
 
 
 def _yes_no_about(detail: Detail, text: str) -> Optional[bool]:
-    """Yes/no said about the detail's subject: "sin chaise" -> False, "no tiene
-    orines" -> False, "con chaise longue" -> True."""
-    subject, words = _subject(detail), _words(text)
-    for i, word in enumerate(words):
-        if _stem(word) in subject:
-            before = set(words[max(0, i - 3):i])
+    """Yes/no said about the detail's subject, within its own clause: "sin chaise" ->
+    False, "no tiene orines" -> False, "con chaise longue", "3 plazas más chaise",
+    "3 plazas + chaise", "y una chaise longue" -> True; and after it: "Manchas no,
+    orines sí" - the "no" of the stains isn't the urine's."""
+    subject = _subject(detail)
+    for clause in re.split(r"[,;.\n]|\by\b(?=\s+(?:no|si|sin|con)\b)", text.replace("+", " más ")):
+        words = _words(clause)
+        for i, word in enumerate(words):
+            if _stem(word) not in subject:
+                continue
+            before, after = set(words[max(0, i - 3):i]), words[i + 1:i + 2]
             if before & _NO_WORDS:
                 return False
-            if before & _YES_WORDS:
+            if before & (_YES_WORDS | {"mas", "y"}):
+                return True
+            if after and after[0] in ("no", "tampoco"):
+                return False
+            if after and after[0] in ("si", "tambien"):
                 return True
             return None
     return None
+
+
+def mentions_subject(detail: Detail, text: str) -> bool:
+    """The reply talks about what the detail is about ("una mancha de vino" - the stains)."""
+    return bool({_stem(w) for w in _words(text)} & _subject(detail))
 
 
 def stated_value(detail: Detail, text: str) -> Any:
@@ -240,25 +370,62 @@ def stated_value(detail: Detail, text: str) -> Any:
     if detail.type == "choice":
         return _named_choice(detail, text)
     if detail.type == "boolean":
-        return _yes_no_about(detail, text)
+        # a yes/no a number answers ("...en más de una habitación?") is said with a sí, a no or a
+        # number - its words mentioned ("tiene 3 habitaciones") aren't a yes
+        return None if detail.true_over is not None else _yes_no_about(detail, text)
     if detail.type in ("integer", "number"):
-        subject, words = _subject(detail), _words(text)
-        for i in range(1, len(words)):
-            if _stem(words[i]) in subject:
-                value = clean_value(detail, words[i - 1])
-                if value is not None:
-                    return value
+        stated = _stated_number(detail, _words(text))
+        return stated[1] if stated else None
+    if detail.type == "text" and detail.answer is not None and detail.required:
+        return _answer_in(detail, text)  # "una alfombra de 2x3", "moqueta de color azul"
+    return None
+
+
+def _stated_number(detail: Detail, words: List[str]) -> Optional[Tuple[int, Any]]:
+    """(where, value) of a number right before the detail's own word ("3 plazas")."""
+    subject = _subject(detail)
+    for i in range(1, len(words)):
+        if _stem(words[i]) in subject:
+            value = clean_value(detail, words[i - 1])
+            if value is not None:
+                return i, value
     return None
 
 
 def stated_values(service_key: str, text: str) -> Dict[str, Any]:
-    """The required details of a service `text` states outright (stated_value)."""
-    found = {}
+    """The required details of a service `text` states outright (stated_value). A number
+    before a word two details share states neither: "3 habitaciones" - the house's, or
+    those with chinches?"""
+    found, numbers_at = {}, {}
+    words = _words(text)
     for detail in SERVICES[service_key].details.values():
-        if detail.required:
-            value = stated_value(detail, text)
-            if value is not None:
-                found[detail.key] = value
+        if not detail.required:
+            continue
+        if detail.type in ("integer", "number"):
+            stated = _stated_number(detail, words)
+            if stated:
+                found[detail.key] = stated[1]
+                numbers_at.setdefault(stated[0], []).append(detail.key)
+            continue
+        value = stated_value(detail, text)
+        if value is not None:
+            found[detail.key] = value
+    for keys in numbers_at.values():
+        if len(keys) > 1:
+            for key in keys:
+                del found[key]
+    return found
+
+
+def numbers_in(text: str) -> List[int]:
+    """The numbers a reply gives, in order - digits and number words, not "un"/"una"
+    (the article): "Unos 90 metros, tres habitaciones, en 2" -> [90, 3, 2]."""
+    found = []
+    for word in _words(text):
+        if word.isdigit() and int(word) > 0:
+            found.append(int(word))
+        elif _NUMBER_WORDS.get(word, 0) > 1:
+            found.append(_NUMBER_WORDS[word])
     return found
 
 
@@ -271,7 +438,73 @@ def answer_value(detail: Detail, text: str) -> Any:
     value = stated_value(detail, text)
     if value is None and detail.type != "choice":
         value = clean_value(detail, text)
+    if value is None and detail.type == "choice" and _DONT_KNOW in detail.choices and _DONT_KNOW_RE.search(_plain(text)):
+        value = _DONT_KNOW  # "No lo sé" to "¿Sabe de qué material es...?" - an answer, not asked again
+    if value is None and detail.true_over is not None:  # "En dos" to "¿...en más de una habitación?": yes
+        value = places_said(text)
+    if value is None and detail.true_over is not None:
+        words = _words(text)
+        # "un"/"una" before a word is the article ("es un piso"), not a 1 ("solo en una"); a postal
+        # code or the house's metres aren't a count of rooms
+        numbers = [n for i, w in enumerate(words) for n in [number_word(w)] if n is not None and n <= 50
+                   and not (w in ("un", "una", "uno") and i + 1 < len(words) and words[i + 1] not in ("y", "o"))]
+        if numbers:
+            value = numbers[0] > detail.true_over
     return value
+
+
+# the rooms of a home by name - where the bedbugs were found: "solo en el dormitorio", "en el salón y
+# en el dormitorio" ("habitación" alone is any room: "tiene 3 habitaciones" names none)
+_ROOM_RE = re.compile(r"\ben (?:el |la |los |las |mi |mis |un |una )?(dormitorio|salon|comedor|cocina|bano|aseo|estudio|"
+                      r"despacho|pasillo|recibidor|terraza|sofa|cama|colchon|cuarto de \w+|habitacion de \w+)")
+
+
+def places_said(text: str) -> Optional[bool]:
+    """More than one room, from where they say the bedbugs are: "en todas", "en varias", "en las
+    dos", "en el salón y en el dormitorio" -> True; "solo en el dormitorio", "solo en una", "en
+    una" -> False. None when it says no such place ("tiene 3 habitaciones", "piso de 3 dormitorios")."""
+    said = " ".join(_words(text))
+    if re.search(r"\ben (?:todas|todos|varias|varios|ambas|ambos|toda la casa|las dos|los dos|casi todas)\b", said):
+        return True
+    rooms = {_stem(m.group(1)) for m in _ROOM_RE.finditer(said)}
+    if len(rooms) > 1:
+        return True
+    if rooms or re.search(r"\b(?:solo|solamente|unicamente) en\b|\ben (?:una|uno)\b(?! (?:y|o)\b)", said):
+        return False
+    return None
+
+
+def pest_places(text: str) -> List[str]:
+    """Services named only as where the pest is - "tengo chinches en el colchón", "picaduras
+    en la cama" - not something to clean: [] unless chinches are named."""
+    plain = _plain(text)
+    if "bedbugs" not in detect_services(text):
+        return []
+    places = []
+    for start, key in mentions(text):
+        if key == "bedbugs":
+            continue
+        before = plain[max(0, start - 20):start]
+        if re.search(r"\b(?:en|de|del|por) (?:el |la |los |las |mi |mis |su |sus |toda la |todo el )?$", before) and not re.search(
+                rf"\b(?:limpiar|lavar|desinfectar|higienizar)\b[^.]*{re.escape(plain[start:start + 4])}", plain):
+            places.append(key)
+    return places
+
+
+def declined(text: str) -> List[str]:
+    """Services the customer says they don't want: "no quiero limpiar el colchón", "el sofá no"."""
+    plain = _plain(text)
+    out = []
+    for start, key in mentions(text):
+        before, after = plain[max(0, start - 40):start], plain[start:start + 30]
+        if re.search(r"\bno (?:quiero|queremos|necesito|necesitamos|hace falta|hay que)\b[^,.;]*$", before) or re.search(
+                r"^\w+ (?:no|tampoco)\b(?! (?:tiene|lleva|esta|es)\b)", after):
+            out.append(key)
+    return out
+
+
+_DONT_KNOW = "no lo sabe"
+_DONT_KNOW_RE = re.compile(r"\b(no (lo )?se|ni idea|no (lo )?sabria|no estoy segur[oa]|desconozco)\b")
 
 
 def short_value(detail: Detail, value: Any) -> Optional[str]:

@@ -1,6 +1,7 @@
 """Thin wrapper around 360dialog's Cloud-API-compatible send and media endpoints.
 Every WhatsApp number is a separate channel with its own D360-API-KEY
-(and, for Sandbox, its own base URL), so every call here takes a Channel."""
+(and, for Sandbox, its own base URL), so every call here takes a Channel. A number
+answered through Odoo (provider "odoo") goes through app/odoo_channel.py instead."""
 
 import logging
 import time
@@ -9,6 +10,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from app import odoo_channel
 from app.channels import Channel
 
 logger = logging.getLogger("faq-bot")
@@ -18,9 +20,12 @@ _DEFAULT_RETRY_DELAY_SECONDS = 2
 _MAX_RETRY_DELAY_SECONDS = 5
 
 
-def send_text_message(channel: Channel, to: str, body: str) -> None:
-    """Send a plain-text WhatsApp message to `to`, from `channel`'s number."""
-    _post(
+def send_text_message(channel: Channel, to: str, body: str) -> Optional[str]:
+    """Send a plain-text WhatsApp message to `to`, from `channel`'s number - its message id
+    (its delivery comes back as a status with that id), None if it wasn't accepted."""
+    if channel.provider == "odoo":
+        return odoo_channel.post_text(channel, to, body)
+    return _post(
         channel,
         {
             "messaging_product": "whatsapp",
@@ -38,10 +43,13 @@ def send_template_message(channel: Channel, to: str, name: str, language: str, p
     in order (single-line text: WhatsApp refuses line breaks and tabs in them);
     `header_image_id` is the uploaded image (upload_media) of a template with an image
     header. False if 360dialog refused it (e.g. a template not approved yet)."""
+    if channel.provider == "odoo":
+        logger.error("[%s] template %s not sent: the bot can't send templates through Odoo", channel.id, name)
+        return False
     components = [{"type": "body", "parameters": [{"type": "text", "text": p} for p in parameters]}]
     if header_image_id:
         components.insert(0, {"type": "header", "parameters": [{"type": "image", "image": {"id": header_image_id}}]})
-    return _post(
+    return bool(_post(
         channel,
         {
             "messaging_product": "whatsapp",
@@ -49,7 +57,7 @@ def send_template_message(channel: Channel, to: str, name: str, language: str, p
             "type": "template",
             "template": {"name": name, "language": {"code": language}, "components": components},
         },
-    )
+    ))
 
 
 # what WhatsApp takes as an image to send: JPEG or PNG, up to 5 MB (360dialog's media docs)
@@ -58,6 +66,8 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 
 async def upload_media(channel: Channel, data: bytes, mime_type: str) -> Optional[str]:
+    if channel.provider == "odoo":
+        return None
     """Upload an image so a message can carry it (a template's image header): its media
     id, or None if 360dialog refused it. Kept by WhatsApp 30 days after last use."""
     try:
@@ -77,6 +87,9 @@ async def upload_media(channel: Channel, data: bytes, mime_type: str) -> Optiona
 
 
 def send_button_message(channel: Channel, to: str, body: str, buttons: Sequence[Tuple[str, str]]) -> None:
+    if channel.provider == "odoo":  # buttons aren't sent through Odoo: the text alone
+        odoo_channel.post_text(channel, to, body)
+        return
     """`buttons` is (id, title) pairs - WhatsApp caps titles at 20 chars, max 3 buttons.
     The id comes back in the webhook when tapped (message.interactive.button_reply.id)."""
     _post(
@@ -101,6 +114,8 @@ def send_button_message(channel: Channel, to: str, body: str, buttons: Sequence[
 
 def mark_as_read(channel: Channel, message_id: str) -> None:
     """Show the double blue check to the user (purely cosmetic, safe to ignore failures)."""
+    if channel.provider == "odoo":
+        return
     _post(
         channel,
         {
@@ -116,6 +131,8 @@ async def download_media(channel: Channel, media: dict) -> Optional[Tuple[bytes,
     Sandbox doesn't serve media). `media` is the webhook's image object: its link -
     or the one looked up by media id - points at Meta's CDN and is fetched through
     360dialog's host with the channel's key. The link is only valid for 5 minutes."""
+    if channel.provider == "odoo":  # a photo sent to the number in Odoo: one of its attachments
+        return await odoo_channel.download(media)
     headers = {"D360-API-KEY": channel.api_key}
     try:
         async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
@@ -138,15 +155,19 @@ async def download_media(channel: Channel, media: dict) -> Optional[Tuple[bytes,
     return response.content, mime_type or response.headers.get("content-type", "image/jpeg")
 
 
-def _post(channel: Channel, payload: dict, _attempt: int = 0) -> bool:
-    """Send it; True if 360dialog accepted it (WhatsApp may still fail to deliver it -
-    that comes back later as a status, see app/main.py _log_failed_deliveries)."""
+def _post(channel: Channel, payload: dict, _attempt: int = 0) -> Optional[str]:
+    """Send it; the message id if 360dialog accepted it ("sent" if it gave none), None if
+    not (WhatsApp may still fail to deliver it - that comes back later as a status, see
+    app/main.py _log_failed_deliveries)."""
     url = f"{channel.api_base_url}/messages"
     headers = {"D360-API-KEY": channel.api_key, "Content-Type": "application/json"}
     try:
         response = httpx.post(url, headers=headers, json=payload, timeout=10)
         response.raise_for_status()
-        return True
+        try:
+            return (response.json().get("messages") or [{}])[0].get("id") or "sent"
+        except (ValueError, AttributeError, IndexError):
+            return "sent"
     except httpx.HTTPStatusError as exc:
         # 429s are common on brand-new numbers without throughput history yet - worth one retry
         if exc.response.status_code == 429 and _attempt < _MAX_RETRIES_ON_RATE_LIMIT:
@@ -161,7 +182,7 @@ def _post(channel: Channel, payload: dict, _attempt: int = 0) -> bool:
         )
     except httpx.HTTPError as exc:
         logger.error("[%s] 360dialog API request failed: %s", channel.id, exc)
-    return False
+    return None
 
 
 def _retry_delay_seconds(response: httpx.Response) -> float:

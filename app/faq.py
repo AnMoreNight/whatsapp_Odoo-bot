@@ -23,14 +23,12 @@ _SCORER = fuzz.token_set_ratio  # WRatio scored unrelated short queries too high
 
 _stemmer = SnowballStemmer("spanish")
 
-FALLBACK_MESSAGE = (
-    "Disculpe, no le he entendido bien. ¿Me lo podría explicar de otra forma?"
+FALLBACK_MESSAGE = (  # the question on its own line, as all the bot's own replies (client, 2026-12-01)
+    "Disculpe, no le he entendido bien.\n¿Me lo podría explicar de otra forma?"
 )
 # sent instead of guessing when a question is flagged ambiguous and topic isn't known yet
-CLARIFY_SERVICE_MESSAGE = (
-    "Para darle la respuesta correcta, ¿su pregunta es sobre chinches, "
-    "colchones, alfombras/moquetas o sofás?"
-)
+# which FAQ topic a question that fits several is about - said naturally (the slash read like a form)
+CLARIFY_SERVICE_MESSAGE = "Para responderle bien, ¿sobre qué es su pregunta: sofás y sillas, colchones, alfombras y moquetas, o chinches?"
 
 
 # Snowball stems some noun/verb pairs differently (limpieza->limpiez,
@@ -312,6 +310,31 @@ def matches_both_ways(user_text: str, entry: dict) -> bool:
     puedo" 78. Such a match is only a candidate: the AI decides (app/main.py)."""
     query = _normalize(user_text)
     return any(fuzz.token_sort_ratio(query, _normalize(q)) >= _MATCH_THRESHOLD for q in entry["questions"])
+
+
+_PRICE_WORDS = frozenset(_normalize("precio precios presupuesto presupuestos cuesta cuestan costaria coste tarifa").split())
+
+
+def fits(user_text: str, entry: dict) -> bool:
+    """One of the entry's questions has most of the message's words - at least two, more
+    than half of them, not counting words that many questions share ("¿Hacen factura?" /
+    "¿Me pueden hacer una factura o justificante...?"; "Vivo en un tercero sin ascensor" /
+    "¿Qué pasa si vivo en un piso sin ascensor?"; "precio" and "presupuesto" both name the
+    price). Not one word in common: "en dos" isn't the second visit, "La casa tiene 90
+    metros" isn't a 4x5 rug, "¿Puedo estar presente durante la limpieza?" isn't keeping the
+    rug bagged. find_entry's score rates a match one way only (one shared word can give
+    100) - without the AI, only a match that fits is used (app/main.py)."""
+    words = set(_normalize(user_text).split()) - _PRICE_WORDS - _COMMON_STEMS
+    for question in entry["questions"]:
+        shared = words & set(_normalize(question).split())
+        if len(shared) >= 2 and 2 * len(shared) > len(words):
+            return True
+    return False
+
+
+# words in more than one FAQ question out of ten ("puedo", "limpieza", "sofá"): sharing them says
+# nothing about which question it is
+_COMMON_STEMS = frozenset(stem for stem, idf in _PHRASE_IDF.items() if math.exp(-idf) > 0.10)
 
 
 def find_answer(user_text: str, topic: Optional[str] = None) -> Optional[str]:

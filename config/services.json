@@ -1,11 +1,59 @@
 {
-  "_help": "One entry per service. 'patterns' detect it in a message (regex, lowercase). Only 'required' details are asked; the rest are recorded when the customer mentions them. 'ask' lists the order to ask in: a group's 'text' is used when all its details are missing, otherwise each missing detail's own 'question'. Detail types: photo, integer, number, boolean, text, choice. A detail's 'label' is shown on the summary card and also tells the rule-based reader (used when the AI is down) what customers call it - '3 plazas', 'sin chaise', '120 m²' - so keep their words in it. 'from_photo': true marks a detail a photo shows reliably (seats, chaise longue, colour, dirt level...): when the customer sends a photo, what it shows fills that detail in - unless the customer has said it, their words always win - so it isn't asked, and the price is worked out from it. The AI reads every marked detail it can see in the photo - counts of the items shown too - and only what it couldn't read is then asked. Sizes and measurements aren't marked: a photo can't measure.",
+  "_help": "One entry per service. 'patterns' detect it in a message (regex, lowercase). Only 'required' details are asked; the rest are recorded when the customer mentions them. 'ask' lists the order to ask in: a group's 'text' is used when all its details are missing, otherwise each missing detail's own 'question'. Detail types: photo, integer, number, boolean, text, choice. A detail's 'label' is shown on the summary card and also tells the rule-based reader (used when the AI is down) what customers call it - '3 plazas', 'sin chaise', '120 m²' - so keep their words in it. 'from_photo': true marks a detail a photo shows reliably (seats, chaise longue, colour, dirt level...): when the customer sends a photo, what it shows fills that detail in - unless the customer has said it, their words always win - so it isn't asked, and the price is worked out from it. The AI reads every marked detail it can see in the photo - counts of the items shown too - and only what it couldn't read is then asked. Sizes and measurements aren't marked: a photo can't measure. A text detail's 'answer' (a regex on the plain, lower-case reply) is what an answer to it looks like - only that part is kept ('2x3', 'gris'), and a reply without it doesn't answer it. 'also': more words customers use for a detail ('dormitorios'). 'vague': answers that say something but name no choice ('de matrimonio') - noted for staff, the detail not asked again. A group's 'subtexts': the client's own wording for part of the group, used when only those details are missing.",
   "_sources": {
     "details": "client_reference.json: service_data",
     "price_variables": "client_reference.json: pricing_rules",
     "questions": "client's own wording - client_reference.json: wording, conversations",
-    "pending": "'toldos' (awnings) not added - the client hasn't confirmed whether it's in scope (client_reference.json: pending)"
+    "pending": "'toldos' (awnings) not added - the client hasn't confirmed whether it's in scope (client_reference.json: pending)",
+    "process_info": "client_reference.json: wording.process_info - the client's own message, as they send it (emojis and all)"
   },
+  "_process_info_help": "The client's message about the cleaning process, sent once the request is complete (the photo in) - before staff give the price, as the client does: \"Después de mandar la foto yo mando esta información genérica del proceso de limpieza. Y ya le digo el precio\". Spelling and grammar corrected from what the client sent (user, 2026-11-26 - their originals are quoted in client_reference.json), and in usted like the rest of the bot. Lavado Premium for sofas, mattresses and chairs (user, 2026-11-24); the bedbug treatment for bedbugs (client, 2026-11-26: \"cuando el cliente mande la información se le pasa cómo es el tratamiento\"), with spaces between its parts and its key words in bold, as WhatsApp shows *bold* (client, 2026-12-01: \"se puede poner con espacios y negritas?\"). Each entry: the services it's for - a list of keys, or \"all\" (every service, also one added later) - and the message's lines. Sent once per request, after the closing line.",
+  "process_info": [
+    {
+      "key": "tapiceria",
+      "services": ["sofa", "mattress", "chairs"],
+      "lines": [
+        "🚨 *Lavado Premium*✨",
+        "",
+        "✔️Aspirado profundo",
+        "✔️Desmanchado con pulidora de alta potencia",
+        "✔️Lavado con equipos de inyección y succión de champú hipoalergénico",
+        "✔️Antiácaros",
+        "✔️Desodorización",
+        "",
+        "😍 Nuestra limpieza profunda a altas temperaturas 💨 eliminará todo lo acumulado en su tapicería: polvo, ácaros, huevecillos de los ácaros, escamas de piel muerta, sudor, fluidos corporales y suciedad en general.",
+        "",
+        "📌Puede ver un *vídeo de nuestro proceso de limpieza* aquí:",
+        "",
+        "https://srcleaner.es/lavado-de-sofa/",
+        "",
+        "📌Puede conocer más sobre nuestros trabajos y *seguirnos en redes sociales* aquí:",
+        "",
+        "https://www.instagram.com/srcleaner_es?igsh=bjIxZnJ3emdvMW5h",
+        "",
+        "📌Solicite su propuesta sin compromiso 😀"
+      ]
+    },
+    {
+      "key": "chinches",
+      "services": ["bedbugs"],
+      "lines": [
+        "*Nuestro proceso:*",
+        "",
+        "*Recupere su descanso y elimine las chinches de raíz con Sr Cleaner.*",
+        "",
+        "Sabemos lo incómoda y desesperante que es una plaga de chinches. Nuestro *Tratamiento de Choque y Erradicación* está diseñado para cortar el problema desde el primer día con máxima precisión:",
+        "",
+        "• *Inspección a fondo:* localizamos todos los focos y escondites clave (colchones, somieres, cabeceros, rodapiés, zócalos y microgrietas).",
+        "",
+        "• *Vapor seco sobrecalentado:* eliminamos al instante adultos, ninfas y huevos por choque térmico —un punto crítico donde muchos insecticidas convencionales se quedan cortos—.",
+        "",
+        "• *Refuerzo perimetral dirigido:* aplicamos un tratamiento de apoyo en puntos estratégicos para mantener la protección activa y prolongar el efecto residual.",
+        "",
+        "En nuestro presupuesto se incluye la *visita inicial completa* y una *segunda visita de revisión/repaso* en torno a los 15/20 días (en el caso de que se encuentre alguna más)."
+      ]
+    }
+  ],
   "services": [
     {
       "key": "sofa",
@@ -15,10 +63,12 @@
       "faq_topic": "sofas",
       "details": {
         "photo": {"label": "foto", "type": "photo", "required": true,
-                  "question": "¿Nos podría mandar una foto del sofá, donde se vean bien las dimensiones y el nivel de suciedad?"},
+                  "question": "¿Nos podría mandar una foto del sofá, donde se vean bien las dimensiones y el nivel de suciedad?",
+                  "question_plural": "¿Nos podría mandar una foto de los sofás, donde se vean bien las dimensiones y el nivel de suciedad?"},
         "quantity": {"label": "cantidad de sofás", "short": "{} sofás", "from_photo": true, "type": "integer"},
         "seats": {"label": "número de plazas", "short": "{} plazas", "type": "integer", "required": true, "from_photo": true,
-                  "question": "¿Cuántas plazas tiene el sofá?"},
+                  "question": "¿Cuántas plazas tiene el sofá?",
+                  "question_plural": "¿Cuántas plazas tiene cada sofá?"},
         "chaise_longue": {"label": "tiene chaise longue", "short": ["con chaise longue", "sin chaise longue"], "type": "boolean", "required": true, "from_photo": true,
                           "question": "¿Tiene chaise longue?"},
         "colour": {"label": "color de la tapicería", "short": "color {}", "type": "text", "from_photo": true},
@@ -38,7 +88,8 @@
       "faq_topic": "sofas",
       "details": {
         "photo": {"label": "foto", "type": "photo", "required": true,
-                  "question": "¿Nos podría mandar una foto del sillón, donde se vean bien las dimensiones y el nivel de suciedad?"},
+                  "question": "¿Nos podría mandar una foto del sillón, donde se vean bien las dimensiones y el nivel de suciedad?",
+                  "question_plural": "¿Nos podría mandar una foto de los sillones, donde se vean bien las dimensiones y el nivel de suciedad?"},
         "quantity": {"label": "cantidad de sillones", "short": "{} sillones", "from_photo": true, "type": "integer", "required": true,
                      "question": "¿Cuántos sillones son?"},
         "colour": {"label": "color de la tapicería", "short": "color {}", "type": "text", "from_photo": true},
@@ -71,15 +122,17 @@
       "key": "mattress",
       "label": "colchón",
       "a_label": "un colchón", "the_label": "el colchón",
-      "patterns": ["\\bcolch[oó]n(es)?\\b"],
+      "patterns": ["\\bcolch[oó]n(es)?\\b", "\\bcamas? (de matrimonio|individual(es)?|de (90|105|135|150|180))\\b"],
       "faq_topic": "colchones",
       "details": {
         "photo": {"label": "foto", "type": "photo", "required": true,
-                  "question": "¿Nos podría mandar una foto del colchón para ver su estado?"},
+                  "question": "¿Nos podría mandar una foto del colchón para ver su estado?",
+                  "question_plural": "¿Nos podría mandar una foto de los colchones para ver su estado?"},
         "quantity": {"label": "número de colchones", "short": "{} colchones", "from_photo": true, "type": "integer", "required": true,
                      "question": "¿Cuántos colchones serían?"},
-        "size": {"label": "medida (cm)", "short": "{} cm", "type": "choice", "choices": ["90", "105", "135", "150", "180"], "required": true,
-                 "question": "¿Qué medida tiene el colchón: 90, 105, 135, 150 o 180 cm?"},
+        "size": {"label": "medida (cm)", "short": "{} cm", "type": "choice", "choices": ["90", "105", "135", "150", "180"], "required": true, "vague": ["matrimonio", "doble", "grande", "normal", "estandar"],
+                 "question": "¿Qué medida tiene el colchón: 90, 105, 135, 150 o 180 cm?",
+                 "question_plural": "¿Qué medidas tienen los colchones: 90, 105, 135, 150 o 180 cm?"},
         "dirt_level": {"label": "nivel de suciedad", "short": "suciedad: {}", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
       },
       "ask": [
@@ -95,19 +148,24 @@
       "faq_topic": "alfombras_moquetas",
       "details": {
         "photo": {"label": "foto", "type": "photo", "required": true,
-                  "question": "¿Nos podría mandar una foto de la alfombra?"},
-        "measurements": {"label": "medidas aproximadas (ancho x largo)", "short": "{}", "type": "text", "required": true,
-                         "question": "¿Qué medidas aproximadas tiene la alfombra (ancho x largo)?"},
+                  "question": "¿Nos podría mandar una foto de la alfombra?",
+                  "question_plural": "¿Nos podría mandar una foto de las alfombras?"},
+        "measurements": {"label": "medidas aproximadas (ancho x largo)", "short": "{}", "type": "text", "required": true, "answer": "(?:\\d+(?:[.,]\\d+)?|un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)(?:\\s+y\\s+medio)?\\s*(?:m|metros|cm)?\\s*(?:x|por|\\*)\\s*(?:\\d+(?:[.,]\\d+)?|un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)(?:\\s+y\\s+medio)?(?:\\s*(?:m|metros|cm|centimetros)\\b)?",
+                         "question": "¿Qué medidas aproximadas tiene la alfombra (ancho x largo)?",
+                         "question_plural": "¿Qué medidas aproximadas tienen las alfombras (ancho x largo)?"},
         "quantity": {"label": "número de alfombras", "short": "{} alfombras", "from_photo": true, "type": "integer"},
-        "material": {"label": "material", "short": "{}", "from_photo": true, "type": "choice", "choices": ["sintética", "lana", "seda", "persa", "no lo sabe"],
-                     "required": true, "question": "¿Sabe de qué material es (sintética, lana, seda, persa...)?"},
-        "pet_urine": {"label": "orina u orines de mascotas", "short": ["con orines de mascota", "sin orines de mascota"], "type": "boolean", "required": true,
-                      "question": "¿Tiene orines de perro o gato?"},
+        "material": {"label": "material", "short": "{}", "type": "choice", "choices": ["sintética", "lana", "seda", "persa", "no lo sabe"], "required": true,
+                     "question": "¿Sabe de qué material es (sintética, lana, seda, persa...)?"},
+        "stains": {"label": "manchas de algún producto", "short": ["con manchas de algún producto", "sin manchas de productos"], "type": "boolean", "required": true, "also": ["mancha"],
+                   "question": "¿Tiene algún tipo de mancha de algún producto a tener en cuenta?"},
+        "pet_urine": {"label": "orina u orines de mascotas", "short": ["con orines de mascota", "sin orines de mascota"], "type": "boolean", "required": true, "also": ["orin", "pis", "meado", "perro", "gato"],
+                      "question": "¿Tiene orín de perro o gato?"},
         "dirt_level": {"label": "estado o suciedad", "short": "suciedad: {}", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
       },
       "ask": [
-        {"details": ["photo", "measurements"], "text": "¿Nos podría mandar una foto de la alfombra junto con sus medidas aproximadas (ancho x largo)?"},
-        {"details": ["material", "pet_urine"], "text": "¿Sabe de qué material es (sintética, lana, seda, persa...)? ¿Tiene orines de perro o gato?"}
+        {"details": ["photo", "measurements", "material"],
+         "text": "¿Nos podría mandar una foto de la alfombra junto con sus medidas aproximadas (ancho x largo)? ¿Sabe de qué material es (sintética, lana, seda, persa...)?"},
+        {"details": ["stains", "pet_urine"], "text": "¿Tiene algún tipo de mancha de algún producto a tener en cuenta? ¿U orín de perro o gato?"}
       ]
     },
     {
@@ -120,13 +178,14 @@
         "photo": {"label": "foto", "type": "photo"},
         "square_metres": {"label": "metros cuadrados (m²)", "short": "{} m²", "type": "number", "required": true,
                           "question": "¿Cuántos metros cuadrados aproximados tiene la moqueta?"},
-        "colour": {"label": "color", "short": "color {}", "type": "text", "required": true, "from_photo": true,
+        "colour": {"label": "color", "short": "color {}", "type": "text", "required": true, "from_photo": true, "answer": "\\b(?:gris(?:es)?|beige|beis|azul(?:es)?|roj[oa]s?|negr[oa]s?|blanc[oa]s?|marron(?:es)?|verdes?|crema|granate|burdeos|morad[oa]|lila|naranja|amarill[oa]|rosa|marfil|arena|camel|tostad[oa]|antracita|plata|plateado|marengo|vino|teja|mostaza)(?:\\s+(?:oscur[oa]|clar[oa]|marino|marengo))?\\b",
                    "question": "¿De qué color es la moqueta?"},
         "dirt_level": {"label": "nivel de suciedad", "short": "suciedad: {}", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
       },
       "ask": [
         {"details": ["square_metres", "colour"],
-         "text": "¿Cuántos metros cuadrados aproximados tiene la moqueta y de qué color es? Si puede, envíenos también alguna foto."}
+         "text": "¿Cuántos metros cuadrados aproximados tiene la moqueta y de qué color es?",
+         "photo_hint": "Si puede, envíenos también alguna foto."}
       ]
     },
     {
@@ -145,8 +204,11 @@
         "scope": {"label": "qué hay que limpiar", "short": "{}", "type": "text"}
       },
       "ask": [
-        {"details": ["property_type", "surface_m2"], "text": "¿Qué tipo de inmueble es (piso, casa, local...) y cuántos metros cuadrados aproximados tiene? Si tiene fotos del estado actual, también nos ayudan."}
-      ]
+        {"details": ["property_type", "surface_m2"],
+         "text": "¿Qué tipo de inmueble es (piso, casa, local...) y cuántos metros cuadrados aproximados tiene?",
+         "photo_hint": "Si tiene fotos del estado actual, también nos ayudan."}
+      ],
+      "photo_label": "una obra"
     },
     {
       "key": "bedbugs",
@@ -157,11 +219,19 @@
       "human_review": true,
       "details": {
         "photo": {"label": "fotos de picaduras o de la zona", "type": "photo"},
-        "rooms_affected": {"label": "habitaciones o camas afectadas", "short": "{} habitaciones o camas", "type": "integer", "required": true,
-                           "question": "¿Cuántas habitaciones o camas están afectadas por las chinches, y tiene alguna foto de las picaduras o la zona?"},
+        "home_m2": {"label": "metros cuadrados", "short": "casa de {} m²", "type": "integer", "required": true, "also": ["m2", "metro", "superficie"],
+                    "question": "¿Cuántos metros tiene su casa?"},
+        "rooms_total": {"label": "total de habitaciones", "short": "{} habitaciones en total", "type": "integer", "required": true, "also": ["dormitorio", "hab", "cuarto"],
+                        "question": "¿Cuántas habitaciones tiene su casa?"},
+        "several_rooms": {"label": "chinches en más de una habitación", "short": ["chinches en más de una habitación", "chinches en una sola habitación"], "type": "boolean", "required": true, "true_over": 1,
+                          "question": "¿Ha encontrado chinches en más de una habitación?"},
         "situation": {"label": "descripción de la situación", "short": "{}", "type": "text"}
       },
-      "ask": [{"details": ["rooms_affected"]}]
+      "ask": [
+        {"details": ["home_m2", "rooms_total", "several_rooms"],
+         "text": "¿Cuántos metros tiene su casa? ¿Y cuántas habitaciones?\n¿Ha encontrado chinches en más de una habitación?",
+         "subtexts": [{"details": ["home_m2", "rooms_total"], "text": "¿Cuántos metros tiene su casa? ¿Y cuántas habitaciones?"}]}
+      ]
     },
     {
       "key": "solar_panels",
@@ -171,14 +241,15 @@
       "faq_topic": null,
       "details": {
         "photo": {"label": "fotos", "type": "photo"},
-        "panels": {"label": "número de placas o superficie", "short": "{}", "from_photo": true, "type": "text", "required": true,
+        "panels": {"label": "número de placas o superficie", "short": "{}", "from_photo": true, "type": "text", "required": true, "answer": "\\b\\d+(?:[.,]\\d+)?(?:\\s*(?:placas?|paneles?|modulos?|m2|metros(?: cuadrados)?))?\\b",
                    "question": "¿Cuántas placas son aproximadamente (o qué superficie ocupan)?"},
-        "accessibility": {"label": "acceso (tejado, altura, suelo...)", "short": "acceso: {}", "from_photo": true, "type": "text", "required": true,
+        "accessibility": {"label": "acceso (tejado, altura, suelo...)", "short": "acceso: {}", "from_photo": true, "type": "text", "required": true, "answer": "^(?=.*\\b(?:tejado|techo|cubierta|azotea|terraza|suelo|patio|jardin|pared|fachada|pergola|garaje|nave|caseta|porche|campo|finca|parcela|escalera|andamio|grua)\\b).*$",
                           "question": "¿Dónde están instaladas (tejado, suelo...) y cómo es el acceso?"}
       },
       "ask": [
         {"details": ["panels", "accessibility"],
-         "text": "¿Cuántas placas son aproximadamente y dónde están instaladas (tejado, suelo...)? Si puede, envíenos también una foto."}
+         "text": "¿Cuántas placas son aproximadamente y dónde están instaladas (tejado, suelo...)?",
+         "photo_hint": "Si puede, envíenos también una foto."}
       ]
     }
   ]

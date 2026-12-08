@@ -23,10 +23,13 @@ class Settings:
     staff_notify_template: Optional[str]
     staff_notify_photo_template: Optional[str]
     staff_extra_photo_template: Optional[str]
+    staff_date_template: Optional[str]
     odoo_url: Optional[str]
     odoo_db: Optional[str]
     odoo_api_key: Optional[str]
     odoo_review_user: Optional[str]
+    odoo_poll_seconds: float
+    odoo_staff_chat_days: float
     webhook_shared_secret: Optional[str]
     openai_api_key: Optional[str]
     openai_model: str
@@ -35,7 +38,7 @@ class Settings:
     openai_photo_reasoning_effort: Optional[str]
     enable_buttons: bool
     photo_analysis: bool
-    photo_burst_seconds: float
+    reply_wait_seconds: float
     database_path: str
 
 
@@ -53,6 +56,9 @@ settings = Settings(
     # and one more message per further photo - see app/staff.py; unset = the notice without photos
     staff_notify_photo_template=os.getenv("STAFF_NOTIFY_PHOTO_TEMPLATE") or None,
     staff_extra_photo_template=os.getenv("STAFF_EXTRA_PHOTO_TEMPLATE") or None,
+    # a customer asking for a date (app/staff.py notify_date_request) - unset = as the request
+    # notice (STAFF_NOTIFY_TEMPLATE) with the date request under "Revisar"
+    staff_date_template=os.getenv("STAFF_DATE_TEMPLATE") or None,
     # the client's Odoo (app/odoo.py): each request goes to the customer's contact there. Needs
     # an API key (Odoo's docs reserve the API for the Custom plan; on the client's Standard plan it works
     # as of 2026-11-17 - if Odoo starts refusing it, the sync waits and retries). Unset = no Odoo sync
@@ -60,6 +66,10 @@ settings = Settings(
     odoo_db=os.getenv("ODOO_DB") or None,  # sr-cleaner
     odoo_api_key=os.getenv("ODOO_API_KEY") or None,  # Preferencias -> Seguridad de la cuenta -> Nueva clave API
     odoo_review_user=os.getenv("ODOO_REVIEW_USER") or None,  # login of who gets "Revisar presupuesto"
+    # a number answered through Odoo (app/odoo_channel.py): how often its new messages are read,
+    # and how recently staff must have written to a customer the bot hasn't served for it to stay out
+    odoo_poll_seconds=float(os.getenv("ODOO_POLL_SECONDS", "3")),
+    odoo_staff_chat_days=float(os.getenv("ODOO_STAFF_CHAT_DAYS", "7")),
     webhook_shared_secret=os.getenv("WEBHOOK_SHARED_SECRET") or None,
     openai_api_key=os.getenv("OPENAI_API_KEY") or None,
     # the flagship - the most capable at reading photos (seats, chaise longue, dirt) and messages
@@ -75,8 +85,9 @@ settings = Settings(
     # customers' photos are sent to OpenAI to read what they show (seats, dirt level...) for the
     # price - off: a photo only counts as received, and staff judge it
     photo_analysis=_bool_env("PHOTO_ANALYSIS", True),
-    # photos sent at once arrive one by one: the reply waits until none has come for this long,
-    # then answers them all at once (0 = answer each photo straight away)
-    photo_burst_seconds=float(os.getenv("PHOTO_BURST_SECONDS", "3")),
+    # customers send several messages at once ("Un sofá", "En Córdoba"; an album of photos) and
+    # they arrive one by one: what we still need is asked once none has come for this long - one
+    # reply to all of them (0 = reply to each message straight away)
+    reply_wait_seconds=float(os.getenv("REPLY_WAIT_SECONDS", "3")),
     database_path=os.getenv("DATABASE_PATH", "data/bot.db"),
 )

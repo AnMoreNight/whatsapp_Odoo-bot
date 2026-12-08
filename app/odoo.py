@@ -22,6 +22,7 @@ logger = logging.getLogger("faq-bot")
 
 _TIMEOUT_SECONDS = 30
 _transport: Optional[httpx.AsyncBaseTransport] = None  # a fake Odoo, in tests
+_sync_transport: Optional[httpx.BaseTransport] = None  # ... for call_sync
 
 TODO_ACTIVITY = "mail.mail_activity_data_todo"  # Odoo's own "To-Do" activity type
 
@@ -51,20 +52,41 @@ def _error_detail(response: httpx.Response) -> str:
     return str(data)[:300]
 
 
-async def call(model: str, method: str, ids: Optional[Sequence[int]] = None, **params: Any) -> Any:
-    """One public method of one model: `ids` the records it runs on (none for a model-level
-    method like search_read or create), `params` its named arguments. Odoo's answer."""
+def _request(model: str, ids: Optional[Sequence[int]], params: dict) -> Tuple[dict, dict]:
     headers = {"Authorization": f"bearer {settings.odoo_api_key}"}
     if settings.odoo_db:
         headers["X-Odoo-Database"] = settings.odoo_db
     body = dict(params)
     if ids is not None:
         body["ids"] = list(ids)
+    return headers, body
+
+
+async def call(model: str, method: str, ids: Optional[Sequence[int]] = None, **params: Any) -> Any:
+    """One public method of one model: `ids` the records it runs on (none for a model-level
+    method like search_read or create), `params` its named arguments. Odoo's answer."""
+    headers, body = _request(model, ids, params)
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS, transport=_transport) as client:
             response = await client.post(f"{settings.odoo_url}/json/2/{model}/{method}", json=body, headers=headers)
     except httpx.HTTPError as exc:
         raise OdooError(f"{model}.{method}: Odoo not reached ({type(exc).__name__})") from None
+    return _answer(model, method, response)
+
+
+def call_sync(model: str, method: str, ids: Optional[Sequence[int]] = None, **params: Any) -> Any:
+    """call(), waiting for the answer - for the bot's replies on a number answered through Odoo
+    (app/odoo_channel.py): sent in order, like the other replies."""
+    headers, body = _request(model, ids, params)
+    try:
+        with httpx.Client(timeout=_TIMEOUT_SECONDS, transport=_sync_transport) as client:
+            response = client.post(f"{settings.odoo_url}/json/2/{model}/{method}", json=body, headers=headers)
+    except httpx.HTTPError as exc:
+        raise OdooError(f"{model}.{method}: Odoo not reached ({type(exc).__name__})") from None
+    return _answer(model, method, response)
+
+
+def _answer(model: str, method: str, response: httpx.Response) -> Any:
     if response.status_code == 401:
         raise OdooError(f"{model}.{method}: Odoo rejected the API key - expired or revoked: create a new one "
                         f"(Preferencias -> Seguridad de la cuenta -> Nueva clave API) and put it in ODOO_API_KEY", 401)

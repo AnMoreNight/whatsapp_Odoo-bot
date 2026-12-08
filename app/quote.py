@@ -13,24 +13,27 @@ from app.conversation import Conversation
 
 STATUSES = (
     "pending_price_review",  # collected + estimated, waiting for staff to approve the price
-    "price_sent",            # approved price sent to the customer
+    "price_sent",            # staff sent the price (read from their message: app/budget.py)
     "accepted",              # customer accepted -> staff check the agenda
     "rejected",              # customer said no (reason kept)
-    "postponed",             # customer will do it later (reason kept)
+    "postponed",             # customer will think about it / do it later (reason kept)
     "scheduled",             # date/time confirmed by staff
     "done",
     "cancelled",
 )
 
 
-def build(conversation: Conversation) -> dict:
+def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
     """The request record for the conversation's completed intake - from here on
-    the price is staff's (the bot still answers the customer's other questions)."""
+    the price is staff's (the bot still answers the customer's other questions).
+    `unanswered`: (item, detail) still missing that the customer didn't answer when asked
+    twice - the request goes to staff with them noted."""
     location = locations.resolve(conversation.city, conversation.postal_code, conversation.province_hint)
     estimate = pricing.estimate(conversation, location.zone, location.adjustment)
 
     review = locations.review_notes(location)
-    if location.main_city is False and sum(line["quantity"] for line in estimate["lines"]) == 1:
+    if location.main_city is False and sum(line["quantity"] for line in estimate["lines"]) == 1 \
+            and not any(services.get(b.service).human_review for b in conversation.services):  # a treatment isn't "una cosa a lavar"
         # the price sheet: "a algunas ciudades si es solo una cosa a lavar de poco importe no nos desplazamos"
         review.append("un solo artículo fuera de la ciudad principal - confirmar que se va por una sola cosa")
     blocks = []
@@ -47,16 +50,26 @@ def build(conversation: Conversation) -> dict:
                 item["service"] == block.service for r in read for item in r["items"]):
             # asked again after a photo of something else, and still not sent: staff judge it
             review.append(f"{service.label}: ninguna foto lo muestra - ver las fotos en el chat")
+        photo_keys = {k for k, d in service.details.items() if d.type == "photo"}
+        unknown = [service.details[k].label for k in block.unknown if k not in block.values and k not in photo_keys]
+        if unknown:  # "No lo sé": staff judge it from the photo or the visit
+            review.append(f"{service.label}: {', '.join(unknown)} - el cliente no lo sabe")
+        if photo_keys & set(block.unknown) and not conversation.photos:
+            review.append(f"{service.label}: sin foto - el cliente no puede enviarla")
         blocks.append({
             "service": service.key,
             "label": service.label,
             "details": {service.details[k].label: v for k, v in block.values.items()},
+            "unknown": unknown,
             "from_photo": [service.details[k].label for k in block.from_photo],
             "summary": services.summary(service.key, block.values, block.from_photo),  # as the card shows it
             "named_by_photo": block.named_by_photo,
             "notes": block.notes,
         })
     review.extend(_photo_disagreements(conversation))
+    if unanswered:  # asked twice, never answered: the request came without it
+        review.append("sin respuesta del cliente: " + ", ".join(f"{item} - {what}" if item else what
+                                                                 for item, what in unanswered))
 
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     return {
@@ -75,12 +88,14 @@ def build(conversation: Conversation) -> dict:
         "price": {
             "suggested": estimate["suggested_price"],
             "suggested_max": estimate["suggested_price_max"],  # the table gives a range ("160/170")
-            "approved": None,           # set by staff
+            "approved": None,           # what staff sent the customer (app/budget.py), None if no total
+            "approved_max": None,       # ... the top of a range or of the options they gave
+            "message": None,            # staff's message with the price, as they wrote it
             "difference": None,         # approved - suggested, kept to calibrate the rules
             "adjustment_reason": None,  # e.g. "suciedad superior a la detectada"
             "approved_at": None,
         },
-        "customer_response": {"decision": None, "reason": None, "at": None},
+        "customer_response": {"decision": None, "reason": None, "text": None, "at": None},
         "appointment": {"date": None, "time": None, "address": None, "confirmed_at": None},
         "faq_interruptions": conversation.faq_interruptions,
         "business": _is_business(conversation),  # a company's request: a CRM lead in Odoo too
@@ -89,35 +104,44 @@ def build(conversation: Conversation) -> dict:
 
 def _is_business(conversation: Conversation) -> bool:
     """A company asking (the client wants those followed up in the CRM): they said so
-    ("somos una empresa", "para la oficina"), or what they ask for is a workplace's -
-    an office carpet, an end-of-works cleaning of premises or an office."""
+    ("somos una empresa", "para la oficina", a hotel), or what they ask for is a
+    workplace's - an end-of-works cleaning of premises or an office. A moqueta alone isn't:
+    "la moqueta de mi casa" is a home's."""
     if conversation.business:
         return True
     for block in conversation.services:
-        if block.service == "office_carpet":
-            return True
         if block.service == "post_construction" and block.values.get("property_type") in ("local", "oficina"):
             return True
     return False
 
 
-def amend(previous: dict, added: dict) -> dict:
+def amend(previous: dict, added: dict, adding_since: Optional[float] = None) -> dict:
     """The request staff already have, with the item(s) the customer added meanwhile
     (`added` is built from the whole conversation): same id and status, what staff
-    filled in kept, the photos of both, and which items are new - the card says so."""
+    filled in kept, the photos of both, and which items are new - the card says so.
+    An item added after staff sent the price needs a new price: back to price review -
+    unless staff priced it already while it was being added ("Con el colchón serían 190 €
+    en total"). What was asked or said about the date (when_asked, date_requested, the day
+    staff gave) stays."""
     known = {b["service"] for b in previous["services"]}
+    new_items = [b["label"] for b in added["services"] if b["service"] not in known]
+    priced_since = bool(adding_since and (previous["price"].get("approved_ts") or 0) > adding_since)
+    repriced = bool(new_items) and previous["status"] != "pending_price_review" and not priced_since
     return {
         **added,
         "id": previous["id"],
-        "status": previous["status"],
+        "status": "pending_price_review" if repriced else previous["status"],
         "created_at": previous["created_at"],
         "photos": previous["photos"] + added["photos"],
         "photo_readings": previous["photo_readings"] + added["photo_readings"],
         "price": {**previous["price"], "suggested": added["price"]["suggested"],
                   "suggested_max": added["price"]["suggested_max"]},
-        "customer_response": previous["customer_response"],
+        "customer_response": dict(added["customer_response"]) if repriced else previous["customer_response"],
         "appointment": previous["appointment"],
-        "added": [b["label"] for b in added["services"] if b["service"] not in known],
+        **{key: previous[key] for key in ("when_asked", "date_requested", "closed_by_staff", "date_by_staff")
+           if previous.get(key)},
+        "added": new_items,
+        "process_info_sent": list(previous.get("process_info_sent", [])),  # the process message isn't sent twice
         **({"odoo": previous["odoo"]} if previous.get("odoo") else {}),  # same contact, same to-do (app/odoo_sync.py)
     }
 

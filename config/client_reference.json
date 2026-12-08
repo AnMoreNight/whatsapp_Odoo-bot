@@ -159,7 +159,7 @@
   },
   "wording": {
     "_note": "Client feedback on how the bot speaks. Implemented in app/intake.py and app/main.py.",
-    "greeting": "¡Hola! ¡Buenos días! ¿Qué desea lavar? ¿En qué ciudad se encuentra?",
+    "greeting": "Buenos días, / ¿Qué desea lavar? / ¿En qué ciudad se encuentra? (2026-12-01: the greeting on its own line - 'Buenas noches,' by Spain's clock or as the customer said it - each question on its own line; it was '¡Hola! ¡Buenos días! ¿Qué desea lavar? ¿En qué ciudad se encuentra?')",
     "waiting_photo": "Quedamos a la espera de la foto para poderle brindar su presupuesto.",
     "rules": [
       "No emojis.",
@@ -168,9 +168,62 @@
       "Never 'En breve le confirmamos todo' before the photo has arrived.",
       "When a customer names something to clean ('deseo lavar un sofá, estoy en Córdoba', 'sofa, sillas y colchón'), ask for what's needed to quote it - photo, count, size - per item, instead of answering an FAQ.",
       "No 'perfecto': \"se usa mucho la palabra perfecto!, no poner eso. que sea mas natural\" (feedback on a test conversation).",
-      "The photo is the main source: read everything it shows (count, seats, chaise longue...) and don't ask that; ask only what it couldn't show. \"Cuando te manda la foto, ya no es necesario preguntar cuantas plazas tiene, porque ya en la foto se sabe de cuantas plazas es\"."
+      "The photo is the main source: read everything it shows (count, seats, chaise longue...) and don't ask that; ask only what it couldn't show. \"Cuando te manda la foto, ya no es necesario preguntar cuantas plazas tiene, porque ya en la foto se sabe de cuantas plazas es\".",
+      "No '¡Claro!': \"La palabra claro quitar\" (feedback on a test conversation, 2026-11-21, about the reply to a rug request).",
+      "'¿Para cuándo lo necesitaría?' isn't the bot's to ask: \"La frase de para cuándo lo necesitaría se suele preguntar más adelante cuando ya el cliente acepta la propuesta\" (2026-11-21).",
+      "City or town: \"Cuando digan soy de Málaga o de otra ciudad habría que preguntar de qué zona o pueblo? Porque muchos dicen soy de Málaga pero luego son de un pueblo lejano\" - and then, to be clear: \"No me refiero a eso. Solo quiero que pregunte: Usted se encuentra en la ciudad o en algún pueblo?\" (2026-11-21).",
+      "Rugs: \"Cuando es alfombra debe preguntar por las medidas y el material\", and ask \"¿Tiene algún tipo de mancha de algún producto a tener en cuenta? ¿U orín de perro o gato?\" (2026-11-21).",
+      "No message left unanswered: \"Yo le he dicho que lo necesitaría dependiendo del precio y no ha contestado\"; \"Le he escrito una hora después y me lanza la misma pregunta\" (2026-11-21 - the reply to '¿Para cuándo?' got silence, and the same question came back an hour later).",
+      "A customer asking for a date: \"Le he dicho para fecha para la limpieza. Y su respuesta no es adecuada. Tendría que decir algo como: Vamos a revisar disponibilidad y en un momento le indicamos. Me debe de avisar a mí para que yo le diga fecha. Muchos clientes cuando reciben el precio no te dicen que si al inicio. Si no que te contactan un par de días después para pedirte fecha\" (2026-11-24 - 'Quisiera confirmar la fecha de la limpieza' got 'De acuerdo, lo tendremos en cuenta' and nobody was told).",
+      "Bedbugs: \"debe de preguntar cuántos metros tiene la casa: ¿Cuántos metros tiene su casa? ¿Cuántas habitaciones tiene? y en cuántas habitaciones ya ha encontrado los chinches?\" (2026-11-26 - it asked '¿Cuántas habitaciones o camas están afectadas...?'). Written with 'las chinches', as the client's FAQ does.",
+      "Messages that cross: \"ha repetido eso dos veces\" (2026-11-26 - two messages sent 8 s apart, the bot's reply to the first landed between them, and the second got the same question again).",
+      "Layout: \"En el primer párrafo se podría poner: Buenas noches / En qué ciudad se encuentra? / .... Que sea todo con enter y no todas las preguntas seguidas?\" (2026-12-01) - the greeting on its own line and each question on a line of its own.",
+      "Closing before the method text: \"La frase de muchas gracias en breve le confirmamos todo no me gusta. Yo pondría: A continuación le dejo la información de nuestro método de trabajo\" (2026-12-01).",
+      "The bedbug method text: \"Con respecto a ese párrafo se puede poner con espacios y negritas?\" (2026-12-01) - sent with blank lines between its parts and its key words in WhatsApp bold.",
+      "The bedbug flow as the client wrote it (2026-12-01): \"Buenas noches, / ¿En qué ciudad se encuentra? / ¿Cuántos metros tiene su casa? Y cuantas habitaciones? / ¿Ha encontrado chinches en mas de una habitación? / Quitar la frase de Muchas gracias en breve le confirmamos todo / Y poner: / A continuación le dejo la información de nuestro método de trabajo / [the method text] / En breve le daremos su presupuesto personalizado.\" - the greeting is \"Buenas noches,\" (no \"¡Hola!\"); metres and rooms on one line; the third question is a yes/no; the second visit is \"en torno a los 15/20 días (en el caso de que se encuentre alguna mas)\"; the last line closes the request.",
+      "Voice notes (2026-12-08): \"Disculpe, en este momento no puedo escuchar mensajes de voz, me podría llamar o escribir por favor?\" - sent with the opening ¿ and the question on its own line."
     ],
-    "_waiting_photo_note": "Originally '¡Perfecto! Quedamos a la espera de la foto...' - the client later asked to drop 'perfecto' (rule below)."
+    "_waiting_photo_note": "Originally '¡Perfecto! Quedamos a la espera de la foto...' - the client later asked to drop 'perfecto' (rule below).",
+    "process_info": {
+      "_note": "The client's message about the cleaning process, sent after the photo and before the price. Implemented as services.json 'process_info': for sofas, mattresses and chairs. Quoted as the client sent it; the bold parts are as their screenshot shows them. Sent with its spelling and grammar corrected and in usted, like the rest of the bot (user, 2026-11-26): services.json has the corrected lines; this is what the client sent.",
+      "when": "\"Después de mandar la foto yo mando está información genérica del proceso de limpieza\" ... \"Y ya le digo el precio\" (2026-11-21).",
+      "text": [
+        "🚨 *Lavado Premium*✨",
+        "",
+        "✔️Aspirado profundo",
+        "✔️Desmanchado con pulidora de alta potencia",
+        "✔️Lavado con equipos de inyección y succión de champú hipoalergénico",
+        "✔️Antiacaros",
+        "✔️Deodorizacion",
+        "",
+        "😍 Nuestra limpieza profunda en Altas Temperaturas 💨 removerá toda lo acumulado en tu tapicería:  polvo, ácaros, huevecillos de los ácaros, escamas de piel muerta, sudor, fluidos corporales y suciedad en general",
+        "",
+        "📌Puede ver un *vídeo de nuestro proceso de limpieza* aquí:",
+        "",
+        "https://srcleaner.es/lavado-de-sofa/",
+        "",
+        "📌Puede conocer más sobre nuestros trabajos y *seguirnos en redes sociales* aquí:",
+        "",
+        "https://www.instagram.com/srcleaner_es?igsh=bjIxZnJ3emdvMW5h",
+        "",
+        "📌Solicita propuesta sin compromiso 😀"
+      ]
+    },
+    "process_info_chinches": {
+      "_note": "The client's message about the bedbug treatment, sent once the request is complete - implemented as services.json 'process_info' (bedbugs). Quoted as the client sent it. Sent with its spelling and grammar corrected and in usted, like the rest of the bot (user, 2026-11-26): services.json has the corrected lines; this is what the client sent.",
+      "when": "\"cuando el cliente mande la información se le pasa como es el tratamiento, que sería este texto\" (2026-11-26).",
+      "text": [
+        "Nuestro proceso:",
+        "Recupera tu descanso y elimina las chinches de raíz con Sr Cleaner",
+        "Sabemos lo incómoda y desesperante que es una plaga de chinches. Nuestro Tratamiento de Choque y Erradicación está diseñado para cortar el problema desde el primer día con máxima precisión:",
+        "•\tInspección a fondo: Localizamos todos los focos y escondites clave (colchones, somieres, cabeceros, rodapiés, zócalos y microgrietas).",
+        "•\tVapor seco sobrecalentado: Eliminamos al instante adultos, ninfas y huevos por choque térmico —un punto crítico donde muchos insecticidas convencionales se quedan cortos—.",
+        "•\tRefuerzo perimetral dirigido: Aplicamos un tratamiento de apoyo en puntos estratégicos para mantener la protección activa y prolongar el efecto residual.",
+        "En nuestro presupuesto se  Incluye la visita inicial completa y una segunda visita de revisión/repaso en torno a los 15 días para comprobar que todo queda bajo control."
+      ],
+      "text_2026_12_01_last_sentence": "En nuestro presupuesto se  Incluye la visita inicial completa y una segunda visita de revisión/repaso en torno a los 15/20 días (en el caso de que se encuentre alguna mas)",
+      "outro": "En breve le daremos su presupuesto personalizado."
+    }
   },
   "odoo": {
     "current_use": "Nosotros de Odoo actualmente solo usamos la parte de conversaciones, contactos y plantillas de WhatsApp. No usamos la parte del CRM, porque la venta es muy directa. No debe de ir pasando por embudo de venta. Sí nos haría falta para cuando nos llegan propuestas de clientes (empresas), para hacerle seguimiento a esas propuestas.",

@@ -23,6 +23,15 @@
       "phone_number": "+34600000002",
       "api_base_url": "https://waba-v2.360dialog.io",
       "send_read_receipts": false
+    },
+    {
+      "id": "REPLACE-WITH-UNGUESSABLE-SLUG-3",
+      "label": "Older number, connected to Odoo's WhatsApp app (the bot answers through Odoo)",
+      "provider": "odoo",
+      "odoo_account_id": 4,
+      "phone_number": "+34600000003",
+      "notify_via": "REPLACE-WITH-UNGUESSABLE-SLUG-1",
+      "enabled": false
     }
   ]
 }

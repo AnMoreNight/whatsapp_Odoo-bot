@@ -11,7 +11,10 @@ directa. No debe de ir pasando por embudo de venta"), so a request becomes:
   close the request with /bot;
 - for a company ("propuestas de clientes (empresas) para hacerle seguimiento"), a CRM
   opportunity as well.
-An item added later, or another photo, is a further note on the same contact.
+An item added later, or another photo, is a further note on the same contact. So are the
+price staff send the customer (read from their message, app/budget.py) - which also marks
+the To-Do done - the customer's answer to it: accepted, thinking about it, rejected -
+when they need it, and their asking for a date (staff give it).
 
 Each change is queued on the request (request["odoo"]["jobs"]) and worked through in
 order in the background: the customer's conversation never waits for Odoo. A job that
@@ -29,7 +32,7 @@ from typing import Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from app import conversation as conversations
-from app import locations, odoo, quote, services, store
+from app import budget, locations, odoo, quote, services, store
 from app.background import run_alongside
 from app.channels import get_channel
 from app.conversation import Conversation
@@ -91,6 +94,34 @@ def request_ready(channel_id: str, conversation: Conversation, request: dict, ph
 def photo_added(channel_id: str, conversation: Conversation, request: dict, media: dict) -> None:
     """Another photo of what staff already have."""
     _queue(conversation, request, {"do": "photo", "channel": channel_id, "photos": [media]})
+
+
+def price_sent(conversation: Conversation, request: dict) -> None:
+    """Staff sent the customer the price (app/budget.py)."""
+    _queue(conversation, request, {"do": "price", "price": budget.price_label(request),
+                                   "message": request["price"].get("message") or ""})
+
+
+def answer_given(conversation: Conversation, request: dict, wants_date: bool = False) -> None:
+    """The customer answered the price: accepted (and asks for a date, `wants_date`), will
+    think about it, or rejected."""
+    response = request["customer_response"]
+    _queue(conversation, request, {"do": "answer", "decision": response["decision"], "reason": response.get("reason"),
+                                   "text": response.get("text") or "", "price": budget.price_label(request),
+                                   "when": request.get("when_needed") if response["decision"] == budget.ACCEPTED else None,
+                                   "date": wants_date})
+
+
+def date_requested(conversation: Conversation, request: dict, text: str) -> None:
+    """The customer asks for a date for the cleaning (or said when they need it, once
+    they'd accepted) - staff give it."""
+    _queue(conversation, request, {"do": "date", "when": request.get("when_needed"), "text": text})
+
+
+def when_given(conversation: Conversation, request: dict, text: str) -> None:
+    """The customer said when they need it (their answer to "¿Para cuándo lo necesitaría?",
+    or said while staff have the request)."""
+    _queue(conversation, request, {"do": "when", "when": request.get("when_needed") or "", "text": text})
 
 
 def request_closed(conversation: Conversation, request: dict) -> None:
@@ -203,6 +234,32 @@ async def _do(job: dict, request: dict, partner_id: int) -> Dict:
         else:
             await odoo.post_note(partner_id, "<p>Solicitud cerrada por el equipo (/bot).</p>")
         return {"activity_id": None}
+    if job["do"] == "price":
+        price = f": {job['price']}" if job.get("price") else ""
+        await odoo.post_note(partner_id, f"<p><b>Presupuesto enviado al cliente{html.escape(price)}.</b></p>"
+                                         f"<p>{_quoted(job.get('message'))}</p>")
+        if state.get("activity_id"):  # the review is done; an item added later gets a new to-do
+            await odoo.mark_done(state["activity_id"], f"Presupuesto enviado{price}.")
+        return {"activity_id": None}
+    if job["do"] == "answer":
+        price = f" ({job['price']})" if job.get("price") else ""
+        said = {budget.ACCEPTED: f"El cliente acepta el presupuesto{price}"
+                                 + (" y pide fecha para la limpieza." if job.get("date") else "."),
+                budget.POSTPONED: f"El cliente lo pensará{price}.",
+                budget.REJECTED: f"El cliente no acepta el presupuesto{price}."}[job["decision"]]
+        reason = f"<br/>Motivo: {html.escape(job['reason'])}" if job.get("reason") else ""
+        when = f"<br/>Para cuándo lo necesita: {html.escape(job['when'])}" if job.get("when") else ""
+        await odoo.post_note(partner_id, f"<p><b>{html.escape(said)}</b>{reason}{when}</p><p>{_quoted(job.get('text'))}</p>")
+        return {}
+    if job["do"] == "date":
+        when = f"<br/>Para cuándo lo necesita: {html.escape(job['when'])}" if job.get("when") else ""
+        await odoo.post_note(partner_id, f"<p><b>El cliente pide fecha para la limpieza.</b>{when}</p>"
+                                         f"<p>{_quoted(job.get('text'))}</p>")
+        return {}
+    if job["do"] == "when":
+        await odoo.post_note(partner_id, f"<p><b>Para cuándo lo necesita: {html.escape(job.get('when') or '')}</b></p>"
+                                         f"<p>{_quoted(job.get('text'))}</p>")
+        return {}
     files = await _photos(job)
     if job["do"] == "photo":
         await odoo.post_note(partner_id, "<p>Otra foto que el cliente ha enviado para su solicitud.</p>", files)
@@ -240,6 +297,11 @@ async def _photos(job: dict) -> List[tuple]:
             mime_type = (mime_type or "image/jpeg").split(";")[0].strip()
             files.append((f"foto_{index}.{mime_type.split('/')[-1]}", data, mime_type))
     return files
+
+
+def _quoted(text: str) -> str:
+    """Someone's own words for the chatter, line breaks kept."""
+    return "«" + "<br/>".join(html.escape(line) for line in (text or "").strip().splitlines()) + "»"
 
 
 def _card_html(request: dict) -> str:

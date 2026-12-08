@@ -3,23 +3,26 @@ with staff. Staff give the price and the appointment; until then the customer ma
 still write, and gets an answer like a receptionist's, not silence: their question
 answered (the FAQ, app/main.py), a thanks or an "ok" with "¿Tiene alguna otra
 pregunta?" - "otra": they've already been helped, it isn't a fresh "how can I help?"
-- a "no, gracias" to that with a goodbye, a question about their price with "our team
-is reviewing it", and anything else - a detail, when they're free - passed on to the
-team, who see the whole chat in the WhatsApp Business App."""
+- a "no, gracias" to that with a goodbye, a question about their price with "we'll
+confirm it shortly", and anything else - a detail, when they're free - kept in mind:
+staff see the whole chat in the WhatsApp Business App. The replies never mention a
+team ("nuestro equipo...") - they say what we'll do, in the future tense."""
 
 import re
 from typing import Optional, Tuple
 
 from app.conversation import Conversation
 from app.faq import is_acknowledgement
-from app.intake import plain, spain_salutation
+from app.intake import lines, plain, spain_salutation
 
 ANYTHING_ELSE = "¿Tiene alguna otra pregunta?"
-GO_AHEAD = "Claro, dígame."
-WITH_STAFF = "Nuestro equipo ya está revisando su solicitud. En breve le confirmamos el precio."
-PASSED_ON = "De acuerdo, se lo pasamos a nuestro equipo."
-QUESTION_PASSED_ON = "Se lo consultamos a nuestro equipo y en breve le respondemos."
-THANKS_PASSED_ON = "¡Gracias! Se la pasamos a nuestro equipo."  # a photo or location for staff
+GO_AHEAD = "Sí, dígame."  # no "claro" (client feedback, 2026-11-21)
+# no "equipo" - what we'll do, not who does it (user feedback, 2026-11-22)
+WITH_STAFF = "En breve le confirmaremos el precio."
+PASSED_ON = "De acuerdo, lo tendremos en cuenta."
+QUESTION_PASSED_ON = "Lo consultaremos y en breve le responderemos."
+PRICE_GIVEN = "El precio que le indicamos es de {price}."  # "¿Cuánto era?" once staff sent it
+THANKS_PASSED_ON = "¡Gracias! La tendremos en cuenta."  # a photo or location for staff
 
 # conversation.last_courtesy
 OFFERED, SAID_GOODBYE = "offered", "goodbye"
@@ -68,7 +71,16 @@ def announces_question(text: str) -> bool:
 
 def go_ahead(hello: str = "") -> str:
     """The reply to "Una pregunta" / "Sí, una cosa": they're about to ask."""
-    return f"{hello} Dígame." if hello else GO_AHEAD
+    return lines(hello, "Dígame.") if hello else GO_AHEAD  # the greeting on its own line
+
+
+def answers_offer(conversation: Conversation, text: str) -> bool:
+    """A bare sí or no right after "¿Tiene alguna otra pregunta?" - it answers that, not
+    the price they were sent ("No, gracias" isn't turning the price down; "Sí" is about to
+    ask something). A "vale" or "perfecto" isn't a sí or no to that question."""
+    words = _words(text)
+    return (conversation.last_courtesy == OFFERED and bool(words & (_YES | _NO)) and words <= _FILLER
+            and "?" not in text)
 
 
 def courtesy(conversation: Conversation, text: str) -> Optional[Tuple[str, str]]:
@@ -79,7 +91,8 @@ def courtesy(conversation: Conversation, text: str) -> Optional[Tuple[str, str]]
     words = _words(text)
     offered = conversation.last_courtesy == OFFERED
     bare = bool(words) and words <= _FILLER and "?" not in text
-    if offered and bare and words & _NO and not words & _YES:
+    signs_off = {"nada", "mas"} <= words or "todo" in words  # "No, nada más" / "Eso es todo" - unprompted too
+    if (offered or signs_off) and bare and words & _NO and not words & _YES:
         return ("A usted. " if words & _THANKS else "Muy bien. ") + goodbye(words), SAID_GOODBYE
     if offered and bare and words & _YES and not words & _NO:
         return GO_AHEAD, OFFERED
@@ -90,7 +103,7 @@ def courtesy(conversation: Conversation, text: str) -> Optional[Tuple[str, str]]
     thanks = "A usted. " if words & _THANKS else ""
     if words & _BYE:
         return thanks + goodbye(words), SAID_GOODBYE
-    return thanks + ANYTHING_ELSE, OFFERED
+    return lines(thanks, ANYTHING_ELSE), OFFERED  # the question on its own line
 
 
 def passed_on(text: str) -> str:

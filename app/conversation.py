@@ -32,6 +32,8 @@ class ServiceBlock:
     named_by_photo: bool = False  # the customer didn't name it - their photo showed it
     photo_reasked: bool = False  # their photos didn't show it, so we asked once more for one of it
     sent: bool = False  # already in the request staff have - nothing more is asked about it
+    unknown: List[str] = field(default_factory=list)  # details the customer said they don't know ("No lo sé") - not asked again; staff judge
+    photos_at_reask: int = 0  # photos received when we asked again for one of it (photo_reasked): it counts once another arrives
 
 
 @dataclass
@@ -51,18 +53,25 @@ class Conversation:
     last_asked: str = ""  # last intake question sent - never sent twice in a row
     last_asked_at: float = 0.0
     last_asked_details: List[List[str]] = field(default_factory=list)  # [service, detail] it asked for
+    last_asked_id: Optional[str] = None  # WhatsApp's id of that question's message - its delivery comes back as a status
+    last_asked_delivered_at: Optional[float] = None  # when it reached their phone (that status)
+    last_message_sent_at: Optional[float] = None  # when they sent their latest message (WhatsApp's timestamp)
     resumed: str = ""  # last question re-raised after an FAQ answer - re-raised once only
+    line_counts: Dict[str, int] = field(default_factory=dict)  # each question line of this intake: times sent (app/main.py _lines_to_send)
     faq_interruptions: int = 0
     topic: Optional[str] = None  # FAQ topic the conversation is about
     pending_question: Optional[str] = None  # question awaiting "which service do you mean?"
     human_active_at: Optional[float] = None  # last time staff replied by hand
     when_needed: Optional[str] = None  # "para cuándo lo necesita" - urgent / a date / in some weeks
     province_hint: Optional[str] = None  # province the AI read for a town missing from config/locations.json
+    in_main_city: Optional[bool] = None  # a province's name as the city ("Málaga"): True in the city itself, False a town (intake.TOWN_QUESTION)
     address: Optional[str] = None  # street address, asked when scheduling
     requests: List[dict] = field(default_factory=list)  # quote requests (app/quote.py), latest last
     adding_to: Optional[str] = None  # id of the request with staff this intake adds an item to
+    adding_since: Optional[float] = None  # when that item started being added (a price staff give after it covers it)
+    pending_price: Optional[dict] = None  # a price staff gave before the intake was complete - the request gets it once built
     last_courtesy: str = ""  # app/aftercare.py: "offered" (asked if they need anything else) or "goodbye" - cleared by any other reply
-    last_reply_at: float = 0.0  # when the bot last wrote to them (a reply held for more photos checks it)
+    last_reply: str = ""  # the last message the bot sent them - "¿Para cuándo lo necesitaría?" still open (app/main.py)
     business: bool = False  # a company's request ("somos una empresa", an office) - a CRM lead in Odoo too
     odoo_partner_id: Optional[int] = None  # the customer's contact in Odoo, once found or created (app/odoo_sync.py)
     updated: float = field(default_factory=time.time)
@@ -86,6 +95,7 @@ class Conversation:
         have are kept and not asked again; its photos are its own."""
         self.stage = "collecting"
         self.adding_to = self.requests[-1]["id"] if self.requests else None
+        self.adding_since = time.time()
         for block in self.services:
             block.sent = True
         self.photos = 0
@@ -100,12 +110,13 @@ class Conversation:
     def back_to_staff(self) -> None:
         """Nothing was added after all (another photo of what staff have): the request is theirs again."""
         self.stage = "ready"
-        self.adding_to = None
+        self.adding_to = self.adding_since = None
 
     def _clear_questions(self) -> None:
         self.last_asked = ""
         self.last_asked_details = []
         self.resumed = ""
+        self.line_counts = {}
 
     def is_collecting(self) -> bool:
         return self.stage == "collecting"
@@ -138,8 +149,8 @@ class Conversation:
         start - the city too, since the next job can be elsewhere (a second home)."""
         self.stage = "idle"
         self.services = []
-        self.adding_to = None
-        self.city = self.postal_code = self.province_hint = None
+        self.adding_to = self.adding_since = self.pending_price = None
+        self.city = self.postal_code = self.province_hint = self.in_main_city = None
         self.business = False
 
 
@@ -149,7 +160,7 @@ def load(phone: str) -> Conversation:
         return Conversation(phone=phone)
     known = {f.name for f in fields(Conversation)}
     conversation = Conversation(**{k: v for k, v in data.items() if k in known})
-    conversation.services = [ServiceBlock(**b) for b in data.get("services", [])]
+    conversation.services = [_current(ServiceBlock(**b)) for b in data.get("services", [])]
     # an intake untouched for a day starts over; a request with staff (and an item being added
     # to it) stays open until the chat - customer and staff - has been quiet for REVIEW_PAUSE_DAYS
     with_staff = conversation.is_with_staff() or conversation.adding_to
@@ -157,6 +168,21 @@ def load(phone: str) -> Conversation:
     if conversation.stage != "idle" and time.time() - conversation.updated > limit:
         conversation.finish_request()  # a message now is a new request, not the old one
     return conversation
+
+
+def _current(block: ServiceBlock) -> ServiceBlock:
+    """A stored item with only the details services.json still has - a question the client
+    replaced (bedbugs: "¿En cuántas habitaciones...?" became "¿...en más de una habitación?",
+    2026-12-01) leaves answers no detail reads any more."""
+    from app import services  # services.json, loaded once; imported here as app.services doesn't need this module
+    service = services.SERVICES.get(block.service)
+    if service is None:
+        return block
+    block.values = {k: v for k, v in block.values.items() if k in service.details}
+    block.asked = [k for k in block.asked if k in service.details]
+    block.unknown = [k for k in block.unknown if k in service.details]
+    block.from_photo = [k for k in block.from_photo if k in service.details]
+    return block
 
 
 def save(conversation: Conversation) -> None:
