@@ -168,7 +168,9 @@ with patch("app.staff.send_text_message", lambda ch, to, body: staff_sent.append
     r = poll()
     print("   bot:", [text(x) for x in r])
     check("the photo question posted into their chat", r and "foto del sofá" in text(r[0]))
-    check("line breaks as <br/>, *bold* kept as typed", odoo_channel.html_of("a\n*b*") == "a<br/>*b*")
+    check("line breaks as <br/>, *bold* as HTML bold (Odoo's window shows asterisks as typed)",
+          odoo_channel.html_of("a\n*b* 3*2") == "a<br/><b>b</b> 3*2")
+    check("Odoo's bold read back as WhatsApp's *bold*", text("<p>🚨 <b>Lavado Premium</b>✨</p>") == "🚨 *Lavado Premium*✨")
     r = poll()
     check("its own reply isn't taken for staff writing (no pause)", conv(P).get("human_active_at") is None and r == [])
 

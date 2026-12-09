@@ -8,7 +8,7 @@ accepts; a rejection or postponement keeps its reason for follow-up."""
 import time
 from typing import List, Optional, Tuple
 
-from app import locations, pricing, services
+from app import intake, locations, pricing, services
 from app.conversation import Conversation
 
 STATUSES = (
@@ -56,6 +56,9 @@ def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
             review.append(f"{service.label}: {', '.join(unknown)} - el cliente no lo sabe")
         if photo_keys & set(block.unknown) and not conversation.photos:
             review.append(f"{service.label}: sin foto - el cliente no puede enviarla")
+        shortfall = intake.photo_shortfall(conversation, block) if not block.sent else None
+        if shortfall:  # asked again and still not as asked, or they can't send more: "las fotos muestran 1 de 2"
+            review.append(f"{service.label}: {shortfall}")
         blocks.append({
             "service": service.key,
             "label": service.label,
@@ -196,6 +199,8 @@ def _photo_disagreements(conversation: Conversation) -> List[str]:
                     detail, used = service.details[key], block.values.get(key)
                     if detail.type == "text" or used is None or used == seen:
                         continue
+                    if key == "quantity" and isinstance(used, int) and isinstance(seen, int) and seen < used:
+                        continue  # a photo of one of the two sofas isn't another count (intake.photo_shortfall says it)
                     source = "otra foto" if key in block.from_photo else "el cliente"
                     note = f"{service.label}: {detail.label} - {source}: {_value(used)}, la foto: {_value(seen)}"
                     if note not in found:

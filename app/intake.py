@@ -142,6 +142,19 @@ def asks_to_start(text: str) -> bool:
     return bool(words & _START_TOPICS) and words <= _START_WORDS and not services.detect_services(text)
 
 
+# asking what we need to know for the quote: "¿Qué necesitáis saber?", "¿Qué datos os mando?"
+_WHAT_NEEDED_RE = re.compile(r"\bque (?:necesit\w+|hace falta|datos|informacion|tengo que (?:mandar|enviar|decir))\b")
+
+
+def asks_to_start_loosely(text: str) -> bool:
+    """The start of a request worded in a way asks_to_start's words don't cover - for when
+    nothing else answered the message (no FAQ answer, nothing to clean named) and the AI can't
+    judge it (ai_asks_to_start): a word for a quote or information ("Me gustaría tener un
+    presupuesto"), or asking what we need to know ("¿Qué necesitáis saber?")."""
+    plain_text = _plain(text)
+    return bool(set(re.findall(r"[a-z]+", plain_text)) & _START_TOPICS) or bool(_WHAT_NEEDED_RE.search(plain_text))
+
+
 def asks_for_quote(text: str) -> bool:
     """True if `text` asks for a price/quote. Only meaningful alongside services.detect_services()."""
     return bool(set(_normalize(text).split()) & _PRICE_STEMS) or bool(_HOW_MUCH_RE.search(_plain(text)))
@@ -194,12 +207,127 @@ def hello_back(text: str) -> str:
     return greeting_opener(text) if opens_with_greeting(text) else ""
 
 
-def _photo_shows(conversation: Conversation, service: str) -> bool:
-    """Whether the customer's photos show this item: yes once a photo arrived -
-    unless the photos were read and none of them shows it (a photo of the sofa
-    isn't the armchairs', an empty room isn't the sofa). Unread photos count."""
-    read = [r for r in conversation.photo_readings if r.get("summary") is not None]
-    return conversation.photos > 0 and (not read or any(i["service"] == service for r in read for i in r["items"]))
+# what an item's photos still lack (photo_need) - each asked for in its own words (_photo_again)
+PHOTO_MISSING = "missing"  # none of their photos shows it: none came yet, or they show something else
+PHOTO_UNCLEAR = "unclear"  # it's in them, but none shows it whole and clearly: cut off, covered, a close-up, dark, blurry
+PHOTO_SAME = "same"  # shown whole, but fewer of them than they have: whether they're all alike
+PHOTO_REST = "rest"  # they aren't all alike: a photo of the others
+_PHOTO_PROBLEMS = ("oscura", "borrosa")  # what the AI says of a photo that came out badly (ai_read_photo "problema")
+
+# the client (2026-12-08), on "dos sofás" and one photo: "Hay que preguntar si los dos sofás son iguales o no";
+# and on one that cuts the sofa off: "Debe de pedir foto de los dos sofás y que se vea sofá completo para ver las
+# dimensiones"
+SAME_QUESTION = "¿{items} son iguales?"  # "¿Los dos sofás son iguales?"
+PHOTO_AGAIN = ("¿Nos podría mandar otra foto{how} donde se vea {item} {whole}, para ver bien las dimensiones "
+               "y el nivel de suciedad?")
+PHOTOS_AGAIN = ("¿Nos podría mandar fotos{how} de {items}, donde se vean {whole}, para ver bien las dimensiones "
+                "y el nivel de suciedad?")
+PHOTO_REST = "¿Nos podría mandar también una foto {other}?"  # "del otro sofá"
+PHOTOS_REST = "¿Nos podría mandar también fotos de {others}?"  # "de los otros dos sofás"
+_HOW = {"oscura": (" con más luz,", " con más luz"), "borrosa": (" más nítida,", " más nítidas")}
+_NUMBER_NAMES = {2: "dos", 3: "tres", 4: "cuatro", 5: "cinco", 6: "seis", 7: "siete", 8: "ocho", 9: "nueve", 10: "diez"}
+
+
+def _photo_detail(service_key: str) -> Optional[services.Detail]:
+    """The item's photo, when it can't be quoted without one."""
+    return next((d for d in services.get(service_key).details.values() if d.type == "photo" and d.required), None)
+
+
+def _photo_count(conversation: Conversation, block: ServiceBlock, as_sent: bool = False) -> Tuple[int, int, Optional[str]]:
+    """(how many of the item the customer's photos show, how many of those whole and clear, the
+    problem of the latest photo of it - "oscura", "borrosa" or None), from what the AI read in
+    each photo. A photo sent after we asked again for one counts as it is - staff judge it -
+    unless `as_sent`: what the photos really show, for the card."""
+    since = None if as_sent or not block.photo_reasked else block.photos_at_reask
+    shown = seen = 0
+    problem = None
+    for reading in conversation.photo_readings:
+        if reading.get("summary") is None:
+            continue
+        for item in reading["items"]:
+            if item["service"] != block.service:
+                continue
+            units = item.get("units", 1)  # a reading kept before units were: one, whole
+            shown += units
+            problem = reading.get("problem")
+            if since is not None and reading.get("n", 0) > since:
+                seen += units
+            elif problem is None:
+                seen += item.get("whole", units)
+    return shown, seen, problem
+
+
+def photo_need(conversation: Conversation, block: ServiceBlock) -> Optional[str]:
+    """What the customer's photos still lack for this item (PHOTO_*), None once they're enough
+    to quote it - or it needs none, or they can't send one ("No tengo foto": staff judge
+    without it). The AI's reading of each photo says which items it shows, how many of each,
+    how many of those whole - nothing cut off by the frame or covered - and whether it came out
+    dark or blurry. A photo that doesn't serve is asked for again once; one sent after that is
+    taken as it is, staff judge it - never a third request. Photos the AI couldn't read (no
+    AI) count as showing all of it."""
+    photo = _photo_detail(block.service)
+    if photo is None or photo.key in block.unknown:
+        return None
+    if conversation.photos == 0:
+        return PHOTO_MISSING
+    if not any(r.get("summary") is not None for r in conversation.photo_readings):
+        return None  # none read: staff look at them
+    resent = block.photo_reasked and conversation.photos > block.photos_at_reask  # sent after we asked again
+    shown, seen, _ = _photo_count(conversation, block)
+    if not shown:
+        return None if resent else PHOTO_MISSING
+    if not seen:
+        return None if resent else PHOTO_UNCLEAR
+    wanted, same = block.values.get("quantity"), block.values.get("same")
+    if not isinstance(wanted, int) or seen >= wanted or same is True:
+        return None
+    if same is False:
+        return None if resent else PHOTO_REST
+    return PHOTO_SAME
+
+
+def _photo_again(conversation: Conversation, block: ServiceBlock, need: str) -> str:
+    """The photo question for what the photos still lack: whether they're all alike ("¿Los dos
+    sofás son iguales?"), a photo of the others ("...una foto del otro sofá?"), another one that
+    shows it whole ("...donde se vea el sofá completo..."), with more light or sharper."""
+    service = services.get(block.service)
+    wanted = block.values.get("quantity") if isinstance(block.values.get("quantity"), int) else 1
+    article, ending = ("los", "o") if service.masculine else ("las", "a")
+
+    def several(n: int, prefix: str = "") -> str:  # "los dos sofás", "las otras cinco sillas"
+        return f"{article} {prefix}{_NUMBER_NAMES.get(n, str(n))} {service.plural_label}"
+
+    if need == PHOTO_SAME:
+        items = several(wanted)
+        return SAME_QUESTION.format(items=items[0].upper() + items[1:])
+    _, seen, problem = _photo_count(conversation, block)
+    if need == PHOTO_REST:
+        rest = max(wanted - seen, 1)
+        if rest > 1:
+            return PHOTOS_REST.format(others=several(rest, "otr" + ending + "s "))
+        return PHOTO_REST.format(other=("del otro " if service.masculine else "de la otra ") + service.unit_label)
+    how = _HOW.get(problem, ("", ""))
+    if wanted > 1:
+        return PHOTOS_AGAIN.format(how=how[1], items=several(wanted), whole=f"complet{ending}s")
+    item = ("el " if service.masculine else "la ") + service.unit_label
+    return PHOTO_AGAIN.format(how=how[0], item=item, whole=f"complet{ending}")
+
+
+def photo_shortfall(conversation: Conversation, block: ServiceBlock) -> Optional[str]:
+    """For the card: what the photos lack that staff should know - the request went on without
+    it (asked again, or they couldn't send it): "las fotos no lo muestran completo", "las
+    fotos muestran 1 de 2". None when they're enough, or show none of it (said apart)."""
+    if _photo_detail(block.service) is None or not any(r.get("summary") is not None for r in conversation.photo_readings):
+        return None
+    shown, seen, problem = _photo_count(conversation, block, as_sent=True)
+    if not shown:
+        return None
+    if not seen:
+        return "las fotos no lo muestran completo" + (f" (foto {problem})" if problem else "") + " - ver en el chat"
+    wanted, same = block.values.get("quantity"), block.values.get("same")
+    if isinstance(wanted, int) and seen < wanted and same is not True:
+        return f"las fotos muestran {seen} de {wanted}" + ("; no son todos iguales" if same is False else "")
+    return None
 
 
 def _names(keys: List[str], form: str) -> str:
@@ -217,7 +345,7 @@ def photo_mismatch(conversation: Conversation) -> Optional[str]:
     no photo is still awaited."""
     if not conversation.photo_readings or conversation.photo_readings[-1].get("summary") is None:
         return None
-    wanted = [b.service for b in conversation.open_blocks() if "photo" in _missing(conversation, b)]
+    wanted = [b.service for b in conversation.open_blocks() if photo_need(conversation, b) == PHOTO_MISSING]
     shown = [item["service"] for item in conversation.photo_readings[-1]["items"]]
     if not wanted or set(shown) & {b.service for b in conversation.services}:
         return None
@@ -229,17 +357,16 @@ def photo_mismatch(conversation: Conversation) -> Optional[str]:
 
 def _missing(conversation: Conversation, block: ServiceBlock) -> List[str]:
     """Required details still to ask: what neither the customer said nor their photo
-    showed (the AI's reading fills block.values first - apply_photo_readings). A photo
-    that doesn't show the item is asked for once more, then left to staff."""
+    showed (the AI's reading fills block.values first - apply_photo_readings). The photo
+    is missing while what they sent doesn't serve (photo_need) - asked for again once,
+    then left to staff."""
     service = services.get(block.service)
     missing = []
     for detail in service.details.values():
         if not detail.required:
             continue
         if detail.type == "photo":  # "No tengo foto": staff judge without it
-            # asked again after a photo of something else: another photo that still doesn't show it is left to staff
-            reasked_and_sent = block.photo_reasked and conversation.photos > block.photos_at_reask
-            have = _photo_shows(conversation, block.service) or reasked_and_sent or detail.key in block.unknown
+            have = photo_need(conversation, block) is None
         else:  # "No lo sé": not asked again - staff judge it from the photo or the visit
             have = detail.key in block.values or detail.key in block.unknown
         if not have:
@@ -280,14 +407,21 @@ def next_question(conversation: Conversation) -> Optional[Tuple[str, List[List[s
     # several items needing a photo get one request for all of them, not one each - those
     # we're already waiting for included: "fotos de lo que desea lavar (sofá y colchón)",
     # not a photo of the mattress and, separately, "quedamos a la espera de la foto"
-    photo_items = [s.label for _, s, _, to_ask in plan if any(s.details[d].type == "photo" for d in to_ask)]
+    # - a first request for each; what a photo sent still lacks is asked in its own words (_photo_again)
+    needs = {id(block): photo_need(conversation, block) for block, _, _, _ in plan}
+    photo_items = [s.label for b, s, _, to_ask in plan
+                   if needs[id(b)] == PHOTO_MISSING and any(s.details[d].type == "photo" for d in to_ask)]
     if photo_items:
         photo_items, waiting_for = waiting_for + photo_items, []
     waiting_photo = bool(waiting_for)
     combine = len(photo_items) > 1
     for block, service, group, to_ask in plan:
-        questions = [d for d in to_ask if not (combine and service.details[d].type == "photo")]
-        if len(questions) < len(to_ask) and photo_items:
+        need = needs[id(block)]
+        own_words = need in (PHOTO_UNCLEAR, PHOTO_SAME, PHOTO_REST)
+        questions = [d for d in to_ask if not ((combine or own_words) and service.details[d].type == "photo")]
+        if own_words and len(questions) < len(to_ask):
+            parts.append(_photo_again(conversation, block, need))
+        elif len(questions) < len(to_ask) and photo_items:
             parts.append(PHOTOS_QUESTION.format(items=", ".join(photo_items[:-1]) + " y " + photo_items[-1]))
             photo_items = []
         several = isinstance(block.values.get("quantity"), int) and block.values["quantity"] > 1
@@ -301,7 +435,9 @@ def next_question(conversation: Conversation) -> Optional[Tuple[str, List[List[s
         else:  # "de los sillones" when they have more than one
             parts.extend((service.details[d].question_plural if several else None) or service.details[d].question
                          for d in questions)
-        asking.extend([block.service, d] for d in to_ask)
+        # "¿Los dos sofás son iguales?" is the yes/no "same" - its "sí"/"no" answers that, not the photo
+        asking.extend([block.service, "same" if need == PHOTO_SAME and service.details[d].type == "photo" else d]
+                      for d in to_ask)
     if waiting_photo:
         parts.append(WAITING_PHOTO)
     return (lines(*parts), asking) if parts else None
@@ -369,8 +505,9 @@ def record_asked(conversation: Conversation, question: str, asking: List[List[st
         block = conversation.block(service_key)
         if block and detail not in block.asked:
             block.asked.append(detail)
-        elif block and detail == "photo" and conversation.photos > 0 and not block.photo_reasked:
-            block.photo_reasked = True  # asked again: their photos didn't show it - waiting for one more
+        elif block and detail == "photo" and conversation.photos > (block.photos_at_reask if block.photo_reasked else 0):
+            # asked again: their photos don't show it, or not whole, or not the others - one sent after this is taken as it is
+            block.photo_reasked = True
             block.photos_at_reask = conversation.photos
 
 
@@ -399,9 +536,10 @@ def mark_unknown(conversation: Conversation) -> List[str]:
     return marked
 
 
-# "No tengo foto", "No puedo mandar fotos", "Ahora mismo no puedo hacer la foto"
-_NO_PHOTO_RE = re.compile(r"\b(no tengo (ninguna )?fotos?|sin fotos?|no (le |les )?(puedo|podemos|se) (hacer|mandar|enviar|"
-                          r"sacar|pasar)(le|les)? (la |las |una |ninguna )?fotos?)\b")
+# "No tengo foto", "No puedo mandar fotos", "No puedo mandaros fotos", "Ahora mismo no os puedo hacer la foto" -
+# the AI's reading says it however it's put ("sin_foto"); this is for when there's no AI
+_NO_PHOTO_RE = re.compile(r"\b(no tengo (ninguna |la |las )?fotos?|sin fotos?|no (\w+ )?(puedo|podemos|podria|se) "
+                          r"(hacer|mandar|enviar|sacar|pasar)\w* (\w+ )?fotos?)\b")
 
 
 def says_no_photo(text: str) -> bool:
@@ -409,15 +547,15 @@ def says_no_photo(text: str) -> bool:
 
 
 def mark_no_photo(conversation: Conversation) -> List[str]:
-    """They can't send the photo: the items still waiting for one go to staff without it
-    ("Quedamos a la espera de la foto" after "No tengo foto" made no sense)."""
+    """They can't send the photo: the items whose photos still lack something go to staff
+    without it ("Quedamos a la espera de la foto" after "No puedo mandaros fotos" made no
+    sense - client, 2026-12-08: some things, rugs, are priced without one)."""
     marked = []
     for block in conversation.open_blocks():
-        for detail in services.get(block.service).details.values():
-            if (detail.type == "photo" and detail.required and detail.key not in block.unknown
-                    and not _photo_shows(conversation, block.service)):
-                block.unknown.append(detail.key)
-                marked.append(block.service)
+        photo = _photo_detail(block.service)
+        if photo is not None and photo.key not in block.unknown and photo_need(conversation, block):
+            block.unknown.append(photo.key)
+            marked.append(block.service)
     return marked
 
 
@@ -427,8 +565,12 @@ def unanswered_details(conversation: Conversation) -> List[Tuple[str, str]]:
     missing = [("", "ciudad")] if not conversation.city and not conversation.postal_code else []
     for block in conversation.open_blocks():
         service = services.get(block.service)
-        missing.extend((service.label, "foto" if service.details[key].type == "photo" else service.details[key].label)
-                       for key in _missing(conversation, block))
+        for key in _missing(conversation, block):
+            if service.details[key].type != "photo":
+                missing.append((service.label, service.details[key].label))
+            else:  # what the photo question asked: the photo, or whether they're all alike
+                missing.append((service.label, "si son todos iguales" if photo_need(conversation, block) == PHOTO_SAME
+                                else "foto"))
     return missing
 
 
@@ -455,6 +597,7 @@ class Extraction:
     area: Optional[str] = None  # a neighbourhood or locality with the city ("en Sevilla, en Triana") - for staff
     unknown: Dict[str, List[str]] = field(default_factory=dict)  # service -> details said but not settled ("de matrimonio")
     declined: List[str] = field(default_factory=list)  # services they say they don't want ("no quiero limpiar el colchón")
+    no_photo: bool = False  # they say they can't send a photo ("no puedo mandaros fotos") - the AI's reading
 
 
 def apply_extraction(conversation: Conversation, extraction: Extraction, add_services: bool = True) -> bool:
@@ -559,7 +702,7 @@ def _mentioned_in(value: str, text: str) -> bool:
 def extraction_from_ai(parsed: dict, text: str) -> Extraction:
     """The AI's answer, checked against the catalog - unknown services/details,
     badly typed values, and a city the customer didn't actually write are dropped."""
-    extraction = Extraction(question=parsed.get("pregunta") is True)
+    extraction = Extraction(question=parsed.get("pregunta") is True, no_photo=parsed.get("sin_foto") is True)
     city = parsed.get("ciudad")
     if isinstance(city, str) and _mentioned_in(city, text):
         extraction.city = city.strip()
@@ -628,28 +771,45 @@ def photo_reading_from_ai(parsed: Optional[dict]) -> dict:
     one of the detail's own are dropped. None (no reading) is kept as a photo that
     couldn't be read, so staff know to look at it themselves."""
     if parsed is None:
-        return {"summary": None, "analysis": None, "items": []}
+        return {"summary": None, "analysis": None, "items": [], "problem": None}
     items: Dict[str, Dict[str, Any]] = {}
+    counts: Dict[str, List[int]] = {}  # service -> [units, of those whole], over its entries
     for item in parsed.get("articulos") or []:
         if not isinstance(item, dict) or item.get("servicio") not in services.SERVICES:
             continue
         service = services.get(item["servicio"])
         values = items.setdefault(service.key, {})
         data = item.get("datos") if isinstance(item.get("datos"), dict) else {}
+        own = {}
         for key, value in data.items():
             detail = service.details.get(key)
             if detail is None or not detail.from_photo:
                 continue
             cleaned = services.clean_value(detail, value)
             if cleaned is not None and (detail.type != "choice" or cleaned in detail.choices):
+                own[key] = cleaned
                 values.setdefault(key, cleaned)
+        units = own["quantity"] if isinstance(own.get("quantity"), int) and own["quantity"] > 0 else 1
+        whole = item.get("enteros")
+        # how many of them it shows whole, end to end: not said, all of them
+        whole = min(whole, units) if isinstance(whole, int) and not isinstance(whole, bool) and whole >= 0 else units
+        total = counts.setdefault(service.key, [0, 0])
+        total[0], total[1] = total[0] + units, total[1] + whole
     summary = parsed.get("resumen")
     if not (isinstance(summary, str) and summary.strip()):
         summary = ", ".join(services.get(key).label for key in items) or "sin descripción"
     analysis = parsed.get("analisis") if isinstance(parsed.get("analisis"), str) else None
+    problem = parsed.get("problema") if parsed.get("problema") in _PHOTO_PROBLEMS else None
+    shown = []
+    for key, values in items.items():
+        units, whole = counts[key]
+        if units > 1 and "quantity" in services.get(key).details:
+            values["quantity"] = units  # the same item listed once per unit ("dos sofás": two entries) - how many
+        shown.append({"service": key, "values": values, "units": units, "whole": whole})
     return {"summary": summary.strip()[:600],  # on the card
             "analysis": analysis.strip()[:2000] if analysis else None,  # the full look, kept with the request
-            "items": [{"service": k, "values": v} for k, v in items.items()]}
+            "items": shown,
+            "problem": problem}  # "oscura" / "borrosa": it doesn't serve - photo_need
 
 
 _CITY_AFTER_RE = re.compile(

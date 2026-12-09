@@ -57,6 +57,13 @@ class Service:
     a_label: str = ""  # with its article, for replies: "un colchón" / "unas sillas"
     the_label: str = ""  # "el colchón" / "las sillas"
     photo_label: str = ""  # what a photo of it shows ("una obra"), when a_label doesn't fit "una foto de ..."
+    unit_label: str = ""  # one of them, no article: "sofá", "silla" - "del otro sofá"
+    plural_label: str = ""  # several, no article: "sofás", "sillas" - "¿Los dos sofás son iguales?"
+
+    @property
+    def masculine(self) -> bool:
+        """"el sofá", "los sillones" - the article the_label opens with says it ("la alfombra", "las sillas": no)."""
+        return self.the_label.split(" ")[0] in ("el", "los")
 
 
 def _load() -> Dict[str, Service]:
@@ -114,7 +121,16 @@ def _load() -> Dict[str, Service]:
             human_review=entry.get("human_review", False),
             a_label=entry["a_label"], the_label=entry["the_label"],
             photo_label=entry.get("photo_label") or entry["a_label"],
+            unit_label=entry.get("unit_label") or entry["label"], plural_label=entry.get("plural_label", ""),
         )
+        if catalog[key].the_label.split(" ")[0] not in ("el", "la", "los", "las"):
+            raise RuntimeError(f"services.json: {key}.the_label must open with el/la/los/las - replies agree with it")
+        photo = details.get("photo")
+        if photo is not None and photo.required and "quantity" in details and not (
+                catalog[key].plural_label and "same" in details and details["same"].type == "boolean"):
+            # several of them, fewer in the photos: "¿Los dos sofás son iguales?" (app/intake.py photo_need)
+            raise RuntimeError(f"services.json: {key} needs a photo and has a quantity - it needs 'plural_label' "
+                               f"and a yes/no detail 'same'")
     return catalog
 
 

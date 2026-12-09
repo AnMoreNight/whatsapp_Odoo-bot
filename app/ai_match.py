@@ -1,7 +1,8 @@
 """OpenAI as a classifier, never a writer: it picks an FAQ id from a given
 list when local fuzzy matching finds nothing or isn't sure (ai_select_entry_id), reads
-what a customer's message tells us for the intake (ai_extract), what their
-photo shows (ai_read_photo), and the price staff send and what the customer says next
+what a customer's message tells us for the intake (ai_extract), whether it starts a request
+without naming the item (ai_asks_to_start), what their photo shows and whether it serves
+(ai_read_photo), and the price staff send and what the customer says next
 (ai_read_staff_price, ai_read_follow_up - app/budget.py). Every message the customer sees comes from
 faq_data/ or app/intake.py, never from the model, and it never sets a price -
 "La IA podrá interpretar fotos o mensajes, pero no decidirá libremente el
@@ -111,7 +112,7 @@ Servicios (clave: nombre — datos que nos interesan, como clave (tipo): descrip
 {services.catalog_for_prompt()}
 
 Te damos lo que ya sabemos, lo último que le preguntamos y el mensaje del cliente. Responde SOLO en JSON:
-{{"ciudad": string o null, "provincia": string o null, "codigo_postal": string o null, "cuando": string o null, "servicios": [{{"servicio": "<clave>", "datos": {{"<clave del dato>": valor}}, "notas": string o null}}], "pregunta": true o false}}
+{{"ciudad": string o null, "provincia": string o null, "codigo_postal": string o null, "cuando": string o null, "servicios": [{{"servicio": "<clave>", "datos": {{"<clave del dato>": valor}}, "notas": string o null}}], "pregunta": true o false, "sin_foto": true o false}}
 
 Reglas:
 - servicios: los que el cliente pide o describe en este mensaje, y los ya en curso de los que da datos. Si contesta a lo que le preguntamos sin nombrar el servicio, los datos son de ese servicio. Solo claves de la lista; si describe algo sin nombrarlo ("tengo bichos en la cama" -> bedbugs), usa el servicio que corresponda.
@@ -120,7 +121,8 @@ Reglas:
 - ciudad: la ciudad, pueblo o localidad donde está el cliente, o null. Escríbela con su nombre oficial y la ortografía corregida ("cordova" -> "Córdoba", "alcala de guadaira" -> "Alcalá de Guadaíra").
 - provincia: la provincia española a la que pertenece esa ciudad o pueblo, solo si estás seguro; si no, null. Si solo nombra la provincia ("vivo en un pueblo de Málaga", "en Asturias", "en la provincia de Jaén"), ciudad null y provincia esa.
 - cuando: para cuándo necesita el servicio (urgente, un día o fecha, "en unas semanas"...), con sus palabras, o null si no lo dice.
-- pregunta: true si nos pregunta algo o pide información, aunque no use "?" - incluida una afirmación general sobre el servicio, el proceso o los productos ("las chinches se van solas con el frío", "el sofá tarda mucho en secarse"), que en WhatsApp suele ser una pregunta sin signos; hablar de su propio caso ("mi sofá está muy sucio") no es una pregunta, ni pedir presupuesto o información sin nombrar nada más ("quiero presupuesto", "quería información")."""
+- pregunta: true si nos pregunta algo o pide información, aunque no use "?" - incluida una afirmación general sobre el servicio, el proceso o los productos ("las chinches se van solas con el frío", "el sofá tarda mucho en secarse"), que en WhatsApp suele ser una pregunta sin signos; hablar de su propio caso ("mi sofá está muy sucio") no es una pregunta, ni pedir presupuesto o información sin nombrar nada más ("quiero presupuesto", "quería información").
+- sin_foto: true si dice que no puede mandarnos foto o que no la tiene ("no puedo mandaros fotos", "están enrolladas y no puedo hacer la foto", "no tengo foto"); false si no lo dice, o si dice que la mandará más tarde."""
 
 
 async def ai_extract(user_text: str, known: str, asked: str) -> Optional[Dict]:
@@ -159,10 +161,13 @@ Servicios (clave: nombre — datos que se pueden ver en una foto, como clave (ti
 {services.photo_catalog_for_prompt()}
 
 Responde SOLO en JSON, con las claves en este orden:
-{{"analisis": string, "resumen": string, "articulos": [{{"servicio": "<clave>", "datos": {{"<clave del dato>": valor}}}}]}}
+{{"analisis": string, "resumen": string, "problema": "oscura" | "borrosa" | null, "articulos": [{{"servicio": "<clave>", "enteros": número, "datos": {{"<clave del dato>": valor}}}}]}}
 
-- analisis: primero describe en detalle lo que ves, en español: qué artículo es y de qué tipo (sofá recto, sofá con chaise longue, rinconero, en U, sillón, colchón de matrimonio...), su tamaño aproximado, cuántas plazas o unidades tiene y cómo las has contado (respaldos, reposacabezas, cojines de asiento), material y color de la tapicería, su estado (manchas, zonas más sucias, desgaste, roturas, piezas desmontadas, pelo de mascota) y lo que complique la limpieza. Después rellena los datos a partir de este análisis.
+- analisis: primero describe en detalle lo que ves, en español: qué artículo es y de qué tipo (sofá recto, sofá con chaise longue, rinconero, en U, sillón, colchón de matrimonio...), su tamaño aproximado, cuántas plazas o unidades tiene y cómo las has contado (respaldos, reposacabezas, cojines de asiento), material y color de la tapicería, su estado (manchas, zonas más sucias, desgaste, roturas, piezas desmontadas, pelo de mascota) y lo que complique la limpieza, y si se ve entero de un extremo a otro o le falta algún trozo. Después rellena los datos a partir de este análisis.
+- problema: "oscura" si la foto está tan oscura que no se aprecian bien el artículo ni su suciedad; "borrosa" si está tan movida o desenfocada que no se aprecian; null si se ve bien.
 - articulos: lo que el cliente quiere limpiar (solo claves de la lista). Lo que sale de fondo o de pasada no cuenta. Si no se ve nada de la lista, [].
+- enteros: de las unidades del artículo que hay en la foto, cuántas se ven enteras: de un extremo a otro dentro de la foto, de modo que se puede calcular su tamaño y ver su forma. No cuenta una unidad a la que le falta un trozo por el borde de la foto (un brazo, un lado, un tramo del rinconero), ni una tan tapada que no se sabe hasta dónde llega o qué forma tiene, ni una foto de solo un detalle (una mancha de cerca). Los cojines, una manta o algo delante que tapen solo una parte no importan, ni que no se vean las patas o el bajo.
+- Si hay varias unidades del mismo artículo, ponlo una sola vez en articulos, con su cantidad y cuántas se ven enteras.
 - datos: cada dato de la lista que se sepa por la foto. Números como números, sí/no como true/false, y en los datos de tipo "uno de" solo uno de sus valores.
 - plazas (sofá): cuántas plazas tiene, contadas como se dice al describir un sofá ("sofá de 3 plazas con chaise longue"): una por cada asiento con su respaldo, incluida la chaise longue. Si los cojines de asiento no se distinguen, cuenta los respaldos o los reposacabezas. En un rinconero o en U, todos los lados.
 - chaise longue: true si uno de los asientos es alargado, más profundo que los demás, para estirar las piernas; false si el sofá no tiene ninguno.
@@ -208,6 +213,40 @@ async def ai_read_photo(image: bytes, mime_type: str, caption: str = "",
         return None
     logger.info("OpenAI read a photo as %s", json.dumps(parsed, ensure_ascii=False))
     return parsed
+
+
+_START_PROMPT = """Lees un mensaje de WhatsApp que un cliente manda a una empresa de limpieza de España (sofás, sillones, sillas, colchones, alfombras, moquetas, placas solares, limpieza de fin de obra, chinches). Nunca le escribes: solo dices si con ese mensaje empieza a pedir presupuesto sin decir aún qué quiere limpiar.
+
+Responde SOLO en JSON: {"empieza": true o false}
+
+- true: pide presupuesto, precio o información de nuestros servicios en general, o quiere contratar uno, sin decir qué quiere limpiar ("me gustaría tener un presupuesto", "quería información", "quiero pedir un servicio", "me pasaron vuestro número, quería saber precios"); o pregunta qué necesitamos saber o que nos mande para darle el presupuesto, o cómo se pide ("¿qué necesitáis saber?", "¿qué datos os mando?", "¿cómo hago para pedir presupuesto?").
+- false: cualquier otra cosa: una pregunta concreta sobre un servicio, el proceso, los productos, el pago, la factura o la cita ("¿hacen factura?", "¿cuánto tarda en secarse?", "¿trabajan los sábados?"), un dato, un saludo, una despedida."""
+
+
+async def ai_asks_to_start(text: str) -> Optional[bool]:
+    """Whether the message asks for a quote or information without naming what to clean, or
+    what we need to know for one ("Me gustaría tener un presupuesto", "¿Qué necesitáis saber?")
+    - None without the AI. Raises Unavailable when the call fails: the local rules judge it."""
+    if _client is None:
+        return None
+    try:
+        response = await _client.chat.completions.create(
+            model=settings.openai_model,
+            messages=[
+                {"role": "system", "content": _START_PROMPT},
+                {"role": "user", "content": f"Mensaje del cliente: {text!r}"},
+            ],
+            response_format={"type": "json_object"},
+            timeout=20,
+            **_EFFORT,
+        )
+        parsed = json.loads(response.choices[0].message.content)
+    except Exception as exc:  # noqa: BLE001 - the local rules judge it instead
+        logger.error("OpenAI reading of a request's start failed, using local rules instead: %s", exc)
+        raise Unavailable(str(exc)) from exc
+    said = parsed.get("empieza") if isinstance(parsed, dict) else None
+    logger.info("OpenAI read %r as %s", text[:200], "the start of a request" if said is True else "not a request's start")
+    return said is True
 
 
 _STAFF_PRICE_PROMPT = """Lees un mensaje que una empresa de limpieza de España ha mandado por WhatsApp a un cliente que le pidió presupuesto. Nunca escribes a nadie: solo dices si en ese mensaje le da el precio de lo que pidió.

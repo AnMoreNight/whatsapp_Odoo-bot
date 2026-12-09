@@ -44,6 +44,7 @@ from app.intake import (
     apply_photo_readings,
     asks_for_quote,
     asks_to_start,
+    asks_to_start_loosely,
     describe_for_ai,
     extraction_from_ai,
     greeting_opener,
@@ -908,6 +909,15 @@ async def _answer_question(channel: Channel, conversation: Conversation, text: s
     if any(conversation.block(key) is None for key in services.detect_services(text)):
         if await _request_items(channel, conversation, text):
             return
+    if not conversation.has_request_with_staff() and await _asks_to_start(text):
+        # "Me gustaría tener un presupuesto", "¿Qué necesitáis saber?": not "no le he entendido" nor "lo
+        # consultaremos" - what to clean and where (client, 2026-12-08: "debería decir en qué ciudad está,
+        # qué desea lavar"); asked for, it's said again even if it was just asked
+        logger.info("[%s] %s asks how to get a quote: %s", channel.id, conversation.phone, text)
+        if not conversation.is_collecting():
+            conversation.start_intake()
+        _hold(channel, conversation, hello, force=True, full=True)
+        return
     if conversation.has_request_with_staff():
         # not a question we know - a detail, when they're free, something for the price: staff's
         logger.info("[%s] %s wrote something for staff (request with them): %s", channel.id, conversation.phone, text)
@@ -920,6 +930,18 @@ async def _answer_question(channel: Channel, conversation: Conversation, text: s
         _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, reply)))
     else:
         _send_reply(channel, conversation, _greeted(hello, FALLBACK_MESSAGE))
+
+
+async def _asks_to_start(text: str) -> bool:
+    """A request for a quote or information that names nothing to clean, or asking what we
+    need to know, worded beyond asks_to_start's words - "Me gustaría tener un presupuesto",
+    "¿Qué necesitáis saber?", "Me pasaron vuestro número, quería saber precios". Asked only
+    once no FAQ answer fits. The AI judges; without it, the local words (asks_to_start_loosely)."""
+    try:
+        said = await ai_match.ai_asks_to_start(text)
+    except ai_match.Unavailable:
+        said = None
+    return asks_to_start_loosely(text) if said is None else said
 
 
 async def _request_items(channel: Channel, conversation: Conversation, text: str) -> bool:
@@ -971,20 +993,22 @@ def _new_held() -> dict:
     """What's held for the customer's burst. "reply": a reply of the intake / courtesies was
     asked for (_hold) - not for an entry made only for the date step or a kept greeting."""
     return {"opener": "", "force": False, "photo": False, "fallback": None, "courtesy": None, "date_step": None,
-            "reply": False, "reminder": False, "unanswered": None, "go_ahead": None}
+            "reply": False, "reminder": False, "unanswered": None, "go_ahead": None, "full": False}
 
 
 def _hold(channel: Channel, conversation: Conversation, opener: str = "", force: bool = False,
           photo: bool = False, fallback: Optional[tuple] = None, courtesy: Optional[str] = None,
-          reminder: bool = False, unanswered: Optional[bool] = None, go_ahead: bool = False) -> None:
+          reminder: bool = False, unanswered: Optional[bool] = None, go_ahead: bool = False,
+          full: bool = False) -> None:
     """Hold the reply until the customer stops writing (_held), adding what this message
     brings to it: the opener (a greeting wins over any other, else the first one stays -
     "Un sofá" + "En Córdoba" is "Muy bien. ¿Nos podría mandar una foto...?"), whether the
     question is asked even if it was just asked (`force`), whether it
     answers photos (`photo`: the thanks, a photo of the wrong item, "la tendremos en
     cuenta"), what to say if nothing else is (`fallback`: (text, courtesy)), and the
-    courtesies to answer in one go (`courtesy`: "Gracias" + "Hasta luego").
-    REPLY_WAIT_SECONDS=0: said straight away."""
+    courtesies to answer in one go (`courtesy`: "Gracias" + "Hasta luego"). `full`: they
+    asked what we need ("¿Qué necesitáis saber?") - all of it, also what they've just read,
+    unless their message crossed it. REPLY_WAIT_SECONDS=0: said straight away."""
     held = _held.get(conversation.phone) if settings.reply_wait_seconds > 0 else None
     if held is None:
         held = _new_held()
@@ -995,6 +1019,7 @@ def _hold(channel: Channel, conversation: Conversation, opener: str = "", force:
     if opener and (not held["opener"] or (_greeting_in(opener) and not _greeting_in(held["opener"]))):
         held["opener"] = opener
     held["force"] |= force
+    held["full"] = held.get("full", False) or full
     held["photo"] |= photo
     held["reminder"] = held.get("reminder", False) or reminder
     if go_ahead:
@@ -1078,8 +1103,9 @@ def _say_held(channel: Channel, conversation: Conversation, held: dict) -> None:
     opener = held["opener"] or (_THANKS_OPENER if held["photo"] else "")
     if mismatch:  # "¡Gracias! Parece que nos ha enviado una foto de un sofá, pero ..."
         opener = lines(greeting, f"{_THANKS_OPENER} {mismatch}")
+    full = bool(mismatch) or (held.get("full", False) and not _crossed(conversation))
     _ask_now(channel, conversation, opener, force=held["force"] or bool(mismatch), after_photo=held["photo"],
-             full=bool(mismatch), reminder=held.get("reminder", False), unanswered=bool(held.get("unanswered")))
+             full=full, reminder=held.get("reminder", False), unanswered=bool(held.get("unanswered")))
 
 
 def _say_courtesy(channel: Channel, conversation: Conversation, held: dict, greeting: str) -> bool:
@@ -1394,8 +1420,10 @@ async def _handle_intake_reply(channel: Channel, conversation: Conversation, tex
         return False
     if says_dont_know(text):  # "No lo sé" to "¿Cuántos metros...?": not asked again, staff judge it
         changed = bool(mark_unknown(conversation)) or changed
-    if says_no_photo(text):  # "No tengo foto": to staff without it
-        changed = bool(mark_no_photo(conversation)) or changed
+    # "No puedo mandaros fotos": to staff without it - "De acuerdo." and what's still needed, else that
+    # the quote follows (client, 2026-12-08: "Tendría que contestar que en breve se le dará su presupuesto")
+    no_photo = _no_photo(conversation, text, extraction)
+    changed = no_photo or changed
 
     _remember_topic(conversation)
     if not changed and is_acknowledgement(text):
@@ -1410,9 +1438,15 @@ async def _handle_intake_reply(channel: Channel, conversation: Conversation, tex
     # "De acuerdo." and what we still need. Never the FAQ's "no le he entendido"
     still = next_question(conversation)
     unanswered = bool(waiting_for and still and waiting_for[0] == still[0])  # none of what we asked
-    opener = _opener(text, item_answer=item_answer, problem=problem) or (_NOTED_OPENER if unanswered else "")
+    opener = _opener(text, item_answer=item_answer, problem=problem) or (_NOTED_OPENER if unanswered or no_photo else "")
     _hold(channel, conversation, opener, force=True, unanswered=unanswered)
     return True
+
+
+def _no_photo(conversation: Conversation, text: str, extraction: Extraction) -> bool:
+    """They say they can't send the photo - the AI's reading, however it's put, or the local
+    words: the items still lacking one go to staff without it. True when that changed any."""
+    return (extraction.no_photo or says_no_photo(text)) and bool(mark_no_photo(conversation))
 
 
 async def _take_in_photo(channel: Channel, conversation: Conversation, message: dict,
@@ -1477,8 +1511,11 @@ async def _photo_reading(channel: Channel, image: dict, caption: str) -> Optiona
 
 async def _read_photo(conversation: Conversation, reading: asyncio.Task) -> None:
     """What the photo shows (AI), kept for the request and added to the details the
-    customer hasn't given."""
-    conversation.photo_readings.append(photo_reading_from_ai(await reading))
+    customer hasn't given - with which of their photos it is ("n"): one sent after we asked
+    again for one is taken as it is (intake.photo_need)."""
+    read = photo_reading_from_ai(await reading)
+    read["n"] = conversation.photos
+    conversation.photo_readings.append(read)
     apply_photo_readings(conversation)
 
 
@@ -1561,6 +1598,7 @@ async def _note_while_paused(channel: Channel, conversation: Conversation, messa
         else:
             return
         apply_extraction(conversation, extraction)
+        _no_photo(conversation, text, extraction)  # told staff they can't send it: not asked once the bot is back
         _remember_topic(conversation)
     elif kind in _PHOTO_TYPES:
         adding = conversation.is_with_staff()

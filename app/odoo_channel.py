@@ -57,16 +57,26 @@ def digits(phone: Optional[str]) -> str:
 
 
 def text_of(body: Optional[str]) -> str:
-    """A message's text from Odoo's HTML: line breaks kept, a link as its text."""
+    """A message's text from Odoo's HTML: line breaks kept, a link as its text, bold as
+    WhatsApp writes it (*bold*)."""
     text = re.sub(r"(?i)<br\s*/?>", "\n", body or "")
     text = re.sub(r"(?i)</p>\s*<p[^>]*>", "\n", text)
+    text = re.sub(r"(?i)<(?:b|strong)(?:\s[^>]*)?>|</(?:b|strong)>", "*", text)
     text = re.sub(r"<[^>]+>", "", text)
     return html.unescape(text).strip()
 
 
+# WhatsApp's *bold* as WhatsApp reads it: asterisks against the text, not inside a word ("3*2,5" isn't bold)
+_BOLD_RE = re.compile(r"(?<![\w*])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![\w*])")
+
+
 def html_of(text: str) -> str:
-    """The bot's reply as the HTML Odoo posts: its line breaks kept; *bold* goes as typed."""
-    return html.escape(text).replace("\n", "<br/>")
+    """The bot's reply as the HTML Odoo posts: its line breaks kept, and *bold* as HTML bold.
+    Odoo's WhatsApp window shows text as typed - "*Lavado Premium*" with its asterisks, never
+    bold (the client, 2026-12-09) - while <b> it shows bold; and Odoo turns <b> back into
+    *bold* in the WhatsApp message it sends (odoo.tools.html2plaintext), which the customer's
+    WhatsApp shows bold."""
+    return _BOLD_RE.sub(r"<b>\1</b>", html.escape(text)).replace("\n", "<br/>")
 
 
 def _utc(value: Optional[str]) -> Optional[float]:

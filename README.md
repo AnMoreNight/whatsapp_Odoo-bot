@@ -1321,6 +1321,59 @@ Checked by `tests/returning_customer_check.py` (18 scenarios, local rules). The 
 scenarios pass with the real AI. In a check of 18 first messages, the AI kept all 10 new
 customers new and recognised all 8 returning ones.
 
+## Photos that don't serve, no photo, and "¿qué necesitáis saber?" (2026-12-09)
+
+The client's notes on four chats from 2026-12-08, with screenshots:
+
+1. *"Cuando el cliente diga que no puede mandar foto, en ciertos casos como alfombras se le da
+   precio sin foto. Tendría que contestar que en breve se le dará su presupuesto."* "Son de lana
+   pero enrolladas así que no puedo mandaros fotos" got "Quedamos a la espera de la foto". The
+   no-photo check was a regex that didn't know "mandaros".
+2. *"Igualmente debería decir en qué ciudad está, qué desea lavar."* "Hola, me gustaría tener un
+   presupuesto" + "¿Qué necesitáis saber?" got "Disculpe, no le he entendido bien" and "Lo
+   consultaremos". Detecting a request's start used a closed list of words ("tener" wasn't in it).
+3. *"El cliente dijo dos sofás. Solo ha mandado una foto. Hay que preguntar si los dos sofás son
+   iguales o no."*
+4. *"…en la foto que ha mandado no se ve el sofá completo. Debe de pedir foto de los dos sofás y que
+   se vea sofá completo para ver las dimensiones."*
+
+**What changed:**
+
+- **The photo reading says whether the photo serves.** For each item, the AI now reports how many
+  of it the photo shows, and how many of those it sees whole: end to end, with nothing cut off by
+  the frame and not so covered that its size or shape can't be told. Cushions or a blanket on it
+  don't count against it. The AI also flags a photo that is too dark or blurry (`enteros`,
+  `problema`). `intake.photo_need` turns that into what's still lacking for each item:
+
+| What the photos show | The bot asks |
+|---|---|
+| one sofa, cut off or covered | "¿Nos podría mandar otra foto donde se vea el sofá completo, para ver bien las dimensiones y el nivel de suciedad?" |
+| "dos sofás", the photo cuts them off | "¿Nos podría mandar fotos de los dos sofás, donde se vean completos, para ver bien…?" |
+| too dark / blurry | "¿Nos podría mandar otra foto con más luz, / más nítida, donde se vea el sofá completo…?" |
+| "dos sofás", one whole in the photos | "¿Los dos sofás son iguales?" A yes is enough (the card says "todos iguales"). A no gets "¿Nos podría mandar también una foto del otro sofá?" ("…de la otra alfombra", "…fotos de las otras cinco sillas") |
+| something else (a mattress for the sofa) | as before: "Parece que nos ha enviado una foto de un colchón, pero…" |
+
+  A photo is asked for again **once**. One sent after that is taken as it is: staff judge it, and
+  the card says what's lacking ("las fotos no lo muestran completo", "las fotos muestran 1 de 2;
+  no son todos iguales"). "¿…son iguales?" is the yes/no detail `same` in `services.json`, and
+  `unit_label` / `plural_label` word these questions. Photos the AI can't read count as before.
+  The rule covers the five items that need a photo: sofa, armchair, chairs, mattress and rug.
+- **"No puedo mandaros fotos", however it's put**, is read by the AI (`sin_foto`), with a wider
+  regex as the fallback. The bot replies "De acuerdo." and asks only what's still missing (for a
+  rug, the client's stains / urine question). With nothing missing, it says "Muchas gracias. En
+  breve le daremos su presupuesto personalizado." Staff get it marked "sin foto".
+- **A request for a quote that names nothing**, worded in any way: "Me gustaría tener un
+  presupuesto", "¿Qué necesitáis saber?", "Me pasaron vuestro número, quería saber precios". When
+  no FAQ answer fits, the AI judges whether the message starts a request
+  (`ai_match.ai_asks_to_start`). Without the AI, a word for a quote or information decides
+  (`intake.asks_to_start_loosely`). The bot replies "Buenas noches, / ¿Qué desea lavar? / ¿En qué
+  ciudad se encuentra?". Two messages sent together get one reply. Asked again after reading the
+  questions, it says them again.
+
+Checked by `tests/photo_feedback_check.py` (12 scenarios, local rules, the AI's photo readings
+faked). The client's four chats were also replayed with the real AI. The photos for that were cut
+out of the screenshots, plus public sofa photos for the whole, dark and two-sofa cases.
+
 ## Known limits of this version
 
 - Conversation state and seen-message ids live in a local SQLite file, which assumes one server process. Running several workers would need a shared database (e.g. PostgreSQL) and a shared per-customer lock.
@@ -1331,7 +1384,8 @@ customers new and recognised all 8 returning ones.
 - The local reader (no AI) only understands what's stated outright or answers our own question: a free-text detail (colour, measurements) takes whatever the reply says. Staff see it as typed on the card; with the AI on, this doesn't arise.
 - The price is read from staff's text message: a price sent as a photo, PDF or voice note isn't read (the request stays in price review). The customer's yes to it still counts once they come back to it (see "Customers who come back"). The appointment isn't recorded yet (next steps).
 - What the customer and staff said before the bot was connected isn't available to it (WhatsApp shares a chat's history only once, when the number is connected). A customer who comes back to that is recognised by what they write, and staff are told to look at the chat.
-- Tests: `python tests/smoke_360dialog_check.py`, `python tests/returning_customer_check.py`, `python tests/odoo_number_check.py` (local rules, Odoo faked, nothing sent). They aren't needed on the server.
+- Two photos of the same sofa from different angles, both whole, count as two sofas shown: each photo is read on its own. Staff see every photo.
+- Tests: `python tests/smoke_360dialog_check.py`, `python tests/returning_customer_check.py`, `python tests/photo_feedback_check.py`, `python tests/odoo_number_check.py` (local rules, Odoo faked, nothing sent). They aren't needed on the server.
 
 ## Odoo
 
@@ -1374,7 +1428,10 @@ app:
   customer message;
 - its replies are posted into the customer's WhatsApp chat in Odoo
   (`discuss.channel.message_post`), and Odoo sends them: staff see the whole
-  conversation, the bot's replies included (under the API key's user, "Sr Cleaner");
+  conversation, the bot's replies included (under the API key's user, "Sr Cleaner").
+  WhatsApp's `*bold*` (the method texts) is posted as HTML bold: Odoo's window shows
+  asterisks as typed and never bold (client, 2026-12-09), and Odoo turns `<b>` back into
+  `*bold*` in the message it sends;
 - an outgoing message the bot didn't post is staff writing from Odoo: the bot pauses
   for that customer, reads the price, and `/bot` hands the chat back - as with a message
   from the WhatsApp Business App;
