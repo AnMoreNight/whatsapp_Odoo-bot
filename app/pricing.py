@@ -213,6 +213,10 @@ def estimate(conversation, zone: Optional[str] = None, zone_adjustment: float = 
         service = services.get(block.service)
         rules = _PRICING["services"][block.service]
         values = block.values
+        if service.handover:  # a specialist's: it isn't in this price, nor keeps the rest from having one
+            if len(conversation.services) == 1:
+                missing.append(f"{service.label}: se presupuesta a mano")
+            continue
         quantity = values.get("quantity") if isinstance(values.get("quantity"), int) else 1
         line = {"service": service.key, "label": rules.get("unit", service.label), "quantity": quantity,
                 "item": None, "unit_price": None, "unit_price_max": None, "surcharges": [],
@@ -318,6 +322,8 @@ def estimate(conversation, zone: Optional[str] = None, zone_adjustment: float = 
         adjusted = sum(a["amount"] for a in adjustments)
         low = round(sum(line["amount"] for line in lines) + adjusted, 2)
         high = round(sum(line["amount_max"] or line["amount"] for line in lines) + adjusted, 2)
+        if any(block.service == services.OTHER for block in conversation.services):
+            to_check.insert(0, f"{services.get(services.OTHER).label}: no está incluido en el precio sugerido")
     return {
         "zone": zone,  # whose tariff the prices are
         "currency": _PRICE_LIST.get("currency", "EUR"),

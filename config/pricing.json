@@ -76,7 +76,9 @@
     "bedbugs": {"unit": "tratamiento de chinches", "manual": true,
                 "_source": "casos sensibles o dudosos pasan a revisión humana (client_reference.json: service_data.bedbugs)"},
     "solar_panels": {"unit": "limpieza de placas solares", "manual": true,
-                     "_source": "no pricing rules received yet (cantidad/superficie, accesibilidad)"}
+                     "_source": "no pricing rules received yet (cantidad/superficie, accesibilidad)"},
+    "other": {"unit": "otro trabajo", "manual": true,
+              "_source": "work the bot doesn't handle: a specialist talks to the customer (client_reference.json: wording.rules, 2026-12-10)"}
   },
   "multi_item_discount": {
     "item": "descuento_varios",

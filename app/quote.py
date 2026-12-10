@@ -32,8 +32,11 @@ def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
     estimate = pricing.estimate(conversation, location.zone, location.adjustment)
 
     review = locations.review_notes(location)
+    if intake.handed_over(conversation):  # first: what staff have to do about this one
+        review.insert(0, f"{services.get(services.OTHER).label}: lo lleva un especialista, no el bot - escríbanle desde su chat")
     if location.main_city is False and sum(line["quantity"] for line in estimate["lines"]) == 1 \
-            and not any(services.get(b.service).human_review for b in conversation.services):  # a treatment isn't "una cosa a lavar"
+            and not any(services.get(b.service).human_review or services.get(b.service).handover
+                        for b in conversation.services):  # a treatment isn't "una cosa a lavar"
         # the price sheet: "a algunas ciudades si es solo una cosa a lavar de poco importe no nos desplazamos"
         review.append("un solo artículo fuera de la ciudad principal - confirmar que se va por una sola cosa")
     blocks = []
@@ -81,14 +84,12 @@ def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
         "created_at": now,
         "updated_at": now,
         "customer": {"phone": conversation.phone, "name": conversation.name, "channels": conversation.channels},
-        # "from": the place is what we knew of them (their last request, their Odoo contact) - not asked
-        "location": {"city": conversation.city, "postal_code": conversation.postal_code,
-                     "in_main_city": conversation.in_main_city, "address": conversation.address,
-                     "from": conversation.place_from, **location.to_dict()},
+        "location": _place(conversation, location),
         "when_needed": conversation.when_needed,
         "services": blocks,
         "photos": conversation.photos,
         "photo_readings": list(conversation.photo_readings),
+        "files": [f["name"] for f in conversation.files],  # not photos (a PDF): staff open them in the chat
         "human_review": review,
         "estimate": estimate,
         "price": {
@@ -106,6 +107,22 @@ def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
         "faq_interruptions": conversation.faq_interruptions,
         "business": _is_business(conversation),  # a company's request: a CRM lead in Odoo too
     }
+
+
+def _place(conversation: Conversation, location: locations.Location) -> dict:
+    """Where they are, as the record has it - "from": it's what we knew of them (their last
+    request, their Odoo contact), not asked."""
+    return {"city": conversation.city, "postal_code": conversation.postal_code,
+            "in_main_city": conversation.in_main_city, "address": conversation.address,
+            "from": conversation.place_from, **location.to_dict()}
+
+
+def place_given(request: dict, conversation: Conversation) -> None:
+    """Where they are, said once staff have the request: work for a specialist goes to them
+    without it being asked."""
+    request["location"] = _place(conversation, locations.resolve(conversation.city, conversation.postal_code,
+                                                                 conversation.province_hint))
+    request["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
 
 
 CHAT_ORIGIN = "chat"
@@ -129,6 +146,12 @@ def is_from_chat(request: dict) -> bool:
     return request.get("origin") == CHAT_ORIGIN
 
 
+def is_specialists(request: dict) -> bool:
+    """Only work the bot doesn't handle (services.OTHER): the customer was told a specialist
+    would write to them - nothing here to say its price from."""
+    return bool(request["services"]) and all(block["service"] == services.OTHER for block in request["services"])
+
+
 def _is_business(conversation: Conversation) -> bool:
     """A company asking (the client wants those followed up in the CRM): they said so
     ("somos una empresa", "para la oficina", a hotel), or what they ask for is a
@@ -148,12 +171,14 @@ def amend(previous: dict, added: dict, adding_since: Optional[float] = None) -> 
     filled in kept, the photos of both, and which items are new - the card says so.
     An item added after staff sent the price needs a new price: back to price review -
     unless staff priced it already while it was being added ("Con el colchón serían 190 €
-    en total"). What was asked or said about the date (when_asked, date_requested, the day
-    staff gave) stays."""
+    en total"), or it's work a specialist takes apart (services.OTHER): the price they were
+    sent still stands. What was asked or said about the date (when_asked, date_requested, the
+    day staff gave) stays."""
     known = {b["service"] for b in previous["services"]}
     new_items = [b["label"] for b in added["services"] if b["service"] not in known]
     priced_since = bool(adding_since and (previous["price"].get("approved_ts") or 0) > adding_since)
-    repriced = bool(new_items) and previous["status"] != "pending_price_review" and not priced_since
+    repriced = any(b["service"] not in known | {services.OTHER} for b in added["services"]) \
+        and previous["status"] != "pending_price_review" and not priced_since
     if is_from_chat(previous):  # what they talked about before is still in the chat
         added = {**added, "origin": CHAT_ORIGIN, "first_message": previous.get("first_message"),
                  "human_review": [CHAT_REVIEW] + added["human_review"]}
@@ -164,6 +189,7 @@ def amend(previous: dict, added: dict, adding_since: Optional[float] = None) -> 
         "created_at": previous["created_at"],
         "photos": previous["photos"] + added["photos"],
         "photo_readings": previous["photo_readings"] + added["photo_readings"],
+        "files": previous.get("files", []) + added["files"],
         "price": {**previous["price"], "suggested": added["price"]["suggested"],
                   "suggested_max": added["price"]["suggested_max"]},
         "customer_response": dict(added["customer_response"]) if repriced else previous["customer_response"],
@@ -174,6 +200,12 @@ def amend(previous: dict, added: dict, adding_since: Optional[float] = None) -> 
         "process_info_sent": list(previous.get("process_info_sent", [])),  # the process message isn't sent twice
         **({"odoo": previous["odoo"]} if previous.get("odoo") else {}),  # same contact, same to-do (app/odoo_sync.py)
     }
+
+
+def add_file(request: dict, name: str) -> None:
+    """A file that isn't a photo, sent once staff have the request - they open it in the chat."""
+    request.setdefault("files", []).append(name)
+    request["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def add_photo(request: dict, reading: dict) -> None:
@@ -285,6 +317,8 @@ def card_fields(request: dict) -> List[Tuple[str, str, List[str]]]:
         photos = "las del chat, si las mandó" if not request["photos"] else photos
         if not added:  # an item added since was collected as usual: its estimate counts
             price, priced = "no calculado - lo hablaron en el chat", []
+    if request.get("files"):  # not photos: the bot didn't open them
+        photos += f"; sin abrir, en el chat: {', '.join(request['files'])}"
     return [
         ("Cliente", f"{customer['name'] or '-'} (+{customer['phone']})", []),
         ("Ciudad", f"{where} - {_tariff(zone)}{address}", []),

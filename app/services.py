@@ -59,6 +59,8 @@ class Service:
     photo_label: str = ""  # what a photo of it shows ("una obra"), when a_label doesn't fit "una foto de ..."
     unit_label: str = ""  # one of them, no article: "sofá", "silla" - "del otro sofá"
     plural_label: str = ""  # several, no article: "sofás", "sillas" - "¿Los dos sofás son iguales?"
+    handover: bool = False  # work the bot doesn't handle itself ("otro trabajo": windows, an oven...) - staff take it (OTHER)
+    whole_place: bool = False  # the job takes in the whole place: windows or curtains named with it are part of it, not OTHER
 
     @property
     def masculine(self) -> bool:
@@ -122,6 +124,7 @@ def _load() -> Dict[str, Service]:
             a_label=entry["a_label"], the_label=entry["the_label"],
             photo_label=entry.get("photo_label") or entry["a_label"],
             unit_label=entry.get("unit_label") or entry["label"], plural_label=entry.get("plural_label", ""),
+            handover=entry.get("handover", False), whole_place=entry.get("whole_place", False),
         )
         if catalog[key].the_label.split(" ")[0] not in ("el", "la", "los", "las"):
             raise RuntimeError(f"services.json: {key}.the_label must open with el/la/los/las - replies agree with it")
@@ -131,10 +134,14 @@ def _load() -> Dict[str, Service]:
             # several of them, fewer in the photos: "¿Los dos sofás son iguales?" (app/intake.py photo_need)
             raise RuntimeError(f"services.json: {key} needs a photo and has a quantity - it needs 'plural_label' "
                                f"and a yes/no detail 'same'")
+    handed = [s for s in catalog.values() if s.handover]
+    if len(handed) != 1 or set(handed[0].details) != {"what"} or handed[0].patterns or handed[0].ask:
+        raise RuntimeError("services.json: one entry is 'handover' - with only the detail 'what', no patterns and nothing to ask")
     return catalog
 
 
 SERVICES = _load()
+OTHER = next(key for key, service in SERVICES.items() if service.handover)  # work outside the catalogue
 
 
 def _load_process_info() -> List[Tuple[str, Tuple[str, ...], str]]:
@@ -433,6 +440,26 @@ def stated_values(service_key: str, text: str) -> Dict[str, Any]:
     return found
 
 
+_SMALL_WORDS = {"el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "y", "e", "mi", "mis", "su", "sus", "a",
+                "al", "en", "con", "para", "por", "tambien", "ademas", "limpiar", "limpieza", "lavar", "lavado"}
+
+
+def says_already(known: Optional[str], said: str) -> bool:
+    """`known` has everything `said` says: "las ventanas" after "6 ventanas, el horno y la nevera".
+    A "limpieza" alone says nothing new."""
+    return {_stem(w) for w in _words(said) if w not in _SMALL_WORDS} <= {_stem(w) for w in _words(known or "")}
+
+
+def add_said(known: Optional[str], said: str) -> str:
+    """Work outside the catalogue (OTHER "what"), told in pieces: "6 ventanas", then "y el horno"
+    -> "6 ventanas; el horno" - what was said before isn't replaced, nor said twice."""
+    if not known or says_already(said, known):
+        return said
+    if says_already(known, said):
+        return known
+    return f"{known}; {re.sub(r'^(?:y|e|tambi[eé]n|adem[aá]s)[ ,]+', '', said, flags=re.IGNORECASE)}"[:400]
+
+
 def numbers_in(text: str) -> List[int]:
     """The numbers a reply gives, in order - digits and number words, not "un"/"una"
     (the article): "Unos 90 metros, tres habitaciones, en 2" -> [90, 3, 2]."""
@@ -576,6 +603,8 @@ def photo_catalog_for_prompt() -> str:
     photo shows) with only the details a photo can show."""
     lines = []
     for service in SERVICES.values():
+        if service.handover:  # what a photo shows that isn't on the list isn't an item
+            continue
         details = [_described(d) for d in service.details.values() if d.from_photo]
         lines.append(f"- {service.key}: {service.label}" + (" — " + "; ".join(details) if details else ""))
     return "\n".join(lines)

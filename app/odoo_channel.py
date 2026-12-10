@@ -201,7 +201,7 @@ async def _incoming(channel: Channel, handle_message: MessageHandler) -> None:
                                                  fields=["body", "attachment_ids", "res_id", "author_id"]) or []}
     attachment_ids = [a for m in mails.values() for a in m.get("attachment_ids") or []]
     attachments = {a["id"]: a for a in (await odoo.call("ir.attachment", "read", ids=attachment_ids,
-                                                        fields=["mimetype"]) or [] if attachment_ids else [])}
+                                                        fields=["mimetype", "name"]) or [] if attachment_ids else [])}
     for row in rows:
         store.set_state(_key(channel, "inbound"), str(row["id"]))  # read once, whatever happens next
         customer = digits(row.get("mobile_number"))
@@ -228,6 +228,8 @@ def _messages(row: dict, customer: str, mail: dict, attachments: Dict[int, dict]
         mime = (attachments.get(attachment) or {}).get("mimetype") or "application/octet-stream"
         kind = next((k for k in ("image", "video", "audio") if mime.startswith(k + "/")), "document")
         media = {"id": f"odoo:{attachment}", "mime_type": mime}
+        if kind == "document":  # its name says whether it's a CV (app/jobs.py)
+            media["filename"] = (attachments.get(attachment) or {}).get("name") or ""
         if text and index == 0:
             media["caption"] = text
         found.append({**base, "id": f"odoo-{row['id']}-{attachment}", "type": kind, kind: media})

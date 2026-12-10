@@ -124,6 +124,59 @@ def mentions_business(text: str) -> bool:
     return bool(_BUSINESS_RE.search(_plain(text)))
 
 
+# work outside the catalogue, for when the AI can't tell it ("servicio": "other"): a cleaning verb and, right after
+# it or further on in its list, something we have no entry for - "limpiar: 6 ventanas, ... y el horno", "el sofá y la
+# cocina". Not where an item is ("el sofá de la cocina", "limpieza en casa")
+_DETERMINERS = (r"(?:(?:el|la|los|las|un|una|unos|unas|mi|mis|su|sus|nuestra|nuestro|toda|todo|todas|todos|varias|varios|"
+                r"\d+|dos|tres|cuatro|cinco|seis|siete|ocho|diez)\s+)*")
+_OTHER_THINGS = (r"(?:ventan\w+|cristal(?:es|eras?)?|persianas?|cortinas?|estor(?:es)?|toldos?|muebles|cocinas?|hornos?|"
+                 r"neveras?|frigorificos?|campanas?|electrodomesticos|banos?|azulejos|suelos?|parquet|escaleras?|portal(?:es)?|"
+                 r"garajes?|trasteros?|fachadas?|piscinas?|jardin(?:es)?|coches?|furgonetas?|autocaravanas?|casas?|pisos?|"
+                 r"apartamentos?|viviendas?|chalets?|oficinas?|locales|local|naves?|lamparas?|paredes)\b"
+                 r"(?!\s+(?:es|esta|estan|son|tiene|tienen|queda|donde|que)\b)")  # "limpiar el sofá, el piso es un tercero"
+_OTHER_CLEANING_RE = re.compile(
+    rf"\b(?:limpi(?:ar\w*|en?|an?|ais|amos|eza|ezas)|lav(?:ar\w*|en?|an?|ais|ado))\b(?:(?:\s+(?:a fondo|general|completa|integral|tambien|"
+    rf"ademas|de|del))*|[^.?!\n]*?(?:,|:|\by|\be|\bmas))\s*(?P<what>{_DETERMINERS}{_OTHER_THINGS}[^.?!\n]*)")
+# other trades, asked of us ("¿tapizan sofás?", "¿cuánto cuesta tapizar...?" - not "antes de tapizarlo me gustaría
+# limpiarlo", "queda pintar"), and pests named with none of ours ("¿son chinches o pulgas?" is about bedbugs)
+_OTHER_TRADE_RE = re.compile(
+    r"(?:\b(?:quiero|queria|quisiera|queremos|necesito|necesitamos|me gustaria|cuesta|costaria|vale|cobran|cobrais|pueden|"
+    r"podeis|podrian|podriais|precio|presupuesto)(?: de| por| para)? |\b(?=(?:tapizan|tapizais|pintan|pintais|pulen|pulis|"
+    r"fumigan|fumigais)\b))(?P<what>(?:tapiz|retapiz|pint|puli|pule|abrillant|desatasc|fumig)\w+\b[^.?!\n]*)")
+_OTHER_PESTS_RE = re.compile(r"\b(?P<what>(?:cucarachas?|pulgas|hormigas|ratones|ratas|termitas|carcoma|avispas|garrapatas)\b[^.?!\n]*)")
+
+
+def other_work(text: str) -> Optional[str]:
+    """The work outside the catalogue a message asks for, in the customer's words, by the words
+    above - None when it asks for none. An item of ours named after it isn't part of it."""
+    folded = "".join(unicodedata.normalize("NFKD", c)[:1].lower()[:1] or c for c in text)  # as long as `text`
+    ours = services.detect_services(text)
+    found = None if any(services.get(key).whole_place for key in ours) else _OTHER_CLEANING_RE.search(folded)
+    cut = [start for start, _ in services.mentions(text)] if found else []
+    if not found:
+        found = _OTHER_TRADE_RE.search(folded) or (None if ours else _OTHER_PESTS_RE.search(folded))
+    if not found:
+        return None
+    start = found.start("what")
+    end = min([found.end("what")] + [at for at in cut if at > start])
+    return re.sub(r"(?:[\s,;:]|\by|\be|\b(?:un|una|unos|unas|el|la|los|las|mi|mis)|\d+)+$", "", text[start:end]).strip()[:200] or None
+
+
+def settle_other_work(conversation: Conversation, extraction: "Extraction", text: str) -> None:
+    """Work outside the catalogue named in a job that takes in the whole place (services.json
+    "whole_place": the windows in an end-of-works cleaning, the curtains the bugs are in) is
+    part of that job: a note on it, not something for a specialist."""
+    what = extraction.services.get(services.OTHER, {}).get("what")
+    collecting = [b.service for b in conversation.services] if conversation.is_collecting() else []
+    whole = next((key for key in [*extraction.services, *services.detect_services(text), *collecting]
+                  if services.get(key).whole_place), None)
+    if what and whole:
+        del extraction.services[services.OTHER]
+        extraction.services.setdefault(whole, {})
+        if not services.says_already(extraction.notes.get(whole), what):
+            extraction.notes[whole] = "; ".join(filter(None, [extraction.notes.get(whole), what]))[:300]
+
+
 _START_WORDS = frozenset("""
     hola buenas buenos buen dia dias tardes noches muy que tal queria quisiera quiero queriamos me nos gustaria
     podrian podria pueden puede podeis pedir pedirles solicitar hacer saber consultar preguntar informacion info
@@ -374,10 +427,24 @@ def _missing(conversation: Conversation, block: ServiceBlock) -> List[str]:
     return missing
 
 
+def asked_about(conversation: Conversation) -> List[ServiceBlock]:
+    """The items being collected that the bot asks about itself - not work it hands to a
+    specialist (services.OTHER)."""
+    return [b for b in conversation.open_blocks() if not services.get(b.service).handover]
+
+
+def handed_over(conversation: Conversation) -> List[ServiceBlock]:
+    """The work outside the catalogue they've asked for that staff don't have yet."""
+    return [b for b in conversation.open_blocks() if services.get(b.service).handover]
+
+
 def next_question(conversation: Conversation) -> Optional[Tuple[str, List[List[str]]]]:
     """The next thing to ask - only what's still missing, one group of details
     per service - and the [service, detail] pairs it asks for. None once
-    everything needed to quote is in."""
+    everything needed to quote is in - or when all that's open is work the bot doesn't handle
+    (services.OTHER): a specialist takes it from there."""
+    if conversation.open_blocks() and not asked_about(conversation):
+        return None
     parts, asking = [], []
     if not conversation.services:
         parts.append(ITEM_QUESTION)
@@ -598,6 +665,7 @@ class Extraction:
     unknown: Dict[str, List[str]] = field(default_factory=dict)  # service -> details said but not settled ("de matrimonio")
     declined: List[str] = field(default_factory=list)  # services they say they don't want ("no quiero limpiar el colchón")
     no_photo: bool = False  # they say they can't send a photo ("no puedo mandaros fotos") - the AI's reading
+    job: bool = False  # they're looking for work with us, not for a cleaning (app/jobs.py)
 
 
 def apply_extraction(conversation: Conversation, extraction: Extraction, add_services: bool = True) -> bool:
@@ -635,6 +703,8 @@ def apply_extraction(conversation: Conversation, extraction: Extraction, add_ser
             changed = True
         block.named_by_photo = False
         for detail, value in values.items():
+            if key == services.OTHER:  # "6 ventanas", then "y el horno": both
+                value = services.add_said(block.values.get(detail), value)
             if block.values.get(detail) != value:
                 block.values[detail] = value
                 if detail in block.from_photo:
@@ -663,9 +733,12 @@ def apply_photo_readings(conversation: Conversation) -> bool:
     """What the customer's photos show fills in the details they haven't given -
     their own words always win. When they haven't said what they want cleaned and
     their photos show just one thing, that's it - also one thing besides what staff
-    already have (a photo of a mattress after the sofa's request). True if anything was added."""
+    already have (a photo of a mattress after the sofa's request). Not when all staff have is
+    work for a specialist (services.OTHER): a photo of the kitchen is of that, not of the
+    chairs in it. True if anything was added."""
     changed = False
-    if not conversation.open_blocks():
+    specialists = bool(conversation.services) and all(services.get(b.service).handover for b in conversation.services)
+    if not conversation.open_blocks() and not specialists:
         shown = {item["service"] for reading in conversation.photo_readings for item in reading["items"]}
         shown -= {b.service for b in conversation.services}
         if len(shown) == 1:
@@ -702,7 +775,8 @@ def _mentioned_in(value: str, text: str) -> bool:
 def extraction_from_ai(parsed: dict, text: str) -> Extraction:
     """The AI's answer, checked against the catalog - unknown services/details,
     badly typed values, and a city the customer didn't actually write are dropped."""
-    extraction = Extraction(question=parsed.get("pregunta") is True, no_photo=parsed.get("sin_foto") is True)
+    extraction = Extraction(question=parsed.get("pregunta") is True, no_photo=parsed.get("sin_foto") is True,
+                            job=parsed.get("empleo") is True)
     city = parsed.get("ciudad")
     if isinstance(city, str) and _mentioned_in(city, text):
         extraction.city = city.strip()
@@ -732,6 +806,8 @@ def extraction_from_ai(parsed: dict, text: str) -> Extraction:
             cleaned = services.clean_value(detail, value)
             if cleaned is not None:
                 values[key] = cleaned
+        if service.handover and not values:  # the AI didn't put it in words: the customer's message
+            values["what"] = text.strip()[:200]
         found.setdefault(service.key, []).append(values)
         if isinstance(item.get("notas"), str) and item["notas"].strip():
             note = item["notas"].strip()[:300]
@@ -752,6 +828,10 @@ def _one_item(service_key: str, entries: List[Dict[str, Any]]) -> Tuple[Dict[str
         return entries[0], None
     service = services.get(service_key)
     merged: Dict[str, Any] = {}
+    if service.handover:  # "las ventanas" and "el horno" as two entries: one piece of work each, all of it theirs
+        for entry in entries:
+            merged["what"] = services.add_said(merged.get("what"), entry.get("what") or "")
+        return merged, None
     for entry in entries:
         for key, value in entry.items():
             merged.setdefault(key, value)
@@ -775,7 +855,7 @@ def photo_reading_from_ai(parsed: Optional[dict]) -> dict:
     items: Dict[str, Dict[str, Any]] = {}
     counts: Dict[str, List[int]] = {}  # service -> [units, of those whole], over its entries
     for item in parsed.get("articulos") or []:
-        if not isinstance(item, dict) or item.get("servicio") not in services.SERVICES:
+        if not isinstance(item, dict) or item.get("servicio") not in services.SERVICES or item["servicio"] == services.OTHER:
             continue
         service = services.get(item["servicio"])
         values = items.setdefault(service.key, {})
@@ -1247,13 +1327,17 @@ def read_locally(text: str, conversation: Conversation) -> Extraction:
     values that fit a detail are stored - raw words never go into a number, yes/no
     or choice; a reply that answers nothing leaves the question open."""
     extraction = Extraction(question="?" in text)
-    named = [key for key in services.detect_services(text) if key not in services.pest_places(text)]
+    other = other_work(text)  # "limpiar 6 ventanas": a specialist's - and so is the sofa in "tapizar un sofá"
+    named = [key for key in services.detect_services(text)
+             if key not in services.pest_places(text) and key not in services.detect_services(other or "")]
     extraction.declined = services.declined(text)
     for key in named:
         values = extraction.services.setdefault(key, {})
         quantity = services.quantity_before(text, key)
         if quantity and "quantity" in services.get(key).details:
             values["quantity"] = quantity
+    if other:
+        extraction.services[services.OTHER] = {"what": other}
 
     city, rest = None, text
     town_asked = _town_asked(conversation)
@@ -1364,5 +1448,9 @@ def describe_for_ai(conversation: Conversation) -> str:
         known = ", ".join(f"{k}={v}" for k, v in block.values.items()) or "sin datos aún"
         parts.append(f"{block.service} ({known})")
     services_text = "; ".join(parts) or "ninguno"
-    return (f"Servicios en curso: {services_text}. Ciudad: {conversation.city or 'desconocida'}. "
-            f"Para cuándo: {conversation.when_needed or 'desconocido'}.")
+    # the same before and after their message starts a request (Conversation.start_intake): it's read once
+    known = None if conversation.city or conversation.postal_code else conversation.known_place()
+    city = conversation.city or (known or {}).get("city")
+    when = conversation.when_needed if conversation.stage != "idle" else None
+    return (f"Servicios en curso: {services_text}. Ciudad: {city or 'desconocida'}. "
+            f"Para cuándo: {when or 'desconocido'}.")

@@ -33,13 +33,15 @@ Human reply from the Business App ───────┘ (arrives as a separat
 - `app/faq.py` / `faq_data/*.json` — matches text to an answer (one JSON file per service: chinches, colchones, alfombras/moquetas, sofás; `general.json` for company-wide questions).
 - `app/topic.py` — spots which FAQ topic a message names, so a generic follow-up resolves against the right one (the topic itself is remembered on the conversation).
 - `app/ai_match.py` — optional OpenAI classifier: picks an FAQ entry when the fuzzy matcher can't or isn't sure, reads the services/details/city a customer's message gives us, and what their photo shows (see below). Never writes a message itself, never sets a price.
+- `app/jobs.py` — people who write looking for work, not for a cleaning: they're told where to send their CV and asked nothing (see "People looking for work, and work for a specialist" below).
 - `app/intake.py` — greeting + the intake: works out what's still missing for each requested service and asks for it (see "Intake" and "Services and details" below).
 
 ## Services and details (Phase 3 foundation)
 
 `config/services.json` lists every service the bot can take a request for -
 sofá, sillón, sillas, colchón, alfombra, moqueta, limpieza de fin de obra,
-chinches, placas solares - with the details each one needs. Adding a service
+chinches, placas solares - with the details each one needs, plus `other` for work
+the bot doesn't handle, which goes to a specialist. Adding a service
 or a detail is an edit to that file, no code change; the bot checks it at
 startup and refuses to start if, say, a required detail is never asked.
 
@@ -65,7 +67,7 @@ startup and refuses to start if, say, a required detail is never asked.
 - Several services in one conversation each get their own block ("un sofá,
   seis sillas y dos colchones" → sofa, chairs ×6, mattresses ×2), each asked
   only for what it's missing.
-- Types: `photo` (satisfied by any photo/video/file received), `integer`,
+- Types: `photo` (satisfied by any photo or video received), `integer`,
   `number`, `boolean`, `text`, `choice` (`choices` guide the AI - the mattress
   sizes 90/105/135/150/180, rug materials...; an answer outside them is kept
   as typed and flagged on the summary card).
@@ -306,10 +308,11 @@ Then:
 - text sent with the photo (a caption, "este es el sofá, estoy en Écija") is
   read like a message.
 
-Only images are read - videos and documents still just count as received. A
-photo that can't be downloaded or read (the Sandbox doesn't serve media) just
-counts as received, as before, and the card says to look at it in the chat. A
-photo takes ~5-10 s to read, so the "¡Gracias!" after it comes that much later.
+Only images are read: a video just counts as received, and a file that isn't a
+photo (a PDF) doesn't count as one. A photo that can't be downloaded or read (the
+Sandbox doesn't serve media) just counts as received, as before, and the card says
+to look at it in the chat. A photo takes ~30 s to read, so the "¡Gracias!" after it
+comes that much later.
 The photos are sent to OpenAI; `PHOTO_ANALYSIS=false` in `.env` turns reading
 off (photos then only count as received).
 
@@ -449,7 +452,8 @@ in `client_reference.json` → `pending`):
 - to confirm: Sevilla's sillón individual is 70 € on the sheet, 60 € in Córdoba and Málaga (and 60 € in the real Alcalá de Guadaíra conversation);
 - whether they agree to customers' photos being sent to OpenAI to read them (GDPR) - `PHOTO_ANALYSIS=false` turns it off;
 - which municipalities get the "+10/20 €" wealthy-town adjustment (`adjustments` in `config/zones.json`);
-- whether awnings (toldos) are in scope;
+- whether awnings (toldos) are in scope (until then they go to a specialist);
+- whether "que no sea limpieza de tapicería" (2026-12-10) means any work without its own entry, as it's built;
 - postal-code data: no Ceuta, Melilla or Navarra; for Cantabria only Santander, Torrelavega and Castro-Urdiales (other Cantabrian towns resolve by postal code or the AI's province); only the main towns of each province (37 in Sevilla, 35 in Córdoba, 22 in Málaga); "Cabanillas de la Sierra" appears under both Cáceres (10134) and Madrid (28721), so it's treated as ambiguous.
 
 ## AI fallback matching (optional)
@@ -494,28 +498,25 @@ colchones a domicilio?") is answered the way staff do: the questions to quote it
 not "no le he entendido". Only a question about nothing we clean
 gets that.
 
-**Model** (`.env`): `gpt-6-astra`, OpenAI's flagship, for every AI call - cost
-not a factor. Messages and the FAQ pick (`OPENAI_MODEL`, `OPENAI_REASONING_EFFORT=low`;
-astra doesn't accept `none`) take ~4 s (up to 12 s). **Photos** - where most of
-a quote's details come from - have their own settings (`OPENAI_PHOTO_MODEL`,
-`OPENAI_PHOTO_REASONING_EFFORT=high`) and are sent at full resolution: the
-model first writes a technician's analysis (type, size, how it counted the
-seats, material, condition, what complicates the job), then fills the details
-from it. On the client's own test photo (a beige microfibre sofa with chaise
-longue, partly taken apart) every GPT-6/5.5/o3 model read 3 seats, chaise longue,
-microfibre and medium dirt with this prompt - the earlier prompt, which told the
-model to leave out anything it couldn't count "without doubt", got none of the
-seats or the chaise; astra with `high` gave the most precise analysis (which side
-the chaise is on, pull-out seats, foam exposed, access limited by the table) in
-20-50 s. The webhook is answered before the AI runs, so a slow reading never
-makes WhatsApp re-send the message; the customer gets the next question once the
-photo is read. Faster: `OPENAI_PHOTO_REASONING_EFFORT=low` (~15 s), or
-`gpt-6.1-terra` with effort `none` (~5 s, same values on those photos, a shorter
-analysis).
+**Model** (`.env`): chosen on 2026-12-09 for the client's budget of about $100 a
+month, by running the bot's own calls on cases with known answers. Messages and the
+FAQ pick use `gpt-6-luna` without reasoning (`OPENAI_MODEL`,
+`OPENAI_REASONING_EFFORT=none`): ~2 s, every case right. **Photos** - where most of a
+quote's details come from - have their own settings (`OPENAI_PHOTO_MODEL=gpt-6.1-sol`,
+`OPENAI_PHOTO_REASONING_EFFORT=high`) and are sent at full resolution: the model first
+writes a technician's analysis (type, size, how it counted the seats, material,
+condition, what complicates the job), then fills the details from it, in ~30 s. It read
+the seven test photos right, twice. For 60 customers a day that's about $50 a month,
+nearly all of it photos; `gpt-6-astra`, used before, was estimated at about $1,000. The
+photo prompt asks for the model's best reading: an earlier one told it to leave out
+anything it couldn't count "without doubt", and got neither the seats nor the chaise
+longue of the client's own test photo. The webhook is answered before the AI runs, so a
+slow reading never makes WhatsApp re-send the message; the customer gets the next
+question once the photo is read. Changing models is only `.env` and a restart.
 
 **How it's scoped, deliberately:**
-- **Fallback only** — it's never called when local matching already found a
-  confident answer. Most messages never touch the API at all.
+- **Fallback only** — the FAQ pick is never asked for when local matching already
+  found a confident answer.
 - **Selection, not generation** — OpenAI is given a list of `{id, question}`
   pairs (never the answer text) and asked to pick one id. The actual reply
   always comes straight from `faq_data/`, verified and unchanged - the model
@@ -917,12 +918,12 @@ names no service is still answered from the FAQ.
 **Reading replies.** What a reply *means* - a city? a detail? actually a
 question? - is read by OpenAI (`ai_match.ai_extract`), the same classify-only
 pattern as the FAQ fallback; with no API key (or if a call fails) local rules
-take over (`intake.read_locally()`). Costs ~2-4s per text reply during an
-intake; messages with "?" skip the AI and go straight to the FAQ - except a
-price request that names a new service ("¿y cuánto costaría un colchón?"),
-which adds it to the quote.
+take over (`intake.read_locally()`). Costs ~2 s per message. Since 2026-12-10
+questions are read too, to spot someone looking for work or work for a specialist
+(`main._first_look`), and then go to the FAQ - except a price request that names a
+new service ("¿y cuánto costaría un colchón?"), which adds it to the quote.
 
-**Other message types.** A photo/video/document answers the photo request; a
+**Other message types.** A photo or video answers the photo request; a
 photo is also read (see "Reading the customer's photos"), and text sent with it
 is read like a message. A photo out of the blue that shows one thing carries on from there
 ("¡Gracias! ¿En qué ciudad se encuentra?"), otherwise it gets "¡Gracias! ¿Qué
@@ -1374,18 +1375,74 @@ Checked by `tests/photo_feedback_check.py` (12 scenarios, local rules, the AI's 
 faked). The client's four chats were also replayed with the real AI. The photos for that were cut
 out of the screenshots, plus public sofa photos for the whole, dark and two-sofa cases.
 
+## People looking for work, and work for a specialist (2026-12-10)
+
+The client's notes on three chats of the older number, with screenshots:
+
+1. *"Hay muchas personas que entran solicitando trabajo, a esas no hay que pedirle foto ni nada"*, and
+   *"debe de contestar algo como: por favor nos remite su CV a info@srcleaner.com"*. "Por acá envío mi
+   currículum…" got "Disculpe, no le he entendido bien", and the CV, a PDF, was taken for a photo of
+   something to clean: "¡Gracias! / ¿Qué desea lavar?…". "Yo busca trabajo" got "De acuerdo.", and their
+   next message "¿Qué desea lavar?" again.
+2. *"Cuando lleguen peticiones de trabajos a realizar que no sea limpieza de tapicería, que indique algo
+   así como: Disculpe le paso con un especialista para que le comente al respecto"*. "Limpiar 6 ventanas,
+   los muebles de la cocina por fuera, el horno y la nevera" got only "Buenas tardes", and then "¿Qué desea
+   lavar?".
+
+**What the bot does now:**
+
+| The customer writes | The bot |
+|---|---|
+| "Yo busca trabajo", "¿Necesitan personal?", a file named as a CV | "Por favor, remítanos su CV a info@srcleaner.com." Nothing is asked, no request is opened, and neither staff nor Odoo are told |
+| more about the job within a day ("tengo experiencia", "¿cuánto pagan?", a photo) | "Muchas gracias. Las solicitudes de empleo las atendemos por correo, en info@srcleaner.com." If they ask for a cleaning, they're a customer like any other |
+| "¿Limpian ventanas?", "6 ventanas, el horno y la nevera", "limpieza de oficina", "tapizar un sofá" | "Disculpe, le paso con un especialista para que le comente al respecto." Staff get the usual notice and Odoo note: "otro trabajo: 6 ventanas, el horno y la nevera", with no price |
+| "un sofá y las ventanas" | The sofa's questions, then "Para lo demás, le paso con un especialista para que le comente al respecto." Staff are told of the windows at once. The sofa joins that request once it's complete, with its own suggested price |
+| "¿Y limpian ventanas?" once staff have the sofa | The specialist line, and the windows are added to the request (or get their own, if staff had closed it). A price already sent still stands, and "Vale, adelante con el sofá" is a yes to it (`main._in_question`) |
+| a PDF or other file that isn't a photo | It doesn't answer the photo question or start a request. "Disculpe, en este momento no puedo abrir el archivo." and what we still need, or "¿Me podría escribir qué necesita, por favor?". Staff see its name on the card. A photo sent as a file counts as a photo |
+
+**What goes to a specialist:** any work without its own entry in `services.json`. Mattresses, rugs, moquetas,
+end-of-works cleaning, bedbugs and solar panels aren't upholstery either, but the bot has their questions
+and keeps asking them. Not for a specialist:
+
+- cushions, a headboard or a pouf asked for along with a sofa or mattress: a note on that item;
+- the windows of an end-of-works cleaning, or the curtains the bugs are in: part of that job
+  (`whole_place` in `services.json`);
+- a question the FAQ answers ("¿Los cojines también se limpian?"): the FAQ's answer. It has to be about
+  that same thing: "¿Limpian locales comerciales?" isn't answered with the one about the sofas of a shop.
+
+**Once a specialist has it**, the FAQ only answers general questions (payment, invoices) and those that name
+a sofa, a mattress...; the rest is passed on. Where they are isn't asked, but if they say it, it's kept and
+not asked when they add a sofa.
+
+**How it decides:** the AI's reading of a message (`ai_match.ai_extract`) also says whether the person is
+looking for work (`empleo`) and whether they ask for work that isn't ours (service `other`). Every message
+is read for this first (`main._first_look`), and the intake uses the same reading, so it's one call.
+Greetings, an "ok" and questions written as in the FAQ skip it. Without the AI, words decide
+(`jobs.says_so`, `intake.other_work`). A file's contents are never read or sent to OpenAI: only its name
+says whether it's a CV.
+
+**Also fixed:** when the last photo and a question arrived together, the question was answered but the
+complete request never went to staff.
+
+Checked by `tests/job_and_other_work_check.py` (20 scenarios, local rules, the AI's readings faked) and
+scenario 7 of `tests/odoo_number_check.py` (the screenshots, through Odoo). With the real AI, in four runs:
+all 33 messages from people looking for work and all 32 asking for other work went the right way, and so did
+326 of 332 readings of ordinary customers' messages that look like them (the other six offered a specialist
+for a headboard, or for an unclear sentence about a renovation). None of the FAQ's 387 questions was taken
+for either.
+
 ## Known limits of this version
 
 - Conversation state and seen-message ids live in a local SQLite file, which assumes one server process. Running several workers would need a shared database (e.g. PostgreSQL) and a shared per-customer lock.
 - One block per service type: "un sofá de 3 plazas y otro de 2" is recorded as one sofa block (the second size goes into its notes), not two.
 - Webhook payload field names (`smb_message_echoes`, `message_echoes`, the `history` event shape) are implemented per 360dialog's current docs — worth a quick sanity check against real payloads in your terminal logs once a channel is live, since BSPs occasionally adjust these.
-- Messages are held for `REPLY_WAIT_SECONDS` only: a customer who takes longer to write the next one gets the reply to the first in between (as from a person). The held reply is in memory: a restart in those seconds loses it. Videos and documents aren't read, and on the Sandbox no photo is (it can't download media). Whether a photo arrived is counted per request, not per item (a customer may send the sofa and the armchairs before naming the armchairs). The bot can't listen to voice notes. Replies are plain text (buttons are off by default).
+- Messages are held for `REPLY_WAIT_SECONDS` only: a customer who takes longer to write the next one gets the reply to the first in between (as from a person). The held reply is in memory: a restart in those seconds loses it. Videos and files (a PDF) aren't read, and on the Sandbox no photo is (it can't download media). Whether a photo arrived is counted per request, not per item (a customer may send the sofa and the armchairs before naming the armchairs). The bot can't listen to voice notes. Replies are plain text (buttons are off by default).
 - FAQ matching is local (stemming + TF-IDF + fuzzy) with the AI as fallback - fine for a focused FAQ set.
 - The local reader (no AI) only understands what's stated outright or answers our own question: a free-text detail (colour, measurements) takes whatever the reply says. Staff see it as typed on the card; with the AI on, this doesn't arise.
 - The price is read from staff's text message: a price sent as a photo, PDF or voice note isn't read (the request stays in price review). The customer's yes to it still counts once they come back to it (see "Customers who come back"). The appointment isn't recorded yet (next steps).
 - What the customer and staff said before the bot was connected isn't available to it (WhatsApp shares a chat's history only once, when the number is connected). A customer who comes back to that is recognised by what they write, and staff are told to look at the chat.
 - Two photos of the same sofa from different angles, both whole, count as two sofas shown: each photo is read on its own. Staff see every photo.
-- Tests: `python tests/smoke_360dialog_check.py`, `python tests/returning_customer_check.py`, `python tests/photo_feedback_check.py`, `python tests/odoo_number_check.py` (local rules, Odoo faked, nothing sent). They aren't needed on the server.
+- Tests: `python tests/smoke_360dialog_check.py`, `python tests/returning_customer_check.py`, `python tests/photo_feedback_check.py`, `python tests/job_and_other_work_check.py`, `python tests/odoo_number_check.py` (local rules, Odoo faked, nothing sent). They aren't needed on the server.
 
 ## Odoo
 

@@ -11,6 +11,7 @@ from app import store
 from app.config import settings
 
 _STALE_SECONDS = 24 * 3600  # an intake untouched for a day starts over
+_FILE_BEFORE_SECONDS = 3600  # a file sent this long before the request started is the request's ("plano.pdf", then "Quiero presupuesto...")
 
 # where a place we didn't ask for came from - the card says "(de su solicitud anterior)"
 KNOWN_FROM_REQUEST = "su solicitud anterior"
@@ -60,7 +61,7 @@ class Conversation:
     # customer's answer and the appointment are theirs - the bot still answers everything else)
     stage: str = "idle"
     services: List[ServiceBlock] = field(default_factory=list)
-    photos: int = 0  # photos/files received during the current intake
+    photos: int = 0  # photos/videos received during the current intake
     photo_media: List[dict] = field(default_factory=list)  # this intake's images {"id", "mime_type"} - forwarded to staff
     photo_readings: List[dict] = field(default_factory=list)  # what each photo shows: {"summary", "items": [{"service", "values"}]}
     last_asked: str = ""  # last intake question sent - never sent twice in a row
@@ -91,6 +92,8 @@ class Conversation:
     odoo_contact: Optional[dict] = None  # their contact in the client's Odoo, looked up by phone: {"id", "known", "place", "since", "checked_at"}
     staff_last: Optional[dict] = None  # the last message staff wrote them by hand: {"text", "type", "at"}
     place_from: Optional[str] = None  # this intake's place is what we knew (KNOWN_FROM_*), not asked again - None once they say one
+    job_seeker_at: Optional[float] = None  # when they last wrote looking for work with us, not for a cleaning (app/jobs.py)
+    files: List[dict] = field(default_factory=list)  # files that aren't photos (a PDF): {"name", "at"} - named on the card, staff open them
     updated: float = field(default_factory=time.time)
 
     def block(self, service: str) -> Optional[ServiceBlock]:
@@ -102,8 +105,10 @@ class Conversation:
         self.photos = 0
         self.photo_media = []
         self.photo_readings = []
+        self.files = [f for f in self.files if time.time() - f["at"] < _FILE_BEFORE_SECONDS]
+        self.job_seeker_at = None  # they ask for a cleaning: a customer
         self.when_needed = None  # a new request may be for a different date
-        self.adding_to = None
+        self.adding_to = self.adding_since = None
         self._clear_questions()
         self.use_known_place()
 
@@ -150,11 +155,22 @@ class Conversation:
         self.photos = 0
         self.photo_media = []  # staff already got the earlier photos
         self.photo_readings = []
+        self.files = []
         self._clear_questions()
 
     def open_blocks(self) -> List[ServiceBlock]:
         """The items being collected now - not those staff already have."""
         return [b for b in self.services if not b.sent]
+
+    def hand_on(self, request_id: str, rest: List[ServiceBlock]) -> None:
+        """Part of what they asked for went to staff before the `rest` was complete (work the
+        bot doesn't handle: app/main.py _hand_over): the rest goes on being collected, as
+        items added to that request."""
+        self.stage = "collecting"
+        self.adding_to = request_id
+        self.adding_since = self.adding_since or time.time()
+        for block in self.services:
+            block.sent = block not in rest
 
     def back_to_staff(self) -> None:
         """Nothing was added after all (another photo of what staff have): the request is theirs again."""

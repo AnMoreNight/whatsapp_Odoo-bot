@@ -181,7 +181,9 @@
       "Closing before the method text: \"La frase de muchas gracias en breve le confirmamos todo no me gusta. Yo pondría: A continuación le dejo la información de nuestro método de trabajo\" (2026-12-01).",
       "The bedbug method text: \"Con respecto a ese párrafo se puede poner con espacios y negritas?\" (2026-12-01) - sent with blank lines between its parts and its key words in WhatsApp bold.",
       "The bedbug flow as the client wrote it (2026-12-01): \"Buenas noches, / ¿En qué ciudad se encuentra? / ¿Cuántos metros tiene su casa? Y cuantas habitaciones? / ¿Ha encontrado chinches en mas de una habitación? / Quitar la frase de Muchas gracias en breve le confirmamos todo / Y poner: / A continuación le dejo la información de nuestro método de trabajo / [the method text] / En breve le daremos su presupuesto personalizado.\" - the greeting is \"Buenas noches,\" (no \"¡Hola!\"); metres and rooms on one line; the third question is a yes/no; the second visit is \"en torno a los 15/20 días (en el caso de que se encuentre alguna mas)\"; the last line closes the request.",
-      "Voice notes (2026-12-08): \"Disculpe, en este momento no puedo escuchar mensajes de voz, me podría llamar o escribir por favor?\" - sent with the opening ¿ and the question on its own line."
+      "Voice notes (2026-12-08): \"Disculpe, en este momento no puedo escuchar mensajes de voz, me podría llamar o escribir por favor?\" - sent with the opening ¿ and the question on its own line.",
+      "People looking for work (2026-12-10): \"hay muchas personas que entran solicitando trabajo, a esas no hay que pedirle foto ni nada\"; \"otra persona buscando trabajo, debe de contestar algo como: por favor nos remite su CV a info@srcleaner.com\" - sent as 'Por favor, remítanos su CV a info@srcleaner.com.'",
+      "Work that isn't ours to quote (2026-12-10): \"cuando lleguen peticiones de trabajos a realizar que no sea limpieza de tapiceria , que indique algo asi como: Disculpe le paso con un especialista para que le comente al respecto\" (about a chat asking for 6 windows, the kitchen units, the oven and the fridge)."
     ],
     "_waiting_photo_note": "Originally '¡Perfecto! Quedamos a la espera de la foto...' - the client later asked to drop 'perfecto' (rule below).",
     "process_info": {
@@ -239,7 +241,8 @@
     "Confirm Sevilla's 'Sillón individual' at 70 € - Córdoba and Málaga have the same prices as Sevilla except this one (60 €), and staff quoted 60 € in the real Alcalá de Guadaíra conversation.",
     "Whether the distance surcharge and the 'no nos desplazamos por una sola cosa de poco importe' rule have amounts or a list of towns - for now both are warnings on the card (price_list.notes).",
     "Which municipalities get the +10/20 € wealthy-town adjustment (config/zones.json 'adjustments').",
-    "Whether awnings ('toldos') are in scope.",
+    "Whether awnings ('toldos') are in scope - until then they go to a specialist, like any work the bot has no entry for.",
+    "What \"que no sea limpieza de tapicería\" (2026-12-10) covers: read as any work with no entry in services.json. Mattresses, rugs, office carpet, end-of-works cleaning, bedbugs and solar panels aren't upholstery, but have their own questions and keep them.",
     "Whether the two WhatsApp numbers have different commercial roles (cities, brands, campaigns) or serve the same customers.",
     "What the additional mobile number is for: another WhatsApp, calls/SMS, or just a contact phone in the CRM.",
     "The postal-code gaps listed under postal_codes.gaps.",

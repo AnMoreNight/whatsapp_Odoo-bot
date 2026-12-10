@@ -1,11 +1,12 @@
 {
-  "_help": "One entry per service. 'patterns' detect it in a message (regex, lowercase). Only 'required' details are asked; the rest are recorded when the customer mentions them. 'ask' lists the order to ask in: a group's 'text' is used when all its details are missing, otherwise each missing detail's own 'question'. Detail types: photo, integer, number, boolean, text, choice. A detail's 'label' is shown on the summary card and also tells the rule-based reader (used when the AI is down) what customers call it - '3 plazas', 'sin chaise', '120 m²' - so keep their words in it. 'from_photo': true marks a detail a photo shows reliably (seats, chaise longue, colour, dirt level...): when the customer sends a photo, what it shows fills that detail in - unless the customer has said it, their words always win - so it isn't asked, and the price is worked out from it. The AI reads every marked detail it can see in the photo - counts of the items shown too - and only what it couldn't read is then asked. Sizes and measurements aren't marked: a photo can't measure. A text detail's 'answer' (a regex on the plain, lower-case reply) is what an answer to it looks like - only that part is kept ('2x3', 'gris'), and a reply without it doesn't answer it. 'also': more words customers use for a detail ('dormitorios'). 'vague': answers that say something but name no choice ('de matrimonio') - noted for staff, the detail not asked again. A group's 'subtexts': the client's own wording for part of the group, used when only those details are missing. 'same' (an item with a photo and a quantity): whether several of them are all alike - asked when their photos show fewer of them whole than they have ('¿Los dos sofás son iguales?'), in no 'ask' group (app/intake.py photo_need asks it); 'unit_label' / 'plural_label' word those photo questions ('del otro sofá', 'las seis sillas').",
+  "_help": "One entry per service. 'patterns' detect it in a message (regex, lowercase). Only 'required' details are asked; the rest are recorded when the customer mentions them. 'ask' lists the order to ask in: a group's 'text' is used when all its details are missing, otherwise each missing detail's own 'question'. Detail types: photo, integer, number, boolean, text, choice. A detail's 'label' is shown on the summary card and also tells the rule-based reader (used when the AI is down) what customers call it - '3 plazas', 'sin chaise', '120 m²' - so keep their words in it. 'from_photo': true marks a detail a photo shows reliably (seats, chaise longue, colour, dirt level...): when the customer sends a photo, what it shows fills that detail in - unless the customer has said it, their words always win - so it isn't asked, and the price is worked out from it. The AI reads every marked detail it can see in the photo - counts of the items shown too - and only what it couldn't read is then asked. Sizes and measurements aren't marked: a photo can't measure. A text detail's 'answer' (a regex on the plain, lower-case reply) is what an answer to it looks like - only that part is kept ('2x3', 'gris'), and a reply without it doesn't answer it. 'also': more words customers use for a detail ('dormitorios'). 'vague': answers that say something but name no choice ('de matrimonio') - noted for staff, the detail not asked again. A group's 'subtexts': the client's own wording for part of the group, used when only those details are missing. 'same' (an item with a photo and a quantity): whether several of them are all alike - asked when their photos show fewer of them whole than they have ('¿Los dos sofás son iguales?'), in no 'ask' group (app/intake.py photo_need asks it); 'unit_label' / 'plural_label' word those photo questions ('del otro sofá', 'las seis sillas'). 'handover': true marks the one entry for work the bot doesn't handle itself (windows, an oven, a car...): nothing is asked about it, the customer is told a specialist will write to them and staff get what they asked for ('what', in their words) - the AI tells it from the other entries (app/ai_match.py), so it has no patterns. 'whole_place': true marks a job that takes in the whole place (an end-of-works cleaning, bedbugs): the windows or curtains named with it are part of it - a note on it, not work for a specialist.",
   "_sources": {
     "details": "client_reference.json: service_data",
     "price_variables": "client_reference.json: pricing_rules",
     "questions": "client's own wording - client_reference.json: wording, conversations",
     "pending": "'toldos' (awnings) not added - the client hasn't confirmed whether it's in scope (client_reference.json: pending)",
-    "process_info": "client_reference.json: wording.process_info - the client's own message, as they send it (emojis and all)"
+    "process_info": "client_reference.json: wording.process_info - the client's own message, as they send it (emojis and all)",
+    "other": "client_reference.json: wording.rules (2026-12-10) - work that isn't the upholstery cleaning the bot asks about goes to a specialist"
   },
   "_process_info_help": "The client's message about the cleaning process, sent once the request is complete (the photo in) - before staff give the price, as the client does: \"Después de mandar la foto yo mando esta información genérica del proceso de limpieza. Y ya le digo el precio\". Spelling and grammar corrected from what the client sent (user, 2026-11-26 - their originals are quoted in client_reference.json), and in usted like the rest of the bot. Lavado Premium for sofas, mattresses and chairs (user, 2026-11-24); the bedbug treatment for bedbugs (client, 2026-11-26: \"cuando el cliente mande la información se le pasa cómo es el tratamiento\"), with spaces between its parts and its key words in bold, as WhatsApp shows *bold* (client, 2026-12-01: \"se puede poner con espacios y negritas?\"). Each entry: the services it's for - a list of keys, or \"all\" (every service, also one added later) - and the message's lines. Sent once per request, after the closing line.",
   "process_info": [
@@ -199,6 +200,7 @@
       "a_label": "una limpieza de fin de obra", "the_label": "la obra",
       "patterns": ["\\bfin(al)? de obras?\\b", "\\bpost ?obras?\\b", "\\blimpieza de obras?\\b", "\\breformas?\\b"],
       "faq_topic": null,
+      "whole_place": true,
       "details": {
         "photo": {"label": "fotos", "type": "photo"},
         "property_type": {"label": "tipo de inmueble", "short": "{}", "type": "choice", "choices": ["piso", "casa", "local", "oficina", "otro"],
@@ -221,6 +223,7 @@
       "a_label": "chinches", "the_label": "las chinches",
       "patterns": ["\\bchinch\\w*"],
       "faq_topic": "chinches",
+      "whole_place": true,
       "human_review": true,
       "details": {
         "photo": {"label": "fotos de picaduras o de la zona", "type": "photo"},
@@ -256,6 +259,18 @@
          "text": "¿Cuántas placas son aproximadamente y dónde están instaladas (tejado, suelo...)?",
          "photo_hint": "Si puede, envíenos también una foto."}
       ]
+    },
+    {
+      "key": "other",
+      "label": "otro trabajo",
+      "a_label": "otro trabajo", "the_label": "el otro trabajo",
+      "patterns": [],
+      "faq_topic": null,
+      "handover": true,
+      "details": {
+        "what": {"label": "qué pide", "short": "{}", "type": "text"}
+      },
+      "ask": []
     }
   ]
 }

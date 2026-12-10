@@ -11,6 +11,7 @@ team ("nuestro equipo...") - they say what we'll do, in the future tense."""
 import re
 from typing import Optional, Tuple
 
+from app import jobs
 from app.conversation import Conversation
 from app.faq import is_acknowledgement
 from app.intake import lines, plain, spain_salutation
@@ -23,6 +24,7 @@ PASSED_ON = "De acuerdo, lo tendremos en cuenta."
 QUESTION_PASSED_ON = "Lo consultaremos y en breve le responderemos."
 PRICE_GIVEN = "El precio que le indicamos es de {price}."  # "¿Cuánto era?" once staff sent it
 THANKS_PASSED_ON = "¡Gracias! La tendremos en cuenta."  # a photo or location for staff
+FILE_PASSED_ON = "¡Gracias! Lo tendremos en cuenta."  # a file for staff
 
 # conversation.last_courtesy
 OFFERED, SAID_GOODBYE = "offered", "goodbye"
@@ -101,7 +103,7 @@ def courtesy(conversation: Conversation, text: str) -> Optional[Tuple[str, str]]
     if not words or conversation.last_courtesy:  # a lone emoji; or we already asked / said bye
         return "", conversation.last_courtesy
     thanks = "A usted. " if words & _THANKS else ""
-    if words & _BYE:
+    if words & _BYE or jobs.looking(conversation):  # "Ok, gracias" from someone looking for work: they know where to write
         return thanks + goodbye(words), SAID_GOODBYE
     return lines(thanks, ANYTHING_ELSE), OFFERED  # the question on its own line
 

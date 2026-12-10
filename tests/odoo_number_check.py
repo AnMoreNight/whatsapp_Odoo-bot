@@ -58,11 +58,14 @@ def chat_for(number):
 
 
 def customer_writes(number, text="", attachment=None, days=0):
+    """`attachment`: True for a photo, or a PDF's name."""
     chat = chat_for(number)
     mail = next(ids)
     att_ids = []
     if attachment:
-        a = next(ids); ATT[a] = {"id": a, "mimetype": "image/jpeg", "datas": base64.b64encode(b"\xff\xd8photo").decode()}
+        a = next(ids); ATT[a] = {"id": a, "mimetype": "image/jpeg" if attachment is True else "application/pdf",
+                                 "name": "foto.jpg" if attachment is True else attachment,
+                                 "datas": base64.b64encode(b"\xff\xd8photo").decode()}
         att_ids = [a]
     MAIL[mail] = {"id": mail, "body": f"<p>{text}</p>" if text else "", "attachment_ids": att_ids, "res_id": chat,
                   "author_id": [50, "Ana Cliente"]}
@@ -214,7 +217,28 @@ with patch("app.staff.send_text_message", lambda ch, to, body: staff_sent.append
     r = poll()
     check("left to staff", r == [])
 
-    print("=== 7. Odoo's HTML read as text")
+    print("=== 7. the client's screenshots (2026-12-10): a CV, a PDF, and work the bot doesn't handle")
+    customer_writes("34611000005", "Hola 👋 por acá envío mi currículum por si existe alguna vacante empleo disponible")
+    customer_writes("34611000005", attachment="CV Laura Pérez 2026.pdf")
+    r = poll()
+    print("   bot:", [text(x) for x in r])
+    check("one reply: where to send the CV, nothing asked", len(r) == 1 and "remítanos su CV a info@srcleaner.com" in text(r[0])
+          and "?" not in text(r[0]) and not conv("34611000005")["requests"])
+    customer_writes("34611000006", attachment="CV Laura Pérez 2026.pdf")
+    r = poll()
+    check("the CV alone: known by the name Odoo gives the file", len(r) == 1 and "remítanos su CV" in text(r[0]))
+    customer_writes("34611000007", attachment="plano.pdf")
+    r = poll()
+    check("another PDF: not a photo", len(r) == 1 and "no puedo abrir el archivo" in text(r[0]) and not conv("34611000007")["photos"])
+    told = len(staff_sent)
+    customer_writes("34611000008", "Hola, vivo en Basauri. Me gustaría pedir presupuesto para limpiar: 6 ventanas, los muebles de "
+                                   "la cocina por fuera, el horno y la nevera.")
+    r = poll()
+    print("   bot:", [text(x) for x in r])
+    check("a specialist", len(r) == 1 and text(r[0]).endswith("le paso con un especialista para que le comente al respecto."))
+    check("staff told from the new number", any(ch == "new-360" and "6 ventanas" in body for ch, _, body in staff_sent[told:]))
+
+    print("=== 8. Odoo's HTML read as text")
     check("paragraphs and links", text('<p>Hola</p><p>¿Qué tal?<br/>Bien</p>') == "Hola\n¿Qué tal?\nBien"
           and text('<a href="https://x">https://x</a>') == "https://x")
 
