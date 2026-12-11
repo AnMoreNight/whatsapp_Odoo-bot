@@ -419,6 +419,11 @@ _NOT_SUBJECT = {"tiene", "de", "del", "el", "la", "los", "las", "o", "u", "y", "
                 "algun", "alguna", "algunos", "algunas"}  # "¿tienen algún día libre?" isn't about stains "de algún producto"
 
 
+def says_a_number(text: str) -> bool:
+    """A number in it - in digits, or from two up in words ("son cuatro"): "una" alone is one of them, not how many."""
+    return bool(re.search(r"\d", text)) or any(_NUMBER_WORDS.get(word, 0) > 1 for word in _words(text))
+
+
 def _words(text: str) -> List[str]:
     return re.findall(r"\w+", _plain(text))
 

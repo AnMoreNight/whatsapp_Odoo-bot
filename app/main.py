@@ -47,6 +47,7 @@ from app.intake import (
     TOWN_QUESTION,
     Extraction,
     apply_extraction,
+    answers_left_out,
     answers_yes_no,
     apply_photo_readings,
     area_asked,
@@ -1341,9 +1342,11 @@ async def _process_customer_message(channel: Channel, conversation: Conversation
             return
 
     last = conversation.requests[-1] if conversation.requests else None
-    if last is not None and asks_for_quote(text) and (not conversation.is_collecting() or conversation.adding_to):
-        # "¿cuánto me costaría?", "¿ya tienen el presupuesto?" about their request - also once it
-        # closed (REVIEW_PAUSE_DAYS): the price is staff's to give; once given, it's the answer
+    if last is not None and (asks_for_quote(text) or budget.asks_amount(text)) \
+            and (not conversation.is_collecting() or conversation.adding_to):
+        # "¿cuánto me costaría?", "¿ya tienen el presupuesto?", "¿Cuánto era?" about their request - also once it
+        # closed (REVIEW_PAUSE_DAYS): the price is staff's to give; once given, it's the answer. "¿Cuánto era?" asks for a
+        # quote no more than "¿Cuánto le debo?" does: read as a question for the FAQ, it got how sofas are priced
         if not budget.price_given(last) or conversation.adding_to:  # an item being added: not priced yet
             # a request opened for what they talked about with staff in the chat: its price is there, not here -
             # nor is that of work a specialist will talk to them about. An hour on, staff are told they're waiting
@@ -2345,6 +2348,11 @@ async def _read(conversation: Conversation, text: str) -> Extraction:
     parsed = await _reading_of(conversation, text)
     if parsed is not None:
         extraction = extraction_from_ai(parsed, text)
+        answers_left_out(extraction, conversation, text)  # "No" to what we asked, read as something else
+        # "¿Me podríais limpiar un colchón?" asks whether we do it, as without the AI - read so of a rug, not of a mattress.
+        # Only of what it names: "¿Mañana podríais venir a limpiarlo?" asks for a day
+        extraction.asks_service = extraction.asks_service or (
+            "?" in text and asks_if_possible(text) and bool(services.detect_services(text)))
     else:
         extraction = read_locally(text, conversation)
         extraction.job = jobs.says_so(text, _looking_for_work(conversation))
@@ -2371,6 +2379,8 @@ async def _read(conversation: Conversation, text: str) -> Extraction:
         quantity = services.quantity_before(text, key)  # "un colchón", "seis sillas" - if the AI missed it
         if quantity and "quantity" in services.get(key).details:
             values.setdefault("quantity", quantity)
+        if key not in extraction.several and services.size_detail(key) is not None and services.several_named(text, key):
+            extraction.several.append(key)  # "varias alfombras" left out of the AI's reading: more than one, as read_counts has it
     return extraction
 
 

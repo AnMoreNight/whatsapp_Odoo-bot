@@ -1149,6 +1149,8 @@ class Extraction:
     several: List[str] = field(default_factory=list)  # services named as more than one, without how many ("varias alfombras")
     another: List[str] = field(default_factory=list)  # services of which it tells one more ("otra de 2x3", "Alfombra 160 x 200")
     corrects: bool = False  # it changes what they'd told us ("perdón, es de 2x4", "al final solo una")
+    # services the reading gives a size or how many of, though the message says neither ("No", "Son de lana"): what we know, read back
+    restated: List[str] = field(default_factory=list)
 
 
 _ANOTHER_RE = re.compile(
@@ -1173,6 +1175,8 @@ def read_counts(extraction: Extraction, text: str) -> Extraction:
     sized = {key: size.key for key in extraction.services for size in [services.size_detail(key)] if size is not None}
     told = [key for key, size in sized.items() if size in extraction.services[key]]
     extraction.corrects = bool(_CORRECTS_RE.search(said) or (not told and _ONLY_RE.search(said)))
+    extraction.restated = [key for key, size in sized.items() if (size in extraction.services[key] or "quantity" in extraction.services[key])
+                           and not services.says_a_number(text) and size not in services.stated_values(key, text)]
     extraction.several = [key for key in sized if services.several_named(text, key)]
     for key in extraction.several:  # "varias alfombras": more than one - not the 1 the AI writes when no number is said
         if extraction.services[key].get("quantity") == 1 and key not in extraction.pieces:
@@ -1243,7 +1247,8 @@ def apply_extraction(conversation: Conversation, extraction: Extraction, add_ser
             changed = True
         block.named_by_photo = False
         block.several = block.several or key in extraction.several
-        values = _with_pieces(block, values, extraction.pieces.get(key, []), key in extraction.another, extraction.corrects)
+        values = _with_pieces(block, values, extraction.pieces.get(key, []), key in extraction.another, extraction.corrects,
+                              key in extraction.restated)
         for detail, value in values.items():
             if key == services.OTHER:  # "6 ventanas", then "y el horno": both
                 value = services.add_said(block.values.get(detail), value)
@@ -1282,19 +1287,36 @@ def apply_extraction(conversation: Conversation, extraction: Extraction, add_ser
     return apply_photo_readings(conversation) or changed
 
 
-def _with_pieces(block: ServiceBlock, values: Dict[str, Any], told: List[Dict[str, Any]], another: bool, corrects: bool) -> Dict[str, Any]:
+def _with_pieces(block: ServiceBlock, values: Dict[str, Any], told: List[Dict[str, Any]], another: bool, corrects: bool,
+                 restated: bool = False) -> Dict[str, Any]:
     """Several of the same that aren't alike, told together (`told`) or one message at a time - "Una de 180x220", "Otra de 2x3":
     each one's details are kept (block.pieces), the item's own are the first one's, and how many there are is what they said or
     as many as they've described. Every message replaced the one before: of three rugs staff got the last one's size. Another
     size of the only one they have is a correction (`corrects`: they say so), and so is one when all of them have been
-    described. What's left to keep of `values`."""
+    described. Once they've listed them, only a message that gives a size or how many changes the list, or whether they're
+    alike once we know it (`restated`: not this one). What's left to keep of `values`."""
     detail = services.size_detail(block.service)
     if detail is None:
         return values
     size = detail.key
     known = {key: value for key, value in block.values.items() if key not in block.from_photo and key != "same"}
-    total, count = known.get("quantity", 0), values.get("quantity")
     before = block.pieces or ([known] if size in known else [])
+    # what we know, read back with what they say ("Son de lana", "No" to the stains): the sizes, how many, and whether they're
+    # alike once we know it - before that, "Sí, son iguales" is what tells it
+    echoed = (size, "quantity", "same") if "same" in block.values else (size, "quantity")
+    if restated and len(before) > 1 and not (another or corrects):
+        # one size spelled another way made five rugs of three; "todos iguales" with it made three different ones one photo's
+        # worth, priced as three of the first. What else it tells goes for all of them
+        return {key: value for key, value in values.items() if key not in echoed}
+    parts = [part.strip() for part in str(values[size]).split(";") if part.strip()] if not told and size in values else []
+    if len(parts) > 1:  # several sizes in one, the way the card lists them ("180 x 220; 120 de diámetro"): one each
+        if _all_told(parts, [piece.get(size) for piece in before]):
+            # "Son de lana", read as all three again (quantity 3): the same rugs - the rest is new. Taken as one more rug, it
+            # made five, and the last size was lost
+            values = {key: value for key, value in values.items() if key not in echoed}
+        else:  # the list again, one of them changed
+            told, values = [{size: part, "quantity": 1} for part in parts], {key: value for key, value in values.items() if key not in (size, "same")}
+    total, count = known.get("quantity", 0), values.get("quantity")
     if not (told or size in values) and not (another and before):
         if isinstance(count, int) and count < total:  # "La alfombra es de lana": no fewer of them - "Al final solo una" is
             if not corrects:
@@ -1325,6 +1347,12 @@ def _with_pieces(block: ServiceBlock, values: Dict[str, Any], told: List[Dict[st
     if merged["quantity"] < 2:  # the first of "varias"
         del merged["quantity"]
     return merged
+
+
+def _all_told(sizes: List[str], sizes_told: List[Any]) -> bool:
+    """Every one of these sizes has been told already: what we know, read back to us."""
+    told = {re.sub(r"\s+", "", _plain(str(size))) for size in sizes_told if size}
+    return all(re.sub(r"\s+", "", _plain(size)) in told for size in sizes)
 
 
 def pieces_note(block: ServiceBlock) -> Optional[str]:
@@ -1470,6 +1498,24 @@ def _told_outright(extraction: Extraction, text: str) -> None:
     for detail, value in services.stated_values(key, text).items():
         if detail not in extraction.unknown.get(key, []) and detail not in extraction.vague.get(key, {}):
             extraction.services[key].setdefault(detail, value)
+
+
+def answers_left_out(extraction: Extraction, conversation: Conversation, text: str) -> None:
+    """The answer to what we've just asked, when the AI's reading left it out: a bare "No" to "¿Tienen algún tipo de mancha...? /
+    ¿U orín de perro o gato?" came in 2 readings of 10 as the three rugs read back and nothing else - the request then waited
+    for an answer it had ("De acuerdo."), and staff never got it. The rules read a reply to our own question exactly, as without
+    the AI (read_locally); the AI's reading counts wherever it gives an answer. Not for a reply the AI read as something else:
+    a question, no photo, a photo to come, giving up, a job - nor one that says what they don't want cleaned."""
+    if not (conversation.is_collecting() and conversation.last_asked_details) or len(text) > 1000 or "?" in text \
+            or extraction.question or extraction.no_photo or extraction.photo_promised or extraction.gives_up \
+            or extraction.job or services.declined(text):
+        return
+    local = read_locally(text, conversation)
+    for service_key, detail_key in conversation.last_asked_details:
+        value = local.services.get(service_key, {}).get(detail_key)
+        if value is not None and detail_key not in extraction.unknown.get(service_key, []) \
+                and detail_key not in extraction.vague.get(service_key, {}):
+            extraction.services.setdefault(service_key, {}).setdefault(detail_key, value)
 
 
 def _one_item(service_key: str, entries: List[Dict[str, Any]]) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
