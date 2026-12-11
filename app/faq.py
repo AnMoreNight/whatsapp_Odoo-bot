@@ -7,7 +7,7 @@ import re
 import unicodedata
 from collections import Counter
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Set
 
 from nltk.stem.snowball import SnowballStemmer
 from rapidfuzz import fuzz, process
@@ -171,11 +171,17 @@ def _cosine_similarity(a: Dict[str, float], b: Dict[str, float]) -> float:
     return dot_product / (norm_a * norm_b)
 
 
+# faq_data/general.json's topic - questions that apply to every service (IVA, travel fee, invoices...)
+GENERAL_TOPIC = "general"
+
+
 def _mark_ambiguous_entries(entries: list) -> None:
     """Flag entries whose question collides with a different topic's question
     with a genuinely different answer, so a cold-start match on these asks
     for clarification instead of guessing. Once a topic is known, topic-scoped
-    search already avoids the collision.
+    search already avoids the collision. Not a general entry: its answer is for every
+    service, there's nothing to ask - but where a topic has its own, that one is used
+    ("like": get_candidates).
 
     Uses IDF-weighted cosine similarity, not a plain fuzzy ratio over
     stemmed text - two questions sharing only generic, domain-wide words
@@ -186,7 +192,7 @@ def _mark_ambiguous_entries(entries: list) -> None:
     vectors = [_tfidf_vector(e["questions"][0], idf) for e in entries]
 
     for entry in entries:
-        entry["ambiguous"] = False
+        entry["ambiguous"], entry["like"] = False, set()
 
     for i, a in enumerate(entries):
         for j in range(i + 1, len(entries)):
@@ -197,8 +203,9 @@ def _mark_ambiguous_entries(entries: list) -> None:
                 continue
             score = _cosine_similarity(vectors[i], vectors[j])
             if score >= _AMBIGUOUS_SIMILARITY_THRESHOLD:
-                a["ambiguous"] = True
-                b["ambiguous"] = True
+                a["ambiguous"], b["ambiguous"] = a["topic"] != GENERAL_TOPIC, b["topic"] != GENERAL_TOPIC
+                a["like"].add(b["topic"])
+                b["like"].add(a["topic"])
 
 
 _ENTRIES = _load_entries()
@@ -229,19 +236,16 @@ def get_entry_by_id(entry_id: str) -> Optional[dict]:
     return _ENTRIES_BY_ID.get(entry_id)
 
 
-# faq_data/general.json's topic - questions that apply to every service (IVA, travel fee, invoices...)
-GENERAL_TOPIC = "general"
-
-
 def get_candidates(topic: Optional[str] = None) -> list:
     """The entries for `topic` and the general ones (IVA, travel fee... - they apply to
     every service), or every entry if topic is None/unknown. Used for the AI's
     candidate list (app/ai_match.py): without the general ones, "¿el IVA está
     incluido?" asked about a sofa could only be matched to a sofa entry - the AI
-    picked the sofa price one."""
+    picked the sofa price one. Not a general one the topic has its own of: where rugs are
+    washed, not where everything is."""
     if topic and topic in _ENTRIES_BY_TOPIC:
         general = _ENTRIES_BY_TOPIC.get(GENERAL_TOPIC, []) if topic != GENERAL_TOPIC else []
-        return _ENTRIES_BY_TOPIC[topic] + general
+        return _ENTRIES_BY_TOPIC[topic] + [entry for entry in general if topic not in entry["like"]]
     return _ENTRIES
 
 
@@ -324,7 +328,7 @@ def fits(user_text: str, entry: dict) -> bool:
     metros" isn't a 4x5 rug, "¿Puedo estar presente durante la limpieza?" isn't keeping the
     rug bagged. find_entry's score rates a match one way only (one shared word can give
     100) - without the AI, only a match that fits is used (app/main.py)."""
-    words = set(_normalize(user_text).split()) - _PRICE_WORDS - _COMMON_STEMS
+    words = set(_normalize(user_text).split()) - _PRICE_WORDS - COMMON_STEMS
     for question in entry["questions"]:
         shared = words & set(_normalize(question).split())
         if len(shared) >= 2 and 2 * len(shared) > len(words):
@@ -334,7 +338,25 @@ def fits(user_text: str, entry: dict) -> bool:
 
 # words in more than one FAQ question out of ten ("puedo", "limpieza", "sofá"): sharing them says
 # nothing about which question it is
-_COMMON_STEMS = frozenset(stem for stem, idf in _PHRASE_IDF.items() if math.exp(-idf) > 0.10)
+COMMON_STEMS = frozenset(stem for stem, idf in _PHRASE_IDF.items() if math.exp(-idf) > 0.10)
+
+
+# what some answers ask the customer for: "Nos pasas las medidas (ancho por largo) y te damos presupuesto", "...en cuanto nos
+# envíes una foto", "Con las medidas aproximadas y una foto..."
+PHOTO, SIZE = "photo", "size"
+_ASKED_FOR_RE = {PHOTO: re.compile(r"\bfotos?\b"), SIZE: re.compile(r"\bmedidas\b")}
+_ASKS_THEM_RE = re.compile(
+    r"\b(?:(?:nos|me) (?:pas|mand|envi|indi|dig|facilit|confirm)\w*|(?:pas|mand|envi|indic|facilit|confirm)\w*(?:nos|me)|"
+    r"con (?:las|tus|sus|una|unas) (?:medidas|fotos?))\b")
+
+
+def without_asking(answer: str, given: Set[str]) -> str:
+    """An answer without the sentences that ask for what the customer has given us already (`given`: PHOTO, SIZE) - the
+    client, 2026-12-10, on a rug whose size was asked again: "las medidas ya están arriba". "" when it says nothing else."""
+    def asks_again(sentence: str) -> bool:
+        said = unicodedata.normalize("NFKD", sentence).encode("ascii", "ignore").decode("ascii").lower()
+        return bool(_ASKS_THEM_RE.search(said)) and any(_ASKED_FOR_RE[what].search(said) for what in given)
+    return "".join(s for s in re.split(r"(?<=[.!?])(?=\s)", answer) if not asks_again(s)).strip()
 
 
 def find_answer(user_text: str, topic: Optional[str] = None) -> Optional[str]:
@@ -346,9 +368,10 @@ def find_answer(user_text: str, topic: Optional[str] = None) -> Optional[str]:
 def _clean_for_greeting(text: str) -> str:
     """Lowercase, strip accents, drop everything but letters/spaces. Not
     stemmed/truncated like _normalize() - greeting words are short, so
-    collapsing them further only makes unrelated words look alike."""
+    collapsing them further only makes unrelated words look alike. A line break or a comma
+    separates two words ("Ok / Gracias", "Hola,buenas tardes")."""
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
-    return re.sub(r"[^a-z ]", "", text.lower()).strip()
+    return re.sub(r"[^a-z]+", " ", text.lower()).strip()
 
 
 def is_greeting_like(text: str, triggers) -> bool:
@@ -387,11 +410,12 @@ def is_greeting_like(text: str, triggers) -> bool:
 # a message made only of these words is just an acknowledgement ("vale, muchas gracias",
 # "hola, gracias", "gracias, buenas noches")
 _ACK_WORDS = frozenset("""
-    ok okey okay oki vale gracias muchas muchisimas mil perfecto perfecta genial
+    ok oke okei okey okay oki okis vale gracias muchas muchisimas mil perfecto perfecta genial
     estupendo de acuerdo entendido claro si listo bueno muy bien por la el
     informacion info todo a usted ti igualmente hasta luego pronto adios saludos
     un saludo venga dale super jaja jajaja jeje hola buenas buenos buen dia dias
     tardes noches vaya que tenga tengas tengan feliz
+    oks okok sisi ah fenomenal confirmado confirmada amable ustedes vosotros vosotras
 """.split())
 
 

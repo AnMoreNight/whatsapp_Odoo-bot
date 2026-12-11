@@ -1,5 +1,5 @@
 {
-  "_help": "One entry per service. 'patterns' detect it in a message (regex, lowercase). Only 'required' details are asked; the rest are recorded when the customer mentions them. 'ask' lists the order to ask in: a group's 'text' is used when all its details are missing, otherwise each missing detail's own 'question'. Detail types: photo, integer, number, boolean, text, choice. A detail's 'label' is shown on the summary card and also tells the rule-based reader (used when the AI is down) what customers call it - '3 plazas', 'sin chaise', '120 m²' - so keep their words in it. 'from_photo': true marks a detail a photo shows reliably (seats, chaise longue, colour, dirt level...): when the customer sends a photo, what it shows fills that detail in - unless the customer has said it, their words always win - so it isn't asked, and the price is worked out from it. The AI reads every marked detail it can see in the photo - counts of the items shown too - and only what it couldn't read is then asked. Sizes and measurements aren't marked: a photo can't measure. A text detail's 'answer' (a regex on the plain, lower-case reply) is what an answer to it looks like - only that part is kept ('2x3', 'gris'), and a reply without it doesn't answer it. 'also': more words customers use for a detail ('dormitorios'). 'vague': answers that say something but name no choice ('de matrimonio') - noted for staff, the detail not asked again. A group's 'subtexts': the client's own wording for part of the group, used when only those details are missing. 'same' (an item with a photo and a quantity): whether several of them are all alike - asked when their photos show fewer of them whole than they have ('¿Los dos sofás son iguales?'), in no 'ask' group (app/intake.py photo_need asks it); 'unit_label' / 'plural_label' word those photo questions ('del otro sofá', 'las seis sillas'). 'handover': true marks the one entry for work the bot doesn't handle itself (windows, an oven, a car...): nothing is asked about it, the customer is told a specialist will write to them and staff get what they asked for ('what', in their words) - the AI tells it from the other entries (app/ai_match.py), so it has no patterns. 'whole_place': true marks a job that takes in the whole place (an end-of-works cleaning, bedbugs): the windows or curtains named with it are part of it - a note on it, not work for a specialist.",
+  "_help": "One entry per service. 'patterns' detect it in a message (regex, lowercase). Only 'required' details are asked; the rest are recorded when the customer mentions them. 'ask' lists the order to ask in: a group's 'text' is used when all its details are missing, otherwise each missing detail's own 'question'. Detail types: photo, integer, number, boolean, text, choice. A detail's 'label' is shown on the summary card and also tells the rule-based reader (used when the AI is down) what customers call it - '3 plazas', 'sin chaise', '120 m²' - so keep their words in it. 'from_photo': true marks a detail a photo shows reliably (seats, chaise longue, colour, dirt level...): when the customer sends a photo, what it shows fills that detail in - unless the customer has said it, their words always win - so it isn't asked, and the price is worked out from it. The AI reads every marked detail it can see in the photo - counts of the items shown too - and only what it couldn't read is then asked. Sizes and measurements aren't marked: a photo can't measure. A text detail's 'answer' (a regex on the plain, lower-case reply) is what an answer to it looks like, for the rule-based reader - only that part is kept ('gris'), and a reply without it doesn't answer it; what the AI reads is kept as it gives it. 'answer': 'size' is any way customers say how big something is - '2x3', '200 × 300 cm', '3 metros de largo por 2 de ancho', '12 m2', '1,60 de diámetro' (app/sizes.py, which also works out the square metres for the price). 'also': more words customers use for a detail ('dormitorios'). 'vague': answers that say something but name no choice ('de matrimonio' is 135 or 150) - noted for staff and asked which, once: said again to that question, it's the answer. 'part' (a yes/no, a regex on the plain, lower-case text): a part of the item however customers spell it ('chaselong', 'cheslon') - naming it says it has it, unless they deny it. 'said_as' (a choice): other words for one of the choices ('poliester' is 'sintética'), or a value the question doesn't list ('yute'); of a yes/no, what says yes ('true') or no ('false') by itself ('iguales', 'distintos'). 'size': true marks what says how big the item is (a rug's measurements, a mattress's width, a sofa's seats): told in words - or still to be asked, what a photo can't show -, a photo of any part of it is enough, it only has to show the fabric, and another isn't asked for unless it came out dark or blurry (a chaise longue that can't be seen in it is asked about in words); when they don't know it, or a sofa's only its photo says, the photo has to show the item whole. An item without any (an armchair, chairs) costs the same whatever its size: any clear photo of it will do. 'instead' names another required detail of the item that will do in its place: both are asked for once, and one of them is enough - a rug's photo shows what it's made of, and told what it's made of it's priced without a photo, as the client does. A group's 'subtexts': the client's own wording for part of the group, used when only those details are missing. 'same' (an item with a photo and a quantity): whether several of them are all alike - asked when their photos show fewer of them whole than they have ('¿Los dos sofás son iguales?'), in no 'ask' group (app/intake.py photo_need asks it); 'unit_label' / 'plural_label' word those photo questions ('del otro sofá', 'las seis sillas'). 'handover': true marks the one entry for work the bot doesn't handle itself (windows, an oven, a car...): nothing is asked about it, the customer is told a specialist will write to them and staff get what they asked for ('what', in their words) - the AI tells it from the other entries (app/ai_match.py), so it has no patterns. 'whole_place': true marks a job that takes in the whole place (an end-of-works cleaning, bedbugs): the windows or curtains named with it are part of it - a note on it, not work for a specialist.",
   "_sources": {
     "details": "client_reference.json: service_data",
     "price_variables": "client_reference.json: pricing_rules",
@@ -60,26 +60,31 @@
       "key": "sofa",
       "label": "sofá",
       "a_label": "un sofá", "the_label": "el sofá", "unit_label": "sofá", "plural_label": "sofás",
-      "patterns": ["\\bsof[aá]s?\\b"],
+      "patterns": ["\\bsof[aá]s?\\b", "\\btresillos?\\b",
+                   "\\b(?:un|una|dos|tres|\\d|mi|el|la|este|esta|limpiar|lavar|de) ch[ae][a-z]{0,6}[ -]?l[oó](?:u?n|gn)[a-z]{0,5}\\b(?! (?:no|tampoco)\\b)"],
       "faq_topic": "sofas",
       "details": {
         "photo": {"label": "foto", "type": "photo", "required": true,
                   "question": "¿Nos podría mandar una foto del sofá, donde se vean bien las dimensiones y el nivel de suciedad?",
                   "question_plural": "¿Nos podría mandar una foto de los sofás, donde se vean bien las dimensiones y el nivel de suciedad?"},
         "quantity": {"label": "cantidad de sofás", "short": "{} sofás", "from_photo": true, "type": "integer"},
-        "same": {"label": "todos iguales", "short": ["todos iguales", "no todos iguales"], "type": "boolean"},
-        "seats": {"label": "número de plazas", "short": "{} plazas", "type": "integer", "required": true, "from_photo": true,
+        "same": {"label": "todos iguales", "short": ["todos iguales", "no todos iguales"], "type": "boolean",
+                 "said_as": {"true": "\\b(?:iguales|identic[oa]s|mismo modelo)\\b", "false": "\\b(?:distint[oa]s?|diferentes?)\\b(?! (?:habitacion|cuarto|sitio|lugar|casa|direccion|vivienda|domicilio|dia|hora))"}},
+        "seats": {"label": "número de plazas", "size": true, "short": "{} plazas", "type": "integer", "required": true, "from_photo": true,
                   "question": "¿Cuántas plazas tiene el sofá?",
                   "question_plural": "¿Cuántas plazas tiene cada sofá?"},
         "chaise_longue": {"label": "tiene chaise longue", "short": ["con chaise longue", "sin chaise longue"], "type": "boolean", "required": true, "from_photo": true,
-                          "question": "¿Tiene chaise longue?"},
+                          "part": "\\b(?:ch[ae][a-z]{0,6}[ -]?lo(?:u?n|gn)[a-z]{0,5}|chais+e?|chase|cheise)\\b",
+                          "question": "¿Tiene chaise longue?",
+                          "question_plural": "¿Tienen chaise longue?"},
         "colour": {"label": "color de la tapicería", "short": "color {}", "type": "text", "from_photo": true},
         "material": {"label": "material de la tapicería", "short": "{}", "type": "text", "from_photo": true},
         "dirt_level": {"label": "nivel de suciedad", "short": "suciedad: {}", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
       },
       "ask": [
         {"details": ["photo"]},
-        {"details": ["seats", "chaise_longue"], "text": "¿Cuántas plazas tiene el sofá y tiene chaise longue?"}
+        {"details": ["seats", "chaise_longue"], "text": "¿Cuántas plazas tiene el sofá y tiene chaise longue?",
+         "text_plural": "¿Cuántas plazas tiene cada sofá y tienen chaise longue?"}
       ]
     },
     {
@@ -94,7 +99,8 @@
                   "question_plural": "¿Nos podría mandar una foto de los sillones, donde se vean bien las dimensiones y el nivel de suciedad?"},
         "quantity": {"label": "cantidad de sillones", "short": "{} sillones", "from_photo": true, "type": "integer", "required": true,
                      "question": "¿Cuántos sillones son?"},
-        "same": {"label": "todos iguales", "short": ["todos iguales", "no todos iguales"], "type": "boolean"},
+        "same": {"label": "todos iguales", "short": ["todos iguales", "no todos iguales"], "type": "boolean",
+                 "said_as": {"true": "\\b(?:iguales|identic[oa]s|mismo modelo)\\b", "false": "\\b(?:distint[oa]s?|diferentes?)\\b(?! (?:habitacion|cuarto|sitio|lugar|casa|direccion|vivienda|domicilio|dia|hora))"}},
         "colour": {"label": "color de la tapicería", "short": "color {}", "type": "text", "from_photo": true},
         "dirt_level": {"label": "nivel de suciedad", "short": "suciedad: {}", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
       },
@@ -113,7 +119,8 @@
                   "question": "¿Nos podría mandar una foto de las sillas?"},
         "quantity": {"label": "número de sillas", "short": "{} sillas", "from_photo": true, "type": "integer", "required": true,
                      "question": "¿Cuántas sillas son?"},
-        "same": {"label": "todos iguales", "short": ["todos iguales", "no todos iguales"], "type": "boolean"},
+        "same": {"label": "todos iguales", "short": ["todos iguales", "no todos iguales"], "type": "boolean",
+                 "said_as": {"true": "\\b(?:iguales|identic[oa]s|mismo modelo)\\b", "false": "\\b(?:distint[oa]s?|diferentes?)\\b(?! (?:habitacion|cuarto|sitio|lugar|casa|direccion|vivienda|domicilio|dia|hora))"}},
         "upholstery": {"label": "tapizado", "short": "{}", "type": "choice",
                        "choices": ["solo asiento", "tapizada entera", "tipo butaca con brazos tapizados"], "from_photo": true},
         "dirt_level": {"label": "nivel de suciedad", "short": "suciedad: {}", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
@@ -126,7 +133,7 @@
       "key": "mattress",
       "label": "colchón",
       "a_label": "un colchón", "the_label": "el colchón", "unit_label": "colchón", "plural_label": "colchones",
-      "patterns": ["\\bcolch[oó]n(es)?\\b", "\\bcamas? (de matrimonio|individual(es)?|de (90|105|135|150|180))\\b"],
+      "patterns": ["\\bcolch[oó]n(es)?\\b", "(?<!cabecero de )(?<!cabeceros de )(?<!cabecero para )(?<!cabecero de la )(?<!cabezal de )\\bcamas? (de matrimonio|individual(es)?|de (90|105|135|150|180))\\b"],
       "faq_topic": "colchones",
       "details": {
         "photo": {"label": "foto", "type": "photo", "required": true,
@@ -134,8 +141,10 @@
                   "question_plural": "¿Nos podría mandar una foto de los colchones para ver su estado?"},
         "quantity": {"label": "número de colchones", "short": "{} colchones", "from_photo": true, "type": "integer", "required": true,
                      "question": "¿Cuántos colchones serían?"},
-        "same": {"label": "todos iguales", "short": ["todos iguales", "no todos iguales"], "type": "boolean"},
-        "size": {"label": "medida (cm)", "short": "{} cm", "type": "choice", "choices": ["90", "105", "135", "150", "180"], "required": true, "vague": ["matrimonio", "doble", "grande", "normal", "estandar"],
+        "same": {"label": "todos iguales", "short": ["todos iguales", "no todos iguales"], "type": "boolean",
+                 "said_as": {"true": "\\b(?:iguales|identic[oa]s|mismo modelo)\\b", "false": "\\b(?:distint[oa]s?|diferentes?)\\b(?! (?:habitacion|cuarto|sitio|lugar|casa|direccion|vivienda|domicilio|dia|hora))"}},
+        "size": {"label": "medida (cm)", "size": true, "also": ["tamano", "mide", "miden"], "short": "{} cm", "type": "choice", "choices": ["90", "105", "135", "150", "180"], "required": true, "vague": ["matrimonio", "matrimonial", "doble", "individual", "individuales", "grande", "normal", "estandar"],
+                 "said_as": {"90": "(?<!\\d)0?[.,']90?(?!\\d)", "105": "\\b1[.,']05(?!\\d)", "135": "\\b1[.,']35(?!\\d)", "150": "\\b(?:1[.,']50?(?!\\d)|metro y medio)", "180": "\\b1[.,']80(?!\\d)(?!\\s*(?:de )?largo)"},
                  "question": "¿Qué medida tiene el colchón: 90, 105, 135, 150 o 180 cm?",
                  "question_plural": "¿Qué medidas tienen los colchones: 90, 105, 135, 150 o 180 cm?"},
         "dirt_level": {"label": "nivel de suciedad", "short": "suciedad: {}", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
@@ -149,29 +158,37 @@
       "key": "rug",
       "label": "alfombra",
       "a_label": "una alfombra", "the_label": "la alfombra", "unit_label": "alfombra", "plural_label": "alfombras",
-      "patterns": ["\\balfombr\\w*"],
+      "patterns": ["\\balfombr\\w*", "\\btapetes?\\b"],
       "faq_topic": "alfombras_moquetas",
       "details": {
-        "photo": {"label": "foto", "type": "photo", "required": true,
+        "photo": {"label": "foto", "type": "photo", "required": true, "instead": "material",
                   "question": "¿Nos podría mandar una foto de la alfombra?",
                   "question_plural": "¿Nos podría mandar una foto de las alfombras?"},
-        "measurements": {"label": "medidas aproximadas (ancho x largo)", "short": "{}", "type": "text", "required": true, "answer": "(?:\\d+(?:[.,]\\d+)?|un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)(?:\\s+y\\s+medio)?\\s*(?:m|metros|cm)?\\s*(?:x|por|\\*)\\s*(?:\\d+(?:[.,]\\d+)?|un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)(?:\\s+y\\s+medio)?(?:\\s*(?:m|metros|cm|centimetros)\\b)?",
+        "measurements": {"label": "medidas aproximadas (ancho x largo)", "size": true, "also": ["tamano", "mide", "miden", "grande"], "short": "{}", "type": "text", "required": true, "answer": "size",
                          "question": "¿Qué medidas aproximadas tiene la alfombra (ancho x largo)?",
                          "question_plural": "¿Qué medidas aproximadas tienen las alfombras (ancho x largo)?"},
         "quantity": {"label": "número de alfombras", "short": "{} alfombras", "from_photo": true, "type": "integer"},
-        "same": {"label": "todos iguales", "short": ["todos iguales", "no todos iguales"], "type": "boolean"},
-        "material": {"label": "material", "short": "{}", "type": "choice", "choices": ["sintética", "lana", "seda", "persa", "no lo sabe"], "required": true,
-                     "question": "¿Sabe de qué material es (sintética, lana, seda, persa...)?"},
+        "same": {"label": "todos iguales", "short": ["todos iguales", "no todos iguales"], "type": "boolean",
+                 "said_as": {"true": "\\b(?:iguales|identic[oa]s|mismo modelo)\\b", "false": "\\b(?:distint[oa]s?|diferentes?)\\b(?! (?:habitacion|cuarto|sitio|lugar|casa|direccion|vivienda|domicilio|dia|hora))"}},
+        "material": {"label": "material", "also": ["tejido", "tela", "composicion", "hecha"], "short": "{}", "type": "choice", "choices": ["sintética", "lana", "seda", "persa", "no lo sabe"], "required": true, "instead": "photo",
+                     "said_as": {"sintética": "\\b(?:sintetic\\w*|poliester|polipropileno|poliamida|nylon|nailon|acrilic\\w*)\\b", "persa": "\\bpersas\\b",
+                                 "viscosa": "\\bviscosa\\b", "yute": "\\byute\\b", "algodón": "\\balgodon\\b"},
+                     "question": "¿Sabe de qué material es (sintética, lana, seda, persa...)?",
+                     "question_plural": "¿Sabe de qué material son (sintéticas, lana, seda, persas...)?"},
         "stains": {"label": "manchas de algún producto", "short": ["con manchas de algún producto", "sin manchas de productos"], "type": "boolean", "required": true, "also": ["mancha"],
-                   "question": "¿Tiene algún tipo de mancha de algún producto a tener en cuenta?"},
+                   "question": "¿Tiene algún tipo de mancha de algún producto a tener en cuenta?",
+                   "question_plural": "¿Tienen algún tipo de mancha de algún producto a tener en cuenta?"},
         "pet_urine": {"label": "orina u orines de mascotas", "short": ["con orines de mascota", "sin orines de mascota"], "type": "boolean", "required": true, "also": ["orin", "pis", "meado", "perro", "gato"],
-                      "question": "¿Tiene orín de perro o gato?"},
+                      "question": "¿Tiene orín de perro o gato?",
+                      "question_plural": "¿Tienen orín de perro o gato?"},
         "dirt_level": {"label": "estado o suciedad", "short": "suciedad: {}", "type": "choice", "choices": ["bajo", "medio", "alto"], "from_photo": true}
       },
       "ask": [
         {"details": ["photo", "measurements", "material"],
-         "text": "¿Nos podría mandar una foto de la alfombra junto con sus medidas aproximadas (ancho x largo)? ¿Sabe de qué material es (sintética, lana, seda, persa...)?"},
-        {"details": ["stains", "pet_urine"], "text": "¿Tiene algún tipo de mancha de algún producto a tener en cuenta? ¿U orín de perro o gato?"}
+         "text": "¿Nos podría mandar una foto de la alfombra junto con sus medidas aproximadas (ancho x largo)? ¿Sabe de qué material es (sintética, lana, seda, persa...)?",
+         "text_plural": "¿Nos podría mandar una foto de las alfombras junto con sus medidas aproximadas (ancho x largo)? ¿Sabe de qué material son (sintéticas, lana, seda, persas...)?"},
+        {"details": ["stains", "pet_urine"], "text": "¿Tiene algún tipo de mancha de algún producto a tener en cuenta? ¿U orín de perro o gato?",
+         "text_plural": "¿Tienen algún tipo de mancha de algún producto a tener en cuenta? ¿U orín de perro o gato?"}
       ]
     },
     {
@@ -249,7 +266,7 @@
       "faq_topic": null,
       "details": {
         "photo": {"label": "fotos", "type": "photo"},
-        "panels": {"label": "número de placas o superficie", "short": "{}", "from_photo": true, "type": "text", "required": true, "answer": "\\b\\d+(?:[.,]\\d+)?(?:\\s*(?:placas?|paneles?|modulos?|m2|metros(?: cuadrados)?))?\\b",
+        "panels": {"label": "número de placas o superficie", "short": "placas: {}", "from_photo": true, "type": "text", "required": true, "answer": "\\b\\d+(?:[.,]\\d+)?(?:\\s*(?:placas?|paneles?|modulos?|m2|metros(?: cuadrados)?))?\\b",
                    "question": "¿Cuántas placas son aproximadamente (o qué superficie ocupan)?"},
         "accessibility": {"label": "acceso (tejado, altura, suelo...)", "short": "acceso: {}", "from_photo": true, "type": "text", "required": true, "answer": "^(?=.*\\b(?:tejado|techo|cubierta|azotea|terraza|suelo|patio|jardin|pared|fachada|pergola|garaje|nave|caseta|porche|campo|finca|parcela|escalera|andamio|grua)\\b).*$",
                           "question": "¿Dónde están instaladas (tejado, suelo...) y cómo es el acceso?"}

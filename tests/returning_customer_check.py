@@ -5,7 +5,7 @@ sends patched. Run: python tests/returning_customer_check.py"""
 import itertools, os, sys, tempfile, time
 
 BOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-os.chdir(BOT); sys.path.insert(0, BOT)
+os.chdir(BOT); sys.path[:0] = [BOT, os.path.join(BOT, "tests")]
 DB = os.path.join(tempfile.gettempdir(), "bot_returning_check.db")
 for s in ("", "-wal", "-shm"):
     if os.path.exists(DB + s): os.remove(DB + s)
@@ -19,6 +19,9 @@ import logging
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 from app import main, odoo, returning, store
+from app.intake import spain_day
+
+from clock import go_by
 
 logging.getLogger().handlers.clear()
 _log = logging.getLogger("faq-bot"); _log.handlers, _log.propagate = [], False
@@ -62,25 +65,8 @@ def staff(phone, body):
 
 
 def later(phone, hours):
-    """Move the customer's record back in time: `hours` have gone by."""
-    data = store.load_conversation(phone)
-    shift = hours * 3600
-    data["updated"] -= shift
-    for key in ("human_active_at",):
-        if data.get(key):
-            data[key] -= shift
-    if data.get("staff_last"):
-        data["staff_last"]["at"] -= shift
-    for req in data.get("requests", []):  # when staff were told, when we asked, when it was priced...
-        for key in ("date_requested", "when_asked", "date_by_staff"):
-            for stamp in ("at", "told_at"):
-                if (req.get(key) or {}).get(stamp):
-                    req[key][stamp] -= shift
-        if req["price"].get("approved_ts"):
-            req["price"]["approved_ts"] -= shift
-        req["created_at"] = time.strftime("%Y-%m-%d %H:%M:%S",
-                                          time.localtime(time.mktime(time.strptime(req["created_at"], "%Y-%m-%d %H:%M:%S")) - shift))
-    store.save_conversation(phone, data)
+    """`hours` have gone by for this customer."""
+    go_by(phone, hours)
     print(f"  ... {hours} h later ...")
 
 
@@ -178,7 +164,7 @@ with patch.object(main, "send_text_message", lambda ch, to, body: sent.append(bo
           and "¿Qué desea lavar?" not in text(said))
     said, told = customer(p, "Sí, quiero el servicio")
     check("the date step", said and "¿Para cuándo lo necesitaría?" in said[-1])
-    check("staff told, with the price sent", told and "enviado al cliente: 90 €" in told[-1])
+    check("staff told, with the price sent and when", told and f"enviado al cliente el {spain_day(time.time() - 72 * 3600)}: 90 €" in told[-1])
 
     print("=== 6. price staff sent where the bot couldn't read it (a voice note) - back 3 days later")
     p = next(phones)

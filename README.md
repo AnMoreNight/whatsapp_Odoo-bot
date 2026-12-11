@@ -19,6 +19,7 @@ Human reply from the Business App ───────┘ (arrives as a separat
 - `app/main.py` — webhook route `/webhook/{channel_id}`; routes each event by type (customer message / human-app echo / history sync).
 - `app/conversation.py` + `app/store.py` — everything the bot knows about one customer (services requested and their details, city, photos, current question, FAQ topic, human-takeover pause...), keyed by phone number and stored in SQLite (`DATABASE_PATH`, default `data/bot.db`) so it survives restarts. Both WhatsApp numbers share the same record.
 - `config/services.json` + `app/services.py` — the service catalog: how each service is recognised and which details it needs (see "Services and details" below).
+- `app/sizes.py` — how big something is, in the words customers use ("2x3", "200 × 300 cm", "3 metros de largo por 2 de ancho", "12 m2", "1,60 de diámetro"): one reader for the request (is the size told already?) and the price (how many square metres).
 - `config/price_list.json` — the client's price table (their price sheet): one row per tariff zone, one column per item (colchón 90…180 cm, sillón, sofá 2/3 plazas with and without chaise longue, rinconera). Prices are changed here.
 - `config/pricing.json` + `app/pricing.py` — the client's pricing rules as data: which item of the price table a request's details point to; computes the internal suggested price staff approve (see "Client data" below).
 - `config/locations.json`, `config/zones.json` + `app/locations.py` — town / postal code → municipality → province → tariff zone. `zones.json` is the zones of the price sheet (which provinces, their main cities, where there's no service); `locations.json` is the client's postal-code spreadsheets, already converted, and the only copy: towns they send later are added to it directly (`postal_codes`: code → town; `municipalities`: name, province, postal codes; `town_aliases` / `province_aliases`: other names customers use - "Santiago", "Vizcaya", "Mallorca").
@@ -29,6 +30,7 @@ Human reply from the Business App ───────┘ (arrives as a separat
 - `app/odoo.py` + `app/odoo_sync.py` + `config/odoo.json` — the client's Odoo: each request goes to the customer's contact (found by phone, or created, tagged with the client's own service/province tags) as a note with the card and photos, plus a "Revisar presupuesto" to-do; a company's request also as a CRM opportunity (see "Odoo" below). Off while `ODOO_URL` / `ODOO_API_KEY` are empty.
 - `app/background.py` — runs work alongside the conversation (forwarding photos to staff, the Odoo sync) so the customer's reply never waits for it.
 - `app/aftercare.py` — what the bot says when it isn't collecting a request, above all while staff have it: "¿Tiene alguna otra pregunta?" after a thanks, a goodbye after a "no", "Dígame." to "una consulta", "En breve le confirmaremos el precio." to a price question, "De acuerdo, lo tendremos en cuenta." for anything else (see "While staff have the request" below).
+- `app/history.py` — a customer who has talked with us before: what they said, sent and were quoted then, and what they want now (see "What was said and sent before counts" below). The older number's chats are read from Odoo; a 360dialog number's, from the messages the bot logs as they pass (`chat_log` in `bot.db`, kept 400 days).
 - `app/whatsapp.py` — sends replies via 360dialog's API. Base URL is per-channel (`channel.api_base_url`), since Sandbox and production use different hosts.
 - `app/faq.py` / `faq_data/*.json` — matches text to an answer (one JSON file per service: chinches, colchones, alfombras/moquetas, sofás; `general.json` for company-wide questions).
 - `app/topic.py` — spots which FAQ topic a message names, so a generic follow-up resolves against the right one (the topic itself is remembered on the conversation).
@@ -80,6 +82,19 @@ startup and refuses to start if, say, a required detail is never asked.
   the customer's photo (see "Reading the customer's photos" below) and what it
   read isn't asked; what it couldn't read is. Sizes and measurements are left
   unmarked: a photo can't measure, so they're always asked.
+- How customers put a detail, for the local reader: `also` (more words for it:
+  "tamaño", "mide" for a rug's measurements), `said_as` (other words for a choice:
+  "poliéster" is synthetic), `part` (a yes/no about a part of the item however it's
+  spelled: "chaselong", "cheslón"), `answer` (what answers a free-text detail: a pattern,
+  or `"size"` for any way of saying a size, see `app/sizes.py`), `vague` (words that say
+  something of a choice and settle nothing: a mattress "de matrimonio" - noted, the size
+  asked once, and the same answer again is enough).
+- What the AI reads in a free text is the answer as it gives it, worded as these patterns
+  know it or not ("turquesa", "se sube por una trampilla"); a size needs a number in it
+  (`services.value_read`).
+- `size: true` marks the details that say how big the item is (a rug's measurements, a
+  mattress's width, a sofa's seats and chaise longue). Once the customer has told them,
+  their photo needn't show the item whole (see "Photos: what was told counts" below).
 - `human_review: true` (chinches) marks the request for staff review.
 - When several items need a photo, one request covers all of them ("¿Nos
   podría mandar fotos de lo que desea lavar (sofá y colchón)...?") instead of
@@ -184,8 +199,10 @@ message didn't have it, and twice at most (`main._lines_to_send`). With nothing 
 ask, the reply is the opener alone - "De acuerdo.", "¡Gracias!" for a photo, the
 greeting for a greeting ("Buenos días"). Asked twice and still not answered, the
 request goes to staff as it is, what's missing listed on the card ("sin respuesta del
-cliente: ...") - not asked a third time, and not left waiting. "No lo sé" to a detail
-leaves it to staff ("el cliente no lo sabe" on the card, `intake.mark_unknown`); "No
+cliente: ...") - not asked a third time, and not left waiting; that goes for "¿Usted se
+encuentra en la ciudad o en algún pueblo?" too. "No lo sé" to a detail leaves it to staff
+("el cliente no lo sabe" on the card, `intake.mark_unknown`) - the detail it names only:
+after "No sé de qué material es" the size is still asked. "No
 tengo foto" sends the request without it ("sin foto"). An acknowledgement ("vale",
 "ok") right after our question goes unanswered; later, it gets at most the photo
 reminder. A message that crossed our question (below) gets only what's new because of
@@ -196,10 +213,15 @@ to staff.
 **Reading the customer's messages.** With an OpenAI key, `ai_match.ai_extract`
 reads each intake message against this catalog - services (also ones described
 without their keyword, "tengo bichos en la cama"), details, city (official
-spelling, typos corrected) and its province, postal code, when it's needed, and
+name, typos corrected) and its province, postal code, when it's needed, and
 whether it's really a question. Everything it returns is validated against
 `config/services.json` (unknown services/details and badly typed values are dropped;
-a city the customer didn't write is ignored).
+a city the customer didn't write is ignored: the AI quotes how they say it, "Jerez",
+"Sanse", and that has to be in the message, not "Jerez de la Frontera" or "San Sebastián
+de los Reyes"). A name that can be several towns ("Alcalá") goes to staff as they say it.
+What a message tells is kept also when it asks something: "Mide 2x3, ¿hacéis factura?"
+gives the size, and the question its answer (until 2026-12-10 a message with a question
+mark was only read as a question in the middle of an intake, so the size was asked again).
 
 Without a key (or when a call fails), `intake.read_locally()` reads by rules,
 and only stores what fits:
@@ -234,8 +256,10 @@ and only stores what fits:
   each its own, "No lo sé" is no answer; a bedbug room count doesn't answer "¿...en
   más de una habitación?" too - that's read from "en dos", "solo en el dormitorio",
   "en todas"; "Dos, uno de 135 y otro de 150" is two mattresses (135, the 150 noted);
-  "de matrimonio" is noted and the size left to staff; "chinches en el colchón" isn't a
-  mattress to clean, and "no quiero limpiar el colchón" takes it out;
+  "de matrimonio" is noted ("medida (cm): matrimonio (sin concretar)") and the size asked
+  once - staff ask it too, 135 and 150 have different prices - and the same answer again
+  leaves it to them; "chinches en el colchón" isn't a mattress to clean, and "no quiero
+  limpiar el colchón" takes it out;
 - "No lo sé" to a choice that has "no lo sabe" (the rug's material) is that answer;
 - a reply as the answer to what we just asked - each sentence about the
   service it names, the rest about what we asked; a number, yes/no or choice
@@ -319,7 +343,20 @@ off (photos then only count as received).
 **FAQ in the middle.** A question during an intake is answered from the FAQ,
 followed once by what we're still waiting for ("...Cuando pueda, envíenos la
 foto para poderle brindar su presupuesto."), so the customer is brought back
-without being nagged on every question.
+without being nagged on every question. What the question tells (where they are, the
+size) goes into the request first.
+
+**"¿Trabajáis en Málaga?"** (`main._about_area`). Asking whether we go somewhere tells
+where they are: "Sí." when the price sheet has the place, and what's still needed
+("¿Qué desea lavar?"); "Lo sentimos, por ahora no damos servicio en Teruel." where there's
+no service; for a place it doesn't have, only the questions - staff decide. "¿En qué zonas
+trabajáis?" gets "¿En qué ciudad se encuentra?".
+
+**"¿Limpiáis alfombras?"** (`main._asks_if_we_do`; the AI's field `pregunta_servicio`). Asking
+whether we clean something we do clean is a request for it: "Sí." and the questions, as staff
+answer ("sii, en q ciudad esta, tendrá foto del sofá"). The FAQ has no such question and gave
+the nearest one's answer. What's for a specialist keeps its own line, and how a service works
+("¿laváis las alfombras a domicilio?") stays with the FAQ.
 
 ## Client data → config/
 
@@ -407,7 +444,10 @@ from a row hasn't been given for that zone. `config/pricing.json` only says
 which column a request's details point to: mattress by size; sofa by seats and
 chaise longue (1 plaza = sillón individual, 6 or more = rinconera, 4-5 plazas
 aren't on the sheet); sillón per unit; chairs by upholstery and rugs/office
-carpet per m² (the sheet has no columns for these yet). Surcharges (white/light
+carpet per m² (the sheet has no columns for these yet; the square metres come from
+whatever way the size was told, `sizes.square_metres`). When the customer says the items
+aren't alike ("uno de 135 y otro de 150"), the price counts them all as the first, and
+"Revisar" says so. Surcharges (white/light
 colour, high dirt level, pet urine), the chair quantity discounts and the
 multi-item discount each have a column too, empty until the client prices them -
 an unpriced surcharge doesn't void the price: the card shows the table's price
@@ -570,7 +610,10 @@ Client feedback (`config/client_reference.json` → `wording`) gave an exact scr
 when a customer names something to clean - "deseo lavar un sofá, estoy en
 Córdoba", or several at once ("sofa, sillas y colchón") - ask for whatever's
 needed to quote it (a photo, a count, a size), tailored per item, instead
-of guessing. `services.detect_services()` + `intake.looks_like_order_intent()`
+of guessing. With the AI on, its reading of the message says whether it asks for a
+cleaning or asks a question (`main._asks_for_it`): of 1,167 real first messages naming an
+item, 52 were taken for FAQ questions by the word list that decided before. Without the
+AI, `services.detect_services()` + `intake.looks_like_order_intent()`
 catch this: a message naming an item (sofá/sillón/sillas/colchón/
 alfombra-moqueta/chinches) with no recognizable question dimension
 (price/process/guarantee/time/...) and no `?`. Deliberately not a "strip
@@ -705,7 +748,8 @@ feedback, 2026-11-22): they say what we'll do, in the future tense:
 | "Sí, una cosa" (to that), "Una consulta" | "Sí, dígame." ("Buenas tardes, / Dígame." when it opens with a greeting) |
 | "No, quería saber si hacen factura" | the answer - only a bare sí or no answers our question |
 | "Gracias, hasta luego" | "A usted. Que tenga una buena tarde." |
-| "Hola", "Hola, buenos días" | "Buenas tardes, / ¿Tiene alguna otra pregunta?" - the request isn't started over; right after we asked it, the greeting alone |
+| "Hola", "Hola, buenos días" | "Buenas tardes, / Dígame." when they come back an hour later or more, or staff have talked to them; before that, "Buenas tardes, / ¿Tiene alguna otra pregunta?" - the request isn't started over; right after we asked it, the greeting alone |
+| something only the person dealing with them can answer (their appointment, their job, "prefiero que me llamen") | "En breve un comercial se pondrá en contacto con usted.", and staff are told. Written again with nobody having answered: "Disculpe la espera. En breve un comercial..." (see "What was said and sent before counts") |
 | an FAQ question ("¿Cuánto tarda en secarse?"), or something about their case an FAQ answer resolves ("vivo en un tercero sin ascensor") | its answer |
 | "¿Cuánto me costaría?", "¿Ya tienen el presupuesto?" | "En breve le confirmaremos el precio." - until staff have sent it (also after the request closed unpriced, and while an item is being added); after that, "El precio que le indicamos es de 90 €." - and a question about it ("¿El precio incluye IVA?") gets the FAQ's general answer, never a service's "el precio varía... envíenos una foto" |
 | a new item ("También quiero limpiar un colchón") | its details are collected (city, date and the sofa aren't asked again), then the same request is updated and staff are told again - "el cliente ha añadido colchón..." under *Revisar* |
@@ -804,7 +848,9 @@ later):
   a second notice with it. A further "¿ya tienen fecha?" before staff have written to
   them isn't told again - unless the customer comes back to it after the request
   closed (days later: told again, and "¿Para cuándo...?" asked again if it never got
-  an answer). Also while an item is being added to the request;
+  an answer). Also while an item is being added to the request. "Para cuándo" keeps what
+  they add, in their words: "El jueves / Sobre las 12", "el viernes / Mejor el sábado"
+  (`intake.when_with`) - until staff speak of the day: what they say then answers staff;
 - the bot asks "¿Para cuándo lo necesitaría?" if that isn't known - after "Vamos a
   revisar disponibilidad y en un momento le indicamos." when they asked for a date -
   also while staff are in the chat; with the when known it says "Vamos a revisar
@@ -860,6 +906,19 @@ notice goes as the request notice (`STAFF_NOTIFY_TEMPLATE`, already approved) wi
 "DARLE FECHA PARA LA LIMPIEZA - su mensaje: «...»" first under *Revisar*, the price
 sent in the price field and the when in *Para cuándo* - so it's delivered outside the
 24 h window too; without either template, as plain text.
+
+**A customer who waits for a person** is told to staff too (`staff.notify_waiting`), with
+their message, the job, the city, the price they were given and when, and the photos in
+the chat. It goes as the request notice, with the reason first under *Revisar*:
+
+| Headline (plain text) | Under *Revisar* | When |
+|---|---|---|
+| "Un cliente espera que le escriban. Contéstenle desde su chat." | ESCRIBIRLE, ESPERA RESPUESTA | the bot has said that a "comercial" will write to them, that we'll confirm it, or "Lo consultaremos..." |
+| "Un cliente anula o aplaza lo que tenía acordado con ustedes..." | ANULA O APLAZA LO ACORDADO | they call off or put off the appointment they had |
+| "Un cliente ha dejado su solicitud a medias: dice que ya no la quiere..." | HA DEJADO LA SOLICITUD A MEDIAS | "Déjelo" in the middle of the questions: staff can still write to them |
+
+Not told again for each further message: only once an hour has gone by and nobody has
+written to them.
 
 WhatsApp only delivers free text to someone within 24 h of their last message
 to the business number, so for production the notice needs an approved
@@ -1289,7 +1348,9 @@ encuentra?" again. `app/returning.py` uses what the bot knows of a customer:
 
 - **their earlier requests**: what was asked for, where, the price, their answer;
 - **staff's messages by hand**: that staff wrote to them, and the last thing staff said
-  (`staff_last`). This only covers messages since the bot was connected;
+  (`staff_last`);
+- **the conversation they had with us** (since 2026-12-10): see "What was said and sent before
+  counts" below. Where it can be read, it decides; the rest of this section is for when it can't;
 - **their contact in the client's Odoo**, looked up by phone with one call, at most once a
   week, and never holding the reply more than 4 s. A contact older than a day is a client
   from before. A contact Odoo's WhatsApp app made at their first message isn't. The city
@@ -1354,6 +1415,8 @@ The client's notes on four chats from 2026-12-08, with screenshots:
 | "dos sofás", one whole in the photos | "¿Los dos sofás son iguales?" A yes is enough (the card says "todos iguales"). A no gets "¿Nos podría mandar también una foto del otro sofá?" ("…de la otra alfombra", "…fotos de las otras cinco sillas") |
 | something else (a mattress for the sofa) | as before: "Parece que nos ha enviado una foto de un colchón, pero…" |
 
+  Since 2026-12-10 a photo needn't show the item whole when the customer has told its size, and what
+  they say after being asked for another counts too: see "Photos: what was told counts" below.
   A photo is asked for again **once**. One sent after that is taken as it is: staff judge it, and
   the card says what's lacking ("las fotos no lo muestran completo", "las fotos muestran 1 de 2;
   no son todos iguales"). "¿…son iguales?" is the yes/no detail `same` in `services.json`, and
@@ -1431,18 +1494,131 @@ all 33 messages from people looking for work and all 32 asking for other work we
 for a headboard, or for an unclear sentence about a renovation). None of the FAQ's 387 questions was taken
 for either.
 
+## What was said and sent before counts (2026-12-10)
+
+The client, with two chats of the older number:
+
+1. *"Este cliente me escribió en septiembre y le ha vuelto a pedir la foto, ¿cómo podríamos mejorar eso?"*,
+   *"se lo ha pedido varias veces"*. They had sent the photo and got the price in September. Now they asked
+   "Mañana podrías limpiar el sofá ??", and the bot started over.
+2. *"Este igual, ayer hablé con él y le sigue escribiendo. Le debería de decir: en breve un comercial se pone en
+   contacto (o algo así)"*.
+
+**What the bot reads** (`app/history.py`):
+
+- **The older number:** the customer's whole WhatsApp chat in Odoo, photos included, also from long before the
+  bot (the last 80 messages; the reply never waits more than 8 s for it).
+- **A 360dialog number:** WhatsApp gives no past messages, so the bot writes down what passes, theirs and staff's
+  (`chat_log`, 400 days). If the same customer has a chat on the older number, it counts too.
+
+Their message is then read with that conversation in front: by the AI (`ai_match.ai_read_in_chat`), or by local
+rules without it. What they want decides the reply (`main._back_to_chat`):
+
+| They want | The bot |
+|---|---|
+| done what they talked about: "¿Mañana podrías limpiar el sofá?" | "Vamos a revisar disponibilidad y en un momento le indicamos." Staff get the date notice with the item, where, the price and the day it was given, and the photos that are in the chat |
+| something only the person dealing with them can answer: the quote they were given, their appointment, a complaint | "En breve un comercial se pondrá en contacto con usted." Staff are told. If nobody had answered them before: "Disculpe la espera. En breve un comercial…" |
+| to say yes to the day staff proposed, or give the address staff asked for | "Muy bien. En breve se lo confirmaremos." Staff are told |
+| to call off or put off what they had agreed | "Entendido, muchas gracias por consultarnos." / "De acuerdo, quedamos a la espera." Staff are told |
+| to go on with a quote left half-way | The questions go on from what they told and sent then: only what's missing is asked. The photos from then are read like new ones, and go to staff with the card |
+| something else cleaned | A request like any other, without asking where they are |
+| to ask something anyone could ask ("¿Hacen factura?") | The FAQ's answer |
+| nothing: a thanks, an "ok" to what staff told them | A goodbye, or nothing |
+| so far, only to say hello | "Buenos días, / Dígame." If it's our turn to answer them, the apology |
+
+- **A photo they say they sent** ("Ya os la mandé", "Esa misma, la de arriba") isn't asked for again. The one in
+  the chat is taken. If there's none, the request goes to staff: "dice que ya la envió: buscarla en el chat".
+- **One job or two:** a month of silence separates them, but what they told, sent and were quoted the time before
+  still counts when it's about the same thing.
+- **`ODOO_STAFF_CHAT_DAYS`** (7) is how long after staff's last message a conversation still counts as going on
+  with them. Until 2026-12-10 the bot stayed out of those chats, unless it had served the customer itself. Now
+  only staff typing pauses it.
+
+Checked by `tests/earlier_chat_check.py` (both numbers, against a fake Odoo). Some 1,800 real returns of the
+older number were also replayed, on this PC and with the local rules only: no customer's message was sent to
+OpenAI for testing. The AI was checked on invented chats.
+
+## Photos: what was told counts (2026-12-10)
+
+The client, on two chats where the bot asked for photo after photo: *"al inicio ya me dice la medida de la
+alfombra, y luego más abajo el chat le vuelve a pedir más fotos con las medidas"*, *"las medidas ya están
+arriba"*, *"con una foto que se vea el tipo de tejido de la alfombra, y si el cliente ya nos ha dicho las medidas,
+no es necesario pedir más fotos"*, *"con eso ya se puede decir precio"*.
+
+| What went wrong | Now |
+|---|---|
+| Every photo had to show the item whole, also when its size was known | With the size told in words (`size` in `services.json`: a rug's measurements, a mattress's width, a sofa's seats and chaise longue), any clear photo of it is enough. So it is for armchairs and chairs, whose price doesn't depend on their size |
+| They answered our request for another photo in words ("¿Más fotos?", "está enrollada"), and the bot kept waiting for the photo | Another photo is asked for once at most. After that, what they say is enough: "Con esa foto es suficiente, disculpe." and the request goes to staff, with what the photos don't show on the card |
+| "Quedamos a la espera de la foto…" after each message | Said once, and only while no photo has come |
+| A size written another way was thrown away and asked again: "12 m2", "200 × 300", "3 metros de largo por 2 de ancho" (41 of some 310 sizes in the older number's chats) | One reader for all of them (`app/sizes.py`), and what the AI read is kept as it read it |
+| A town by the name people use was thrown away, and where they are asked again: "Estoy en Jerez" is Jerez de la Frontera for the AI, and that wasn't in the message (11 of 27 invented ways of saying a place) | What has to be in the message is the customer's own words for it, which the AI quotes |
+| "El jueves" + "Sobre las 12": staff were told only the hour | The day and what they add to it, and all the messages of the burst |
+| In the middle of the questions, a message with a question mark was only read as a question: "Mide 2x3, ¿hacéis factura?" lost the size, and it was asked again | What a message tells is kept, whatever it asks |
+| "No sé de qué material es" was taken as not knowing the size either, so a photo of the whole rug was wanted | "No sé" counts for what it names |
+| Some FAQ answers ask for a photo or the measurements themselves ("Nos pasas las medidas (ancho por largo) y te damos presupuesto…") | During a request, the sentence is left out if they've given it (`faq.without_asking`) |
+| "Déjelo" got the next question | It ends there: "Entendido, muchas gracias por consultarnos.", and staff are told, who can still write to them |
+
+Staff's own chats say the same: in the older number's history they asked for a second photo of none of 214 rugs,
+33 mattresses, 19 armchairs and 14 chairs, and of 21 of 931 sofas. A cut-off photo still gets another asked for,
+once, when the size has to be seen in it: a sofa whose seats or chaise longue they haven't told, or a rug or
+mattress whose size they don't know.
+
+**First messages.** Many customers arrive with a text the website or an advert wrote for them ("Hola SR CLEANER! He
+visto vuestra web y quería información sobre el servicio de limpieza en Madrid. ¿Cómo funcionáis?", "Hola! Vi su
+anuncio. Me gustaría tener mayor informacion sobre su servicio"). They get the greeting and what's missing: "¿Qué
+desea lavar?", and where they are unless the text says it.
+
+Checked by `tests/photo_feedback_check.py` (scenes 13 to 17) and `tests/told_once_check.py` (sizes in customers' words,
+first messages, "de matrimonio", "¿limpiáis…?", towns by their everyday names, the day and what's added to it).
+
+## Asked for the cleaning, asked once (2026-12-11)
+
+Two more of the client's notes, on chats of 10 December:
+
+1. *"Tendría que haber dicho en qué ciudad está, de qué medidas son las alfombras y de qué material. No sé por qué
+   le ha dicho cómo se lava."* The customer had written "Necesito limpiar varias alfombras y quisiera saber si la
+   limpieza se hace en el hogar o en sus instalaciones", and got the FAQ answer on how a rug is washed.
+2. *"Solicita la foto varias veces cuando la foto la acaban de mandar."* A 3-seat sofa, and a photo that cut it
+   off: the bot asked for another, then "Quedamos a la espera de la foto…". Staff: "Ya la vimos", and quoted it.
+
+| What went wrong | Now |
+|---|---|
+| A request for the cleaning that also asked something was taken as a question only: the FAQ answered it, and nothing was asked | It's a request: a short answer, if the FAQ has one, then the questions in the same message ("¿En qué ciudad se encuentra?", the measurements, the material). Requests put as questions ("¿Me podríais limpiar una alfombra?") get "Sí." and the questions |
+| No FAQ answer says where the cleaning is done, so the nearest one (how a rug is washed) was sent | Four new entries say it: rugs are picked up, washed at the client's premises and brought back; sofas, armchairs, chairs and mattresses are cleaned at home. They're additions: no existing answer was changed. Their example questions all carry a word about the place (domicilio, instalaciones, hogar, nave), so that "¿Van a recoger la alfombra?" about a pickup already agreed still goes to staff |
+| A cut-off photo of a sofa whose seats were told was asked for again | With the size told (a sofa's seats, a rug's measurements, a mattress's width), any clear photo will do. Staff get "en las fotos solo se ve completo 1 de 2" when the photos show fewer whole than there are |
+| Rugs listed in one message ("una de 180 x 220, otra redonda de 120 de diámetro y otra de 200 x 290"), or one per message, kept only one size | Each one's size is kept. The card says "3 x alfombra: 180 x 220; 120 de diametro; 200 x 290", and the suggested price counts them all as the first, with a note to check |
+| A rug's material and size told in words still got a photo asked for | Told what it's made of, a rug is priced without a photo, as the client does. Sent a photo of it, the material isn't asked |
+| "¿Cuánto costaría?" in the middle of the questions got only the next question | "En cuanto nos lo diga, le daremos el precio." with what's missing |
+| A question no FAQ answers ("¿Tenéis tienda física?") got no answer | "Lo consultaremos y en breve le responderemos.", and staff see it in the chat |
+| A label photo with "para que vean el material", everything asked twice already: the bot went on waiting | With nothing left to ask and no photo on its way, the request goes to staff |
+| A district for "¿ciudad o pueblo?" ("En el Palo") was taken for a town and asked about again | A district is in the city. Staff get its name |
+| Without the AI: "Málaga, medida 195*133" lost the size, "Son los tres iguales" and "Mancha como tal no tiene" weren't understood, "Serían 90 €" was read as a 90 cm mattress | Each read for what it says |
+
+Some 1,790 real returns of the older number were replayed again, on this PC with the local rules only. Five answers
+had been taken over by the new FAQ entries: "Solo quería saber si van a recoger la alfombra" was told where rugs are
+washed, and "¿Cuánto llevan por limpiar un colchón?" that mattresses are cleaned at home. Those go to staff again, and
+"¿cuánto llevan…?" and "¿qué me cobraríais?" are now read as price questions. A "¿Cuándo podrías venir a limpiar…?"
+no longer gets "Sí.".
+
+Checked by `tests/told_once_check.py` (part 8: the first chat, rug lists, prices, an unanswered question, requests put
+as questions, a district) and `tests/photo_feedback_check.py` (the cut-off sofa, the rugs with their material told).
+
 ## Known limits of this version
 
 - Conversation state and seen-message ids live in a local SQLite file, which assumes one server process. Running several workers would need a shared database (e.g. PostgreSQL) and a shared per-customer lock.
-- One block per service type: "un sofá de 3 plazas y otro de 2" is recorded as one sofa block (the second size goes into its notes), not two.
+- One block per service type: "un sofá de 3 plazas y otro de 2" is one sofa block, whose pieces keep each one's details for the card ("2 x sofá: 3 plazas; 2 plazas"). The suggested price counts them all as the first, with a note to check.
 - Webhook payload field names (`smb_message_echoes`, `message_echoes`, the `history` event shape) are implemented per 360dialog's current docs — worth a quick sanity check against real payloads in your terminal logs once a channel is live, since BSPs occasionally adjust these.
 - Messages are held for `REPLY_WAIT_SECONDS` only: a customer who takes longer to write the next one gets the reply to the first in between (as from a person). The held reply is in memory: a restart in those seconds loses it. Videos and files (a PDF) aren't read, and on the Sandbox no photo is (it can't download media). Whether a photo arrived is counted per request, not per item (a customer may send the sofa and the armchairs before naming the armchairs). The bot can't listen to voice notes. Replies are plain text (buttons are off by default).
 - FAQ matching is local (stemming + TF-IDF + fuzzy) with the AI as fallback - fine for a focused FAQ set.
-- The local reader (no AI) only understands what's stated outright or answers our own question: a free-text detail (colour, measurements) takes whatever the reply says. Staff see it as typed on the card; with the AI on, this doesn't arise.
+- The local reader (no AI) only understands what's stated outright or answers our own question, in words its patterns know: a colour that isn't on its list is asked again (twice at most). With the AI on, this doesn't arise.
 - The price is read from staff's text message: a price sent as a photo, PDF or voice note isn't read (the request stays in price review). The customer's yes to it still counts once they come back to it (see "Customers who come back"). The appointment isn't recorded yet (next steps).
-- What the customer and staff said before the bot was connected isn't available to it (WhatsApp shares a chat's history only once, when the number is connected). A customer who comes back to that is recognised by what they write, and staff are told to look at the chat.
+- On a 360dialog number, what the customer and staff said before 2026-12-10 isn't available to the bot (WhatsApp gives no past messages). A customer who comes back to that is recognised by what they write, and staff are told to look at the chat. On the number in Odoo, the whole chat is read.
+- On a 360dialog number, a photo from long ago can't be downloaded any more (WhatsApp keeps files for a limited time). It counts as sent, and staff see it in the chat.
+- A customer who simply stops answering half-way isn't reported to staff (only one who says they give up).
+- The AI reads "¿Hacéis limpieza de alfombras a domicilio?" as "¿limpiáis alfombras?": it gets "Sí." and the questions, not where
+  rugs are washed (which "¿Laváis las alfombras a domicilio?" gets).
 - Two photos of the same sofa from different angles, both whole, count as two sofas shown: each photo is read on its own. Staff see every photo.
-- Tests: `python tests/smoke_360dialog_check.py`, `python tests/returning_customer_check.py`, `python tests/photo_feedback_check.py`, `python tests/job_and_other_work_check.py`, `python tests/odoo_number_check.py` (local rules, Odoo faked, nothing sent). They aren't needed on the server.
+- Tests: `python tests/smoke_360dialog_check.py`, `python tests/returning_customer_check.py`, `python tests/photo_feedback_check.py`, `python tests/job_and_other_work_check.py`, `python tests/odoo_number_check.py`, `python tests/earlier_chat_check.py`, `python tests/told_once_check.py` (local rules, Odoo faked, nothing sent). They aren't needed on the server.
 
 ## Odoo
 
@@ -1494,13 +1670,13 @@ app:
   from the WhatsApp Business App;
 - staff notices for its requests go out from the 360dialog number (`notify_via`): the bot
   can't send templates through Odoo;
-- a customer the bot hasn't served whom staff wrote to in the last
-  `ODOO_STAFF_CHAT_DAYS` (7) is left to staff, and nothing older than when the bot
-  started reading the number is answered.
+- the customer's earlier chat is read with their message, so nothing in it is asked again
+  (see "What was said and sent before counts"); nothing older than when the bot started
+  reading the number is answered.
 
 It's channels.json's entry with `"provider": "odoo"` and `odoo_account_id` (4: the
-"sr cleaner" WhatsApp account in Odoo) - **off until `"enabled": true`** (then restart
-the bot). No change in Meta, and no 360dialog for this number. Limits: replies go as
+"sr cleaner" WhatsApp account in Odoo), live since 2026-12-08; `"enabled": false` and a
+restart turn it off. No change in Meta, and no 360dialog for this number. Limits: replies go as
 text (no buttons), only within WhatsApp's 24 h since the customer's last message (the
 bot only answers what they just wrote), a few seconds later than on the 360dialog
 number; it depends on Odoo's external API (see above) and on Odoo's WhatsApp models, so

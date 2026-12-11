@@ -13,7 +13,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from app import locations, services
+from app import locations, services, sizes
 
 _CONFIG = Path(__file__).resolve().parent.parent / "config"
 with (_CONFIG / "pricing.json").open(encoding="utf-8") as f:
@@ -118,10 +118,10 @@ def _price_key(options: Dict[str, Any], value: Any) -> Optional[str]:
     for key in options:
         if _plain(key) == text:
             return key
-    for number in re.findall(r"\d+", text):
+    for number in re.findall(r"(?<![\d.,'])\d+", text):  # "190" and "1.90" aren't the 90
         if number in options:
             return number
-    return next((key for key in options if _plain(key) in text), None)
+    return next((key for key in options if not key.isdigit() and _plain(key) in text), None)
 
 
 def _fits(wanted: Any, value: Any) -> Optional[bool]:
@@ -153,17 +153,10 @@ def _table_item(rows: List[dict], values: Dict[str, Any]) -> Tuple[Optional[str]
 
 
 def _area_m2(values: Dict[str, Any]) -> Optional[float]:
-    """Square metres from "square_metres", or from measurements like "2x3 metros" / "200 x 300 cm"."""
+    """Square metres from "square_metres", or from measurements in their words: "2x3 metros", "200 x 300 cm", "12 m²"."""
     if isinstance(values.get("square_metres"), (int, float)):
         return float(values["square_metres"])
-    match = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:cm|m|metros?)?\s*(?:x|×|\*|por)\s*(\d+(?:[.,]\d+)?)",
-                      _plain(values.get("measurements", "")))
-    if not match:
-        return None
-    width, length = (float(n.replace(",", ".")) for n in match.groups())
-    if width > 20 and length > 20:  # given in centimetres
-        width, length = width / 100, length / 100
-    return round(width * length, 2)
+    return sizes.square_metres(values.get("measurements"))
 
 
 def _applies(surcharge: dict, value: Any) -> Optional[bool]:
@@ -259,10 +252,14 @@ def estimate(conversation, zone: Optional[str] = None, zone_adjustment: float = 
                 missing.append(f"{service.label}: {service.details[by].label} no reconocido")
             else:
                 item, units = (base["items"][key] if by else base["per_m2"]), area * quantity
-            if quantity > 1:
+            if quantity > 1 and values.get("same") is not False:
                 to_check.append(f"{service.label}: {quantity} unidades - comprobar medidas de cada una")
 
         unit = price(item, ITEMS[item]) if item else None
+        if unit is not None and quantity > 1 and values.get("same") is False:  # "un sofá 3+2": the first one's details are the line's
+            to_check.append(f"{service.label}: no son todos iguales - el precio sugerido cuenta los {quantity} como el primero"
+                            if service.masculine else
+                            f"{service.label}: no son todas iguales - el precio sugerido cuenta las {quantity} como la primera")
         if item:
             line["item"] = item
             line["label"] = ITEMS[item] + (f" ({area} m²)" if area is not None else "")

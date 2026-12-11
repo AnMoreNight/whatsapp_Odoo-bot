@@ -1,8 +1,14 @@
 """The client's 2026-12-08 screenshots, and what the photo reading now says about each photo (app/intake.py
 photo_need): "dos sofás" and one photo -> "¿Los dos sofás son iguales?"; a photo that cuts the sofa off ->
 another, whole; one too dark -> another with more light; "no puedo mandaros fotos" -> to staff without it;
-"Me gustaría tener un presupuesto" / "¿Qué necesitáis saber?" -> what to clean and where. Through the webhook,
-local rules (no AI): the photo readings are the AI's JSON, faked; WhatsApp sends patched.
+"Me gustaría tener un presupuesto" / "¿Qué necesitáis saber?" -> what to clean and where.
+And their feedback of 2026-12-10, on two chats where photo after photo was asked for ("las medidas ya están arriba...
+con una foto que se vea el tipo de tejido de la alfombra, y si el cliente ya nos ha dicho las medidas, no es necesario
+pedir más fotos"): what they've told counts wherever they told it, another photo is asked for once at most, and then
+what they say is enough; a rug's photo shows what it's made of, and told what it's made of and its size, no photo is insisted
+on; a sofa whose seats they've told needs no photo of it whole ("solicita la foto varias veces cuando la foto la acaban de
+mandar", 2026-12-10). Through the webhook, local rules (no AI): the photo readings are the AI's JSON, faked;
+WhatsApp sends patched.
 Run: python tests/photo_feedback_check.py"""
 import asyncio, itertools, os, sys, tempfile, time
 
@@ -54,6 +60,15 @@ READINGS = {
             "articulos": [{"servicio": "rug", "enteros": 1, "datos": {"quantity": 1}}]},
     "mattress": {"analisis": "...", "resumen": "un colchón", "problema": None,
                  "articulos": [{"servicio": "mattress", "enteros": 1, "datos": {"quantity": 1}}]},
+    "rug_part": {"analisis": "...", "resumen": "parte de una alfombra", "problema": None,
+                 "articulos": [{"servicio": "rug", "enteros": 0, "datos": {"quantity": 1}}]},
+    "rug_dark": {"analisis": "...", "resumen": "una alfombra", "problema": "oscura",
+                 "articulos": [{"servicio": "rug", "enteros": 1, "datos": {"quantity": 1}}]},
+    "mattress_part": {"analisis": "...", "resumen": "parte de un colchón", "problema": None,
+                      "articulos": [{"servicio": "mattress", "enteros": 0, "datos": {"quantity": 1}}]},
+    "armchair_part": {"analisis": "...", "resumen": "parte de un sillón", "problema": None,
+                      "articulos": [{"servicio": "armchair", "enteros": 0, "datos": {"quantity": 1}}]},
+    "label": {"analisis": "...", "resumen": "una etiqueta", "problema": None, "articulos": []},  # nothing we clean in it
     "unread": None,                                   # the AI couldn't read it
 }
 PHOTOS = {}  # media id -> reading key
@@ -65,6 +80,8 @@ def post(phone, body):
         media = f"img{next(ids)}"
         PHOTOS[media] = body[6:-1]
         m.update(type="image", image={"id": media, "mime_type": "image/jpeg"})
+    elif body == "[video]":
+        m.update(type="video", video={"id": f"vid{next(ids)}", "mime_type": "video/mp4"})
     else:
         m.update(type="text", text={"body": body})
     client.post("/webhook/sandbox", json={"entry": [{"changes": [{"field": "messages", "value": {
@@ -84,7 +101,7 @@ def customer(phone, *bodies):
     return said, staff_sent[staff_before:]
 
 
-def fake_reading(channel, message):
+def fake_reading(channel, message, wanted=""):
     """main._start_reading_photo, with the AI's answer for the photo instead of the AI."""
     if message.get("type") != "image":
         return None
@@ -109,6 +126,35 @@ def review(phone):
 
 
 CLOSING = "En breve le daremos su presupuesto"
+
+
+def done(opening, look=None, card=""):
+    """The request is complete: the reply opens like this and ends with the closing, and staff get the card (with
+    `card` in it) - with `look` in what it tells them to look at (None: nothing to look at)."""
+    return lambda phone, said, told: (
+        said and said[0] == opening and CLOSING in text(said) and len(told) == 1 and "Solicitud de presupuesto" in told[0]
+        and card in told[0] and (look in review(phone) if look else not review(phone)))
+
+
+def for_staff(reply, notice):
+    """The bot says this, and staff get a notice with `notice`."""
+    return lambda phone, said, told: text(said) == reply and len(told) == 1 and notice in told[0]
+
+
+def scene(label, *turns):
+    """A new customer's chat, word for word. Each turn: what they send (a list: all at once) and what the bot
+    answers - a text ("": nothing), or done(...) / for_staff(...)."""
+    print(f"--- {label}")
+    phone, right = next(phones), True
+    for sends, want in turns:
+        said, told = customer(phone, *([sends] if isinstance(sends, str) else sends))
+        fits = want(phone, said, told) if callable(want) else said == ([want] if want else []) and not told
+        if not fits and not callable(want):
+            print(f"  >> wanted: {want!r}")
+        right = right and fits
+    check(label, right)
+
+
 with patch.object(main, "send_text_message", lambda ch, to, body: sent.append(body) or f"wamid.{len(sent)}"), \
      patch("app.staff.send_text_message", lambda ch, to, body: staff_sent.append(body) or "wamid.x"), \
      patch.object(main, "mark_as_read", lambda *a: None), \
@@ -189,7 +235,7 @@ with patch.object(main, "send_text_message", lambda ch, to, body: sent.append(bo
     check("one whole now: '¿Los dos sofás son iguales?'", said and said[-1].endswith("¿Los dos sofás son iguales?"))
     said, told = customer(p, "No")
     check("no third photo request: the closing, staff told", CLOSING in text(said) and told)
-    check("the card: the photos show 1 of 2, not alike", "las fotos muestran 1 de 2; no son todos iguales" in review(p))
+    check("the card: the photos show 1 of 2 whole, not alike", "en las fotos solo se ve completo 1 de 2; no son todos iguales" in review(p))
 
     print("=== 9. a photo too dark")
     p = next(phones)
@@ -205,13 +251,18 @@ with patch.object(main, "send_text_message", lambda ch, to, body: sent.append(bo
     said, _ = customer(p, "No")
     check("'...fotos de las otras cinco sillas?'", said and said[-1].endswith("¿Nos podría mandar también fotos de las otras cinco sillas?"))
     p = next(phones)
-    customer(p, "Quiero limpiar dos alfombras de lana de 2x3 sin manchas ni orines, estoy en Sevilla capital")
+    customer(p, "Quiero limpiar dos alfombras de 2x3 sin manchas ni orines, estoy en Sevilla capital")
     said, _ = customer(p, "[foto:rug]")
-    check("'¿Las dos alfombras son iguales?'", said and said[-1].endswith("¿Las dos alfombras son iguales?"))
+    check("'¿Las dos alfombras son iguales?' - the photo shows what they're made of", said and said[-1].endswith("¿Las dos alfombras son iguales?")
+          and "material" not in text(said))
     said, _ = customer(p, "No")
     check("'...una foto de la otra alfombra?'", said and said[-1].endswith("¿Nos podría mandar también una foto de la otra alfombra?"))
     said, told = customer(p, "No puedo mandar foto de la otra")
     check("can't: the closing, staff told", CLOSING in text(said) and told)
+    p = next(phones)
+    customer(p, "Quiero limpiar dos alfombras de lana de 2x3 sin manchas ni orines, estoy en Sevilla capital")
+    said, told = customer(p, "[foto:rug]")
+    check("their size and material told: the closing at once, no other photo", said == ["Gracias por la foto. " + CLOSING + " personalizado."] and told)
 
     print("=== 11. a photo the AI couldn't read: as before, staff look at it")
     p = next(phones)
@@ -224,6 +275,136 @@ with patch.object(main, "send_text_message", lambda ch, to, body: sent.append(bo
     customer(p, "Quiero limpiar un sofá, estoy en Sevilla capital")
     said, _ = customer(p, "[foto:mattress]")
     check("'Parece que nos ha enviado una foto de un colchón...'", said and "foto de un colchón" in said[-1])
+
+    HELLO = f"{main.spain_salutation()},\n"
+    WHAT, CITY, TOWN = "¿Qué desea lavar?", "¿En qué ciudad se encuentra?", "¿Usted se encuentra en la ciudad o en algún pueblo?"
+    RUG_PHOTO, SIZE = "¿Nos podría mandar una foto de la alfombra?", "¿Qué medidas aproximadas tiene la alfombra (ancho x largo)?"
+    RUG_PHOTO_SIZE = "¿Nos podría mandar una foto de la alfombra junto con sus medidas aproximadas (ancho x largo)?"
+    MATERIAL = "¿Sabe de qué material es (sintética, lana, seda, persa...)?"
+    STAINS = "¿Tiene algún tipo de mancha de algún producto a tener en cuenta?\n¿U orín de perro o gato?"
+    SOFA_PHOTO = "¿Nos podría mandar una foto del sofá, donde se vean bien las dimensiones y el nivel de suciedad?"
+    SOFA_WHOLE = "¡Gracias!\n¿Nos podría mandar otra foto donde se vea el sofá completo, para ver bien las dimensiones y el nivel de suciedad?"
+    WAITING = "Quedamos a la espera de la foto para poderle brindar su presupuesto."
+    THANKS = "Muchas gracias. En breve le daremos su presupuesto personalizado."
+    PHOTO_IN = "Gracias por la foto. En breve le daremos su presupuesto personalizado."
+    METHOD = "A continuación le dejo la información de nuestro método de trabajo."
+    ASKED, TO_ANSWER = "Lo consultaremos y en breve le responderemos.", "espera que le escriban"
+    A_RUG = ("Hola, quiero limpiar una alfombra en Sevilla capital", f"{HELLO}{RUG_PHOTO_SIZE}\n{MATERIAL}")
+    A_RUG_ALL_TOLD = ("Hola, quiero limpiar una alfombra de lana de 2x3 en Sevilla capital, no tiene manchas ni orines", HELLO + RUG_PHOTO)
+    A_SOFA = ("Hola, quiero limpiar un sofá en Sevilla capital", HELLO + SOFA_PHOTO)  # its photo says how big it is
+
+    print("=== 13. the client's two chats of 2026-12-10: the size told, the photos sent - nothing of it asked again")
+    scene("the size in the first message, the photo promised, then three of parts of the rug",
+          ("Hola, quería saber el precio de limpiar una alfombra de 2x3 en Cáceres", f"{HELLO}{TOWN}\n{RUG_PHOTO}\n{MATERIAL}"),
+          ("En un ratito la mando", f"De acuerdo.\n{WAITING}"),  # the photos show the weave: the material isn't asked again
+          (["Aquí están las fotos"] + 3 * ["[foto:rug_part]"], f"¡Gracias!\n{TOWN}\n{STAINS}"),
+          ("Es de lana, sin manchas ni orines", done(THANKS, "si está en la ciudad o en un pueblo")))
+    scene("... in the city, as they said",
+          ("Hola, quería saber el precio de limpiar una alfombra de 2x3 en Cáceres capital", f"{HELLO}{RUG_PHOTO}\n{MATERIAL}"),
+          (["Aquí están las fotos", "[foto:rug_part]", "[foto:rug_part]"], f"¡Gracias!\n{STAINS}"),
+          ("Es de lana, sin manchas ni orines", done(THANKS)))
+    ROLLED_UP = "la tengo en casa enrollada, esta es la foto de cuando la compré. las medidas son 200x300cm"
+    scene("rolled up: the photo from when they bought it, and its size", A_RUG,
+          ([ROLLED_UP, "[foto:rug]"], f"¡Gracias!\n{STAINS}"), ("De lana, sin manchas ni orines", done(THANKS)))
+    scene("... the photo a while after the text", A_RUG,
+          (ROLLED_UP, "De acuerdo."), ("[foto:rug_part]", f"¡Gracias!\n{STAINS}"), ("De lana", "De acuerdo."), ("No, nada", done(THANKS)))
+    scene("... the material and the size in words, no photo: not insisted on", A_RUG,
+          ("Mide 2x3 y es de lana", STAINS), ("No", done(THANKS, "sin foto - no la ha enviado")))
+
+    print("=== 14. how big it is, told in words: any photo of it is enough")
+    scene("a rug", A_RUG_ALL_TOLD, ("[foto:rug_part]", done(PHOTO_IN)))
+    scene("a mattress", ("Hola, quiero limpiar un colchón de 150 en Sevilla capital", f"{HELLO}¿Nos podría mandar una foto del colchón para ver su estado?"),
+          ("[foto:mattress_part]", done(f"Gracias por la foto. {METHOD}")))
+    scene("a sofa, its seats and no chaise longue", ("Hola, quiero limpiar un sofá de 3 plazas sin chaise longue en Sevilla capital", HELLO + SOFA_PHOTO),
+          ("[foto:sofa_cut]", done(f"Gracias por la foto. {METHOD}")))
+    scene("a sofa of 3 seats, the photo cuts it off (2026-12-10: 'solicita la foto varias veces cuando la foto la acaban de mandar')",
+          ("Hola, quiero limpiar un sofá de 3 plazas en Sevilla capital", HELLO + SOFA_PHOTO), ("[foto:sofa_cut]", done(f"Gracias por la foto. {METHOD}")))
+    scene("three sofas, their seats told, a photo of each - two cut off",
+          ("Quiero limpiar 3 sofás, uno de 3 plazas y dos de 2 plazas, en Sevilla capital", SOFA_PHOTO.replace("del sofá", "de los sofás")),
+          (["[foto:sofa_cut]", "[foto:sofa_cut]", "[foto:sofa]"], done(f"Gracias por la foto. {METHOD}", card="3 x sofá: 3 plazas; 2 x 2 plazas")))
+    scene("two sofas, a photo of each, one cut off: enough",
+          ("Quiero limpiar dos sofás en Sevilla capital", SOFA_PHOTO.replace("del sofá", "de los sofás")),
+          (["[foto:sofa_cut]", "[foto:sofa]"], done(f"Gracias por la foto. {METHOD}", "en las fotos solo se ve completo 1 de 2")))
+    scene("... told after the photo", ("Hola, quiero limpiar un sofá en Sevilla capital", HELLO + SOFA_PHOTO), ("[foto:sofa_cut]", SOFA_WHOLE),
+          ("Es de 3 plazas y no tiene chaise longue", done(METHOD, "ver en el chat")))
+    scene("an armchair: one price whatever its size", ("Hola, quiero limpiar un sillón en Sevilla capital",
+          f"{HELLO}¿Nos podría mandar una foto del sillón, donde se vean bien las dimensiones y el nivel de suciedad?"),
+          ("[foto:armchair_part]", done("Gracias por la foto. En breve le daremos su presupuesto personalizado.")))
+    scene("'No sé' to the material: that only - the size is still asked, not a photo of the whole rug", A_RUG,
+          ("No sé de qué material es", f"{SIZE}\n{WAITING}"), ("2x3", "De acuerdo."), ("[foto:rug_part]", f"¡Gracias!\n{STAINS}"),
+          ("No tiene manchas ni orines", done(THANKS, card="alfombra: 2x3, material: no lo sabe, sin manchas")))
+    scene("they don't know the size: the photo has to show it whole - asked once",
+          ("Hola, quiero limpiar una alfombra de lana en Sevilla capital, sin manchas ni orines", f"{HELLO}{RUG_PHOTO}\n{SIZE}"),
+          ("No sé las medidas", WAITING),
+          ("[foto:rug_part]", "¡Gracias!\n¿Nos podría mandar otra foto donde se vea la alfombra completa, para ver bien las dimensiones y el nivel de suciedad?"),
+          ("[foto:rug_part]", done(PHOTO_IN, "las fotos no lo muestran completo")))
+
+    print("=== 15. another photo is asked for once at most: after that, what they say is enough")
+    scene("'¿Más fotos?'", A_SOFA, ("[foto:sofa_cut]", SOFA_WHOLE),
+          ("Más fotos?", done(f"Con esa foto es suficiente, disculpe.\n{METHOD}", "las fotos no lo muestran completo")))
+    scene("they can't take a better one", A_SOFA, ("[foto:sofa_cut]", SOFA_WHOLE),
+          ("No me cabe entero en la foto", done(METHOD, "las fotos no lo muestran completo")))
+    scene("they'll send another: awaited without insisting", A_SOFA, ("[foto:sofa_cut]", SOFA_WHOLE), ("Luego le mando otra", "De acuerdo."),
+          ("[foto:sofa_cut]", done(f"Gracias por la foto. {METHOD}", "las fotos no lo muestran completo")))
+    scene("they give up: staff are told, who can still write to them", A_SOFA, ("[foto:sofa_cut]", SOFA_WHOLE),
+          ("Ok, déjelo", for_staff("Entendido, muchas gracias por consultarnos.", "ha dejado su solicitud a medias")))
+    A_RUG_SIZE = ("Hola, quiero limpiar una alfombra de 2x3 en Sevilla capital, no tiene manchas ni orines", f"{HELLO}{RUG_PHOTO}\n{MATERIAL}")
+    scene("too dark to see the weave", A_RUG_SIZE,
+          ("[foto:rug_dark]", "¡Gracias!\n¿Nos podría mandar otra foto de la alfombra con más luz, para ver bien el tejido y el nivel de suciedad?"),  # the material, in other words
+          ("[foto:rug_dark]", done(PHOTO_IN, "la foto está oscura")))
+    scene("... what it's made of told: the dark photo goes to staff as it is", A_RUG_ALL_TOLD, ("[foto:rug_dark]", done(PHOTO_IN, "la foto está oscura")))
+    scene("a photo of something else, and they say what it is", A_RUG_SIZE,
+          ("[foto:label]", f"¡Gracias! Parece que la foto no es de la alfombra.\n{RUG_PHOTO}\n{MATERIAL}"),
+          ("Es la etiqueta, para que vean el material", done(THANKS, "ninguna foto lo muestra")))
+    scene("a video with the photo: no other is asked for, staff watch it", A_SOFA,
+          (["[foto:sofa_cut]", "[video]"], done(f"Gracias por la foto. {METHOD}", "ver en el chat")))
+    scene("they ask whether more are needed", ("Hola, quiero limpiar una alfombra de lana de 2x3 en Sevilla capital", HELLO + RUG_PHOTO),
+          ("[foto:rug_part]", f"¡Gracias!\n{STAINS}"), ("¿Necesita más fotos?", "Con esa foto es suficiente."))
+    scene("'Quedamos a la espera de la foto' is said once", A_SOFA, ("Depende del precio", WAITING), ("Es de color gris", "De acuerdo."),
+          ("[foto:sofa]", done(f"Gracias por la foto. {METHOD}")))
+    scene("it's on its way: nothing to say", A_SOFA, ("Ahora se la mando", ""), ("[foto:sofa]", done(f"Gracias por la foto. {METHOD}")))
+    scene("the photo before anything was asked", (["[foto:sofa]", "Quería limpiar este sofá"], f"¡Gracias!\n{CITY}"),
+          ("En Sevilla capital", done(METHOD)))
+
+    print("=== 16. what they tell along with a question is kept")
+    scene("the size", A_RUG, ("Mide 2x3, ¿hacéis factura?", for_staff(ASKED, TO_ANSWER)), ("[foto:rug_part]", f"¡Gracias!\n{STAINS}"))
+    scene("the size and the material", A_RUG, ("Es de lana y mide 2x3, ¿la recogéis en casa?",
+                                               for_staff(f"{ASKED}\n\nPor cierto, ¿t{STAINS[2:]}", TO_ANSWER)),
+          ("[foto:rug_part]", "¡Gracias!"), ("No tiene manchas ni orines", done(THANKS)))
+    scene("where they are", ("Hola, quiero limpiar un sofá", f"{HELLO}{CITY}\n{SOFA_PHOTO}"),
+          ("Estoy en Sevilla capital, ¿cuánto tarda en secarse?", lambda phone, said, told: "El tiempo de secado" in text(said) and not told),
+          ("[foto:sofa]", done(f"Gracias por la foto. {METHOD}")))
+    scene("... asking whether we go there", ("Hola, quiero limpiar un sofá", f"{HELLO}{CITY}\n{SOFA_PHOTO}"),
+          ("¿Venís a Dos Hermanas?", f"Sí.\n{WAITING}"), ("[foto:sofa]", done(f"Gracias por la foto. {METHOD}", "Dos Hermanas")))
+    scene("a question about another one changes nothing",
+          ("Hola, quiero limpiar un colchón de 150 en Sevilla capital", f"{HELLO}¿Nos podría mandar una foto del colchón para ver su estado?"),
+          ("¿Y un colchón de 180 tarda más en secarse?", lambda phone, said, told: "El tiempo de secado" in text(said) and not told),
+          ("[foto:mattress]", lambda phone, said, told: told and "colchón: 150 cm" in told[0]))
+    scene("an FAQ answer doesn't ask for what they've given",
+          A_RUG, ("Mide 2x3", WAITING),
+          ("¿Cómo calculan el precio para limpiar una alfombra?",  # its "Nos pasas las medidas (ancho por largo) y te damos..." left out
+           f"Se calcula principalmente por metro cuadrado de superficie.\n\nPor cierto, {MATERIAL[0]}{MATERIAL[1].lower()}{MATERIAL[2:]}"))
+    scene("how to send the photo", A_RUG, ("¿La foto la mando por aquí?", "Por aquí mismo, gracias."))
+    scene("when they'll send it", A_SOFA, ("¿Se la puedo mandar esta noche?", f"De acuerdo.\n{WAITING}"), ("ok", ""))
+    scene("the price without a photo", ("Hola, quiero limpiar un colchón de 150 en Sevilla capital", f"{HELLO}¿Nos podría mandar una foto del colchón para ver su estado?"),
+          ("No tengo foto, ¿me pueden decir el precio igual?", done(METHOD, "sin foto")))
+
+    print("=== 17. first messages: the website's and the adverts' own texts, and the area")
+    BOTH = f"{HELLO}{WHAT}\n{CITY}"
+    for first, want in (
+            ("Hola SR CLEANER! He visto vuestra web y quería información sobre el servicio de limpieza en Madrid. ¿Cómo funcionáis?", f"{HELLO}{WHAT}\n{TOWN}"),
+            ("Hola SR CLEANER! He visto vuestra web de Zaragoza y quería un presupuesto.", f"{HELLO}{WHAT}\n{TOWN}"),
+            ("Hola! Vi su anuncio. Me gustaría tener mayor informacion sobre su servicio", BOTH),
+            ("Hola! Deseo información Sobre su Servicio de Lavado de Tapicerias a Domiclo", BOTH),
+            ("Hola, ¿en qué zonas trabajáis?", BOTH),
+            ("Buenos días, ¿trabajáis en Málaga?", f"Buenos días,\nSí.\n{WHAT}\n{TOWN}"),
+            ("Hola, ¿venís a Dos Hermanas? Sería para una alfombra de 2x3", f"{HELLO}Sí.\n{RUG_PHOTO}\n{MATERIAL}"),
+            ("Hola, ¿trabajáis en Teruel?", f"{HELLO}Lo sentimos, por ahora no damos servicio en Teruel."),
+            # a question nobody here answers: staff will - and what's needed is asked all the same
+            ("Tengo una alfombra de 2x3 con una mancha de café en Sevilla capital, ¿sale?", for_staff(f"{ASKED}\n\n{RUG_PHOTO}\n{MATERIAL}", TO_ANSWER)),
+            ("Tengo un sofá con manchas amarillentas y me gustaría saber si hay posibilidad de limpiarlo", f"{CITY}\n{SOFA_PHOTO}"),
+            ("Buenas, ¿me podríais limpiar una alfombra?", f"{HELLO}Sí.\n{CITY}\n{RUG_PHOTO_SIZE}\n{MATERIAL}")):
+        scene(first, (first, want))
 
 print("errors:", errors or "none")
 print("ALL CHECKS PASSED" if ok and not errors else "SOME CHECKS FAILED")

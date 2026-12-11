@@ -13,7 +13,7 @@ _CONFIG = Path(__file__).resolve().parent.parent / "config"
 
 
 def _plain(text: str) -> str:
-    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
+    text = unicodedata.normalize("NFKD", text.replace("’", "'")).encode("ascii", "ignore").decode("ascii").lower()
     return re.sub(r"[^a-z0-9 ]+", " ", text).strip()
 
 
@@ -50,8 +50,9 @@ _ARTICLES = {"el", "la", "los", "las", "l", "o", "a", "os", "as", "els", "les"}
 
 def _name_keys(name: str) -> set:
     """How customers write a town locations.json spells "Alacant / Alicante"
-    or "Albuera (La)": either language's name, and the article in front."""
-    keys = set()
+    or "Albuera (La)": either language's name, and the article in front - and its whole
+    name: a place we knew of them is kept as it's spelled there."""
+    keys = {" ".join(_plain(name).split())}
     for alternative in name.split("/"):
         base, _, extra = alternative.partition("(")
         base, extra = " ".join(_plain(base).split()), _plain(extra)
@@ -114,6 +115,16 @@ def _province_hint(text: str) -> Optional[str]:
     return canonical_province(match.group(1)) if match else None
 
 
+def _beside_province(words: List[str]) -> Optional[dict]:
+    """"San Fernando Cádiz", "Alcalá del Río Sevilla": a town and its province right after it."""
+    for n in range(1, len(words)):
+        hint = canonical_province(" ".join(words[n:]))
+        found = [e for e in _MUNICIPALITIES.get(" ".join(words[:n]), []) if e["province"] == hint] if hint else []
+        if found:
+            return found[0]
+    return None
+
+
 def find_municipality(text: str) -> Optional[dict]:
     """The municipality a customer's town text names, if it's in locations.json
     and unambiguous - preferring one with a tariff zone when names repeat.
@@ -130,7 +141,7 @@ def find_municipality(text: str) -> Optional[dict]:
     for key in (" ".join(words), " ".join(trimmed)):
         if key in _MUNICIPALITIES:
             return _pick(_MUNICIPALITIES[key], hint)
-    return None
+    return _beside_province(words) if len(words) <= 6 else None
 
 
 def _pick(entries: List[dict], hint: Optional[str]) -> Optional[dict]:

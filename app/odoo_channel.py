@@ -14,9 +14,9 @@ The bot works inside it, the way it works with the WhatsApp Business App on the 
   _handle_agent_echo) - the bot pauses for that customer, reads the price they give, and
   "/bot" hands the chat back.
 
-A customer the bot hasn't served yet and staff have written to in the last
-ODOO_STAFF_CHAT_DAYS is staff's: the bot stays out of conversations staff already have.
-Nothing older than when the bot started reading the number is handled.
+Nothing older than when the bot started reading the number is answered, but it's all there to
+read: a customer who has talked with staff before is answered knowing that conversation
+(app/history.py).
 
 Through Odoo's external API (app/odoo.py), as the API key's user: its replies show under
 that user in Odoo. On Odoo's 24 hours rule: Odoo refuses free text once 24 h have passed
@@ -28,7 +28,7 @@ import html
 import logging
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Awaitable, Callable, Dict, List, Optional, Tuple
 
 from app import odoo, store
@@ -79,7 +79,8 @@ def html_of(text: str) -> str:
     return _BOLD_RE.sub(r"<b>\1</b>", html.escape(text)).replace("\n", "<br/>")
 
 
-def _utc(value: Optional[str]) -> Optional[float]:
+def utc(value: Optional[str]) -> Optional[float]:
+    """Odoo's "2026-12-10 08:15:41" (UTC) as seconds."""
     try:
         return datetime.strptime(value or "", "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
     except ValueError:
@@ -124,6 +125,21 @@ def _chat_id(channel: Channel, customer: str) -> Optional[int]:
             return None
         _chats[(channel.id, customer)] = found[0]["id"]
     return _chats[(channel.id, customer)]
+
+
+async def files(attachments: List[int]) -> Dict[int, dict]:
+    """What these attachments are: {id: {"mimetype", "name"}} - one deleted since is left out."""
+    if not attachments:
+        return {}
+    return {a["id"]: a for a in await odoo.search_read("ir.attachment", [["id", "in", attachments]], ["id", "mimetype", "name"])}
+
+
+def media_of(attachment: int, found: Dict[int, dict]) -> dict:
+    """An attachment as the bot handles what comes in a message: {"kind": image / video / audio /
+    document, "id": "odoo:<id>" (download), "mime_type", "name"}."""
+    mime = (found.get(attachment) or {}).get("mimetype") or "application/octet-stream"
+    kind = next((k for k in ("image", "video", "audio") if mime.startswith(k + "/")), "document")
+    return {"kind": kind, "id": f"odoo:{attachment}", "mime_type": mime, "name": (found.get(attachment) or {}).get("name") or ""}
 
 
 async def download(media: dict) -> Optional[Tuple[bytes, str]]:
@@ -196,72 +212,92 @@ async def _incoming(channel: Channel, handle_message: MessageHandler) -> None:
     rows = await _new(channel, "inbound", ["id", "mobile_number", "mail_message_id", "create_date"])
     if not rows:
         return
-    mail_ids = [row["mail_message_id"][0] for row in rows if row.get("mail_message_id")]
-    mails = {m["id"]: m for m in await odoo.call("mail.message", "read", ids=mail_ids,
-                                                 fields=["body", "attachment_ids", "res_id", "author_id"]) or []}
-    attachment_ids = [a for m in mails.values() for a in m.get("attachment_ids") or []]
-    attachments = {a["id"]: a for a in (await odoo.call("ir.attachment", "read", ids=attachment_ids,
-                                                        fields=["mimetype", "name"]) or [] if attachment_ids else [])}
+    mails = await _mails(rows, ["body", "attachment_ids", "res_id", "author_id", "parent_id"])
+    attachments = await files([a for m in mails.values() for a in m.get("attachment_ids") or []])
     for row in rows:
         store.set_state(_key(channel, "inbound"), str(row["id"]))  # read once, whatever happens next
         customer = digits(row.get("mobile_number"))
-        mail = mails.get(row["mail_message_id"][0]) if row.get("mail_message_id") else None
+        mail = mails.get(_mail_id(row))
         if not customer or mail is None:
             continue
         if mail.get("res_id"):
             _chats[(channel.id, customer)] = mail["res_id"]
-        if await _staff_chat(channel, customer, row["mobile_number"]):
-            logger.info("[%s] %s is in a chat staff have - left to them", channel.id, customer)
-            continue
         name = (mail.get("author_id") or [None, None])[1]
         for message in _messages(row, customer, mail, attachments):
             run_alongside(handle_message(channel, message, name))  # in order, like webhook deliveries
 
 
+def _mail_id(row: dict) -> Optional[int]:
+    return row["mail_message_id"][0] if row.get("mail_message_id") else None
+
+
+async def _mails(rows: List[dict], fields: List[str]) -> Dict[int, dict]:
+    """The chat messages of these WhatsApp ones, by id."""
+    wanted = [_mail_id(row) for row in rows if _mail_id(row)]
+    return {m["id"]: m for m in await odoo.call("mail.message", "read", ids=wanted, fields=fields) or []} if wanted else {}
+
+
+# a shared location, as Odoo writes it: a link to the map, and the place's name and address if it has them
+_LOCATION_RE = re.compile(r'<a[^>]*href="https://maps\.google\.com/maps\?q=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)"[^>]*>.*?</a>', re.S)
+
+
+def _location(body: Optional[str]) -> Optional[dict]:
+    match = _LOCATION_RE.search(body or "")
+    if not match:
+        return None
+    place = [line.strip() for line in text_of(body[match.end():]).split("\n") if line.strip()]
+    return {"latitude": float(match.group(1)), "longitude": float(match.group(2)),
+            **({"address": place[-1]} if place else {}), **({"name": place[0]} if len(place) > 1 else {})}
+
+
 def _messages(row: dict, customer: str, mail: dict, attachments: Dict[int, dict]) -> List[dict]:
     """The Odoo message as the WhatsApp messages the bot handles: its text, and each photo,
-    video, audio or file (its text as the first one's caption)."""
+    video, audio or file (its text as the first one's caption). "mail": which one it is in the
+    chat; "context": the one it quotes."""
     text = text_of(mail.get("body"))
-    base = {"from": customer, "timestamp": str(_utc(row.get("create_date")) or time.time())}
+    base = {"from": customer, "timestamp": str(utc(row.get("create_date")) or time.time()), "mail": mail["id"]}
+    if mail.get("parent_id"):
+        base["context"] = {"id": f"mail:{mail['parent_id'][0]}"}
     found = []
     for index, attachment in enumerate(mail.get("attachment_ids") or []):
-        mime = (attachments.get(attachment) or {}).get("mimetype") or "application/octet-stream"
-        kind = next((k for k in ("image", "video", "audio") if mime.startswith(k + "/")), "document")
-        media = {"id": f"odoo:{attachment}", "mime_type": mime}
+        media = media_of(attachment, attachments)
+        kind, name = media.pop("kind"), media.pop("name")
         if kind == "document":  # its name says whether it's a CV (app/jobs.py)
-            media["filename"] = (attachments.get(attachment) or {}).get("name") or ""
+            media["filename"] = name
         if text and index == 0:
             media["caption"] = text
         found.append({**base, "id": f"odoo-{row['id']}-{attachment}", "type": kind, kind: media})
-    if not found and text:
+    location = None if found else _location(mail.get("body"))
+    if location:
+        found.append({**base, "id": f"odoo-{row['id']}", "type": "location", "location": location})
+    elif not found and text:
         found.append({**base, "id": f"odoo-{row['id']}", "type": "text", "text": {"body": text}})
     return found
 
 
-async def _staff_chat(channel: Channel, customer: str, mobile_number: str) -> bool:
-    """A customer the bot hasn't served yet, whom staff wrote to in the last ODOO_STAFF_CHAT_DAYS:
-    their conversation is staff's (the number was theirs alone until the bot came in)."""
-    data = store.load_conversation(customer) or {}
-    if data.get("last_reply") or data.get("requests") or settings.odoo_staff_chat_days <= 0:
-        return False
-    since = (datetime.now(timezone.utc) - timedelta(days=settings.odoo_staff_chat_days)).strftime("%Y-%m-%d %H:%M:%S")
-    return bool(await odoo.call("whatsapp.message", "search_count",
-                                domain=[["wa_account_id", "=", channel.odoo_account_id], ["message_type", "=", "outbound"],
-                                        ["mobile_number", "=", mobile_number], ["create_date", ">=", since]]))
-
-
 async def _outgoing(channel: Channel, handle_echo: EchoHandler) -> None:
     rows = await _new(channel, "outbound", ["id", "mobile_number", "mail_message_id", "body", "state"])
+    by_staff = [row for row in rows if not store.is_own(f"mail:{_mail_id(row)}")]
+    mails = await _mails(by_staff, ["attachment_ids"])
+    attachments = await files([a for m in mails.values() for a in m.get("attachment_ids") or []])
     for row in rows:
         store.set_state(_key(channel, "outbound"), str(row["id"]))
-        mail = row["mail_message_id"][0] if row.get("mail_message_id") else None
-        if mail and store.is_own(f"mail:{mail}"):
-            if row.get("state") in ("error", "bounced"):
-                logger.error("[%s] the bot's reply to %s wasn't delivered (Odoo: %s)", channel.id,
-                             digits(row.get("mobile_number")), row["state"])
-            continue
         customer = digits(row.get("mobile_number"))
+        if row not in by_staff:
+            if row.get("state") in ("error", "bounced"):
+                logger.error("[%s] the bot's reply to %s wasn't delivered (Odoo: %s)", channel.id, customer, row["state"])
+            continue
         if customer:
             # staff wrote from Odoo: what a message from the WhatsApp Business App is on 360dialog
-            await handle_echo(channel, {"message_echoes": [{"to": customer, "type": "text",
-                                                            "text": {"body": text_of(row.get("body"))}}]})
+            await handle_echo(channel, {"message_echoes": [_echo(row, customer, mails, attachments)]})
+
+
+def _echo(row: dict, customer: str, mails: Dict[int, dict], attachments: Dict[int, dict]) -> dict:
+    """What staff sent: its text - or the voice note, the PDF with the quote, the photo, and its text with it."""
+    text, sent = text_of(row.get("body")), (mails.get(_mail_id(row)) or {}).get("attachment_ids") or []
+    echo = {"to": customer, "id": f"mail:{_mail_id(row)}"}
+    if not sent:
+        return {**echo, "type": "text", "text": {"body": text}}
+    media = media_of(sent[0], attachments)
+    kind, name = media.pop("kind"), media.pop("name")
+    return {**echo, "type": kind, kind: {**media, "caption": text, "filename": name}}

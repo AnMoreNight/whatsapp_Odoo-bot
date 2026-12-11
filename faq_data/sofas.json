@@ -80,6 +80,17 @@
     "answer": "¡Por supuesto! Desmontamos todos los cojines y respaldos que sean móviles para lavarlos de forma íntegra por todas sus caras y rincones."
   },
   {
+    "id": "donde-se-limpia-el-sofa",
+    "category": "Logística y Tiempos",
+    "questions": [
+      "¿La limpieza del sofá se hace en casa del cliente o en vuestras instalaciones?",
+      "¿Dónde se limpia el sofá, en casa o en vuestras instalaciones?",
+      "¿Limpian el sofá en casa o en sus instalaciones?",
+      "¿La limpieza del sofá la hacen a domicilio?"
+    ],
+    "answer": "La limpieza se hace en su domicilio."
+  },
+  {
     "id": "cuanto-tiempo-dura-aproximadamente-el-proceso",
     "category": "Logística y Tiempos",
     "questions": [

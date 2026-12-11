@@ -16,6 +16,7 @@ _FILE_BEFORE_SECONDS = 3600  # a file sent this long before the request started 
 # where a place we didn't ask for came from - the card says "(de su solicitud anterior)"
 KNOWN_FROM_REQUEST = "su solicitud anterior"
 KNOWN_FROM_ODOO = "su ficha de Odoo"
+KNOWN_FROM_CHAT = "lo que dijo antes en el chat"
 
 
 def _flat(text: str) -> str:
@@ -48,6 +49,9 @@ class ServiceBlock:
     sent: bool = False  # already in the request staff have - nothing more is asked about it
     unknown: List[str] = field(default_factory=list)  # details the customer said they don't know ("No lo sé") - not asked again; staff judge
     photos_at_reask: int = 0  # photos received when we asked again for one of it (photo_reasked): it counts once another arrives
+    several: bool = False  # "varias alfombras": more than one, how many not said
+    # each one's details, when they tell them one by one ("una de 2x3", "otra de 1x2") - `values` are the first one's (intake._with_pieces)
+    pieces: List[Dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -91,6 +95,16 @@ class Conversation:
     # what the bot knows of a customer coming back (app/returning.py):
     odoo_contact: Optional[dict] = None  # their contact in the client's Odoo, looked up by phone: {"id", "known", "place", "since", "checked_at"}
     staff_last: Optional[dict] = None  # the last message staff wrote them by hand: {"text", "type", "at"}
+    # where they said they were in an earlier chat (app/history.py), as an intake has it - "quoted": staff gave them a price there
+    chat_place: Optional[dict] = None
+    # they're waiting for staff to write to them: {"said_at": when we told them someone will, "told_at": when staff
+    # were told} - None once staff write (app/main.py _say_for_staff)
+    waiting: Optional[dict] = None
+    collecting_since: Optional[float] = None  # when this intake began - staff writing after it have taken it up by hand
+    photo_claimed: bool = False  # this intake: they say they sent the photo before, and it isn't in what we have - staff look
+    earlier_photos: int = 0  # this intake: how many of `photos` they'd sent before it, in the chat - taken as they are
+    told_before: List[str] = field(default_factory=list)  # this intake: the client's method messages they've had (services.json "process_info")
+    photo_asked: List[str] = field(default_factory=list)  # this intake: the items whose photo staff had just asked them for by hand
     place_from: Optional[str] = None  # this intake's place is what we knew (KNOWN_FROM_*), not asked again - None once they say one
     job_seeker_at: Optional[float] = None  # when they last wrote looking for work with us, not for a cleaning (app/jobs.py)
     files: List[dict] = field(default_factory=list)  # files that aren't photos (a PDF): {"name", "at"} - named on the card, staff open them
@@ -109,13 +123,16 @@ class Conversation:
         self.job_seeker_at = None  # they ask for a cleaning: a customer
         self.when_needed = None  # a new request may be for a different date
         self.adding_to = self.adding_since = None
+        self.collecting_since = time.time()
+        self.photo_claimed, self.earlier_photos, self.told_before, self.photo_asked = False, 0, [], []
         self._clear_questions()
         self.use_known_place()
 
     def known_place(self) -> Optional[dict]:
         """Where this customer is, from what we already know of them: the place of their
         last request - else the one in their contact in the client's Odoo (app/returning.py
-        keeps it only when it's a place the price sheet knows). None when neither says."""
+        keeps it only when it's a place the price sheet knows), or what they said in an earlier
+        chat (app/history.py). None when none says."""
         for request in reversed(self.requests):
             location = request.get("location") or {}
             if location.get("city") or location.get("postal_code"):
@@ -127,7 +144,9 @@ class Conversation:
                         "province_hint": location.get("province"), "in_main_city": in_city,
                         "address": location.get("address"), "from": KNOWN_FROM_REQUEST}
         place = (self.odoo_contact or {}).get("place") if (self.odoo_contact or {}).get("known") else None
-        return {**place, "from": KNOWN_FROM_ODOO} if place else None
+        if place:
+            return {**place, "from": KNOWN_FROM_ODOO}
+        return {**self.chat_place, "from": KNOWN_FROM_CHAT} if self.chat_place else None
 
     def use_known_place(self) -> None:
         """A customer we know isn't asked where they are again ("no queda bien" - the client,
@@ -149,7 +168,8 @@ class Conversation:
         have are kept and not asked again; its photos are its own."""
         self.stage = "collecting"
         self.adding_to = self.requests[-1]["id"] if self.requests else None
-        self.adding_since = time.time()
+        self.adding_since = self.collecting_since = time.time()
+        self.photo_claimed, self.earlier_photos, self.told_before, self.photo_asked = False, 0, [], []
         for block in self.services:
             block.sent = True
         self.photos = 0

@@ -2,10 +2,13 @@
 escriben para decirte que sí quieren el servicio y no queda bien que le pregunte de nuevo qué
 quiere lavar" - and an old client isn't asked again what's known of them (where they are).
 
+Where the conversation they had with us can be read, it decides what they come back to (app/history.py,
+app/main.py _back_to_chat). This is the rest of what's known, and what's done when it can't.
+
 What the bot knows of a customer, besides what they write now:
 - their earlier requests (app/quote.py): what, where, the price staff sent, their answer;
-- that staff have written to them by hand, and the last thing staff said (WhatsApp sends the
-  bot a copy of each message staff send - since the bot was connected);
+- that staff have written to them by hand, and the last thing staff said (the bot gets a copy of
+  each message staff send - since it was connected);
 - their contact in the client's Odoo, found by their phone (look_up): a client from before
   the bot - the old number's chats made a contact for each customer - and the city and
   address staff keep there.
@@ -63,6 +66,11 @@ def staff_said(conversation: Conversation) -> str:
     return said.get("text", "") if time.time() - (said.get("at") or 0) < _STAFF_SAID_SECONDS else ""
 
 
+def staff_wrote_at(conversation: Conversation) -> float:
+    """When staff last wrote to them by hand (0: never) - also before they handed the chat back with /bot."""
+    return max(conversation.human_active_at or 0, (conversation.staff_last or {}).get("at") or 0)
+
+
 def staff_wrote_recently(conversation: Conversation) -> bool:
     """Staff sent them something by hand within the month - text, a voice note, a photo."""
     return time.time() - ((conversation.staff_last or {}).get("at") or 0) < _STAFF_SAID_SECONDS
@@ -72,7 +80,8 @@ def note_staff_message(conversation: Conversation, echo: dict) -> None:
     """Keep the last thing staff sent the customer by hand (a copy of it reaches the bot) - what
     a customer coming back days later ("Vale, adelante") may be answering."""
     kind = echo.get("type") or "text"
-    text = (echo.get("text") or {}).get("body", "").strip() if kind == "text" else ""
+    text = (echo.get(kind) or {}).get("body" if kind == "text" else "caption") or ""  # "Le paso el presupuesto" with a PDF
+    text = text.strip()
     if kind == "text" and not text:
         return
     conversation.staff_last = {"text": text[:500], "type": kind, "at": time.time()}

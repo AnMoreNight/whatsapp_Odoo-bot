@@ -20,6 +20,18 @@
     "answer": "El desplazamiento está incluido dentro de nuestra zona habitual de cobertura y radio de trabajo. Si te encuentras en una zona muy alejada o en otra provincia, te lo avisamos previamente, pero sin sorpresas de última hora."
   },
   {
+    "id": "donde-se-hace-la-limpieza",
+    "category": "Preguntas Generales (Todos los Servicios)",
+    "questions": [
+      "¿La limpieza se hace en casa del cliente o en vuestras instalaciones?",
+      "¿La limpieza se hace en el hogar o en sus instalaciones?",
+      "¿Dónde se hace la limpieza, en casa o en vuestras instalaciones?",
+      "¿Hacen la limpieza a domicilio?",
+      "¿Trabajan a domicilio?"
+    ],
+    "answer": "Los sofás, sillones, sillas y colchones los limpiamos en su domicilio. Las alfombras las recogemos, las lavamos en nuestras instalaciones y se las devolvemos."
+  },
+  {
     "id": "que-metodos-de-pago-aceptan",
     "category": "Preguntas Generales (Todos los Servicios)",
     "questions": [

@@ -21,16 +21,20 @@ A customer who wants it done - accepted the price, asked for a date, or said whe
 need it - is a notice of its own: the date is staff's to give ("me debe de avisar a mí
 para que yo le diga fecha") (notify_date_request): STAFF_DATE_TEMPLATE
 (DATE_TEMPLATE_BODY) once approved; until then the request notice's template, "DARLE
-FECHA..." first under "Revisar"."""
+FECHA..." first under "Revisar". And so is one who was told "En breve un comercial se pondrá en
+contacto con usted." (notify_waiting): "ESCRIBIRLE..." first under "Revisar" - and one who calls off
+their appointment, or gives up on the quote half-way."""
 
 import logging
 import re
+import time
 from typing import List, Optional, Sequence, Tuple
 
 from app import budget, quote
 from app.background import run_alongside
 from app.channels import Channel, business_numbers, get_channel
 from app.config import settings
+from app.intake import spain_day
 from app.whatsapp import (MAX_IMAGE_BYTES, UPLOADABLE_IMAGE_TYPES, download_media, send_template_message,
                           send_text_message, upload_media)
 
@@ -72,6 +76,14 @@ Precio: {{5}}
 Para cuándo: {{6}}
 
 La fecha la dan ustedes: escríbanle desde su chat."""
+
+WAITING_HEADLINE = "Un cliente espera que le escriban. Contéstenle desde su chat."
+CALLED_OFF_HEADLINE = "Un cliente anula o aplaza lo que tenía acordado con ustedes. Está en su chat."
+LEFT_HEADLINE = "Un cliente ha dejado su solicitud a medias: dice que ya no la quiere. Está en su chat."
+# why staff are told about a customer (notify_waiting): the headline, and what there is to do
+WAITING, CALLED_OFF, LEFT = "waiting", "called_off", "left"
+_WHY = {WAITING: (WAITING_HEADLINE, "ESCRIBIRLE, ESPERA RESPUESTA"), CALLED_OFF: (CALLED_OFF_HEADLINE, "ANULA O APLAZA LO ACORDADO"),
+        LEFT: (LEFT_HEADLINE, "HA DEJADO LA SOLICITUD A MEDIAS")}
 
 # A template message can't run past 1024 characters, fields included (Meta's limit): what the
 # fixed text leaves is shared out between the fields. A field shorter than its share hands the
@@ -139,7 +151,6 @@ def _staff_numbers(channel: Channel, request: dict) -> List[str]:
     return numbers
 
 
-
 def notify(channel: Channel, request: dict, photos: Sequence[dict] = ()) -> None:
     """Tell staff this request (new, or with an item added) is waiting for their price -
     with the customer's `photos` of it ({"id", "mime_type"} from the webhook) when the
@@ -200,42 +211,69 @@ async def _notify_with_photos(channel: Channel, sender: Channel, numbers: List[s
                 len(uploaded), len(photos))
 
 
-def _date_lines(request: dict, text: str) -> List[Tuple[str, str]]:
-    """What staff need to give a date: who, what they wrote, the job, the price, when."""
-    fields = {label: _one_line(value, items) for label, value, items in quote.card_fields(request)}
+def _price_line(request: dict, suggested: str) -> str:
+    """The price staff gave them, as the bot has it."""
     price = request.get("price") or {}
     accepted = " - aceptado" if request.get("status") == "accepted" else ""
     if price.get("approved") is not None or price.get("message"):
         sent = budget.price_label(request) or f"«{price['message']}»"  # "80-90 €" when they gave a range
-        price_line = f"enviado al cliente: {sent}{accepted}"
-    elif quote.is_from_chat(request):  # they talked about it with staff before, by hand
-        price_line = f"lo hablaron en el chat, el bot no lo tiene{accepted}"
-    else:  # not sent yet - or sent where the bot couldn't read it (a voice note, a photo)
-        price_line = f"el bot no lo tiene{accepted} (sugerido: {fields['Precio sugerido']})"
+        on = spain_day(price.get("approved_ts") or time.time())  # days or months ago: staff say if it still stands
+        return f"enviado al cliente{'' if on == spain_day(time.time()) else f' el {on}'}: {sent}{accepted}"
+    if quote.is_from_chat(request):  # they talked about it with staff before, by hand
+        if request.get("chat"):
+            return f"no está escrito en el chat (puede ir en un audio, una foto o un PDF){accepted}"
+        return f"lo hablaron en el chat, el bot no lo tiene{accepted}"
+    if not request["services"]:  # a question from someone who hasn't asked for anything yet
+        return "-"
+    # not sent yet - or sent where the bot couldn't read it (a voice note, a photo)
+    return f"el bot no lo tiene{accepted} (sugerido: {suggested})"
+
+
+def _date_lines(request: dict, text: str) -> List[Tuple[str, str]]:
+    """What staff need to give a date: who, what they wrote, the job, the price, when."""
+    fields = {label: _one_line(value, items) for label, value, items in quote.card_fields(request)}
     return [("Cliente", _customer(request)), ("Su mensaje", f"«{text.strip()}»"),
             ("Qué desea lavar", fields["Qué desea lavar"]), ("Ciudad", fields["Ciudad"]),
-            ("Precio", price_line), ("Para cuándo", request.get("when_needed") or "aún no lo ha dicho - el bot se lo pregunta")]
+            ("Precio", _price_line(request, fields["Precio sugerido"])),
+            ("Para cuándo", request.get("when_needed") or "aún no lo ha dicho - el bot se lo pregunta")]
 
 
 def notify_date_request(channel: Channel, request: dict, text: str) -> None:
     """The customer asks for a date for the cleaning (or, having accepted, said when they
-    need it): staff are told, to give it. As STAFF_DATE_TEMPLATE; until that's approved, as
-    the request notice (STAFF_NOTIFY_TEMPLATE) with the date request first under "Revisar"
-    and the price sent in the price field; without either, as plain text."""
+    need it): staff are told, to give it - as STAFF_DATE_TEMPLATE once that's approved."""
+    _tell(channel, request, _date_lines(request, text), DATE_HEADLINE, "DARLE FECHA PARA LA LIMPIEZA",
+          settings.staff_date_template)
+
+
+def notify_waiting(channel: Channel, request: dict, text: str, why: str = WAITING) -> None:
+    """The customer has been told that someone will write to them - only staff can answer what they
+    say (app/main.py _say_for_staff): staff are told, with what they wrote and what's known of their job.
+    Or they don't want the appointment they had, or not yet (CALLED_OFF); or gave up half-way through
+    asking for a quote (LEFT): staff can still write to them, as the client did with one (2026-12-10)."""
+    lines = dict(_date_lines(request, text))
+    lines["Para cuándo"] = request.get("when_needed") or "-"
+    lines["Fotos"] = next(_one_line(value, []) for label, value, _ in quote.card_fields(request) if label == "Fotos")
+    _tell(channel, request, list(lines.items()), *_WHY[why])
+
+
+def _tell(channel: Channel, request: dict, lines: List[Tuple[str, str]], headline: str, todo: str,
+          template: Optional[str] = None) -> None:
+    """A notice about a customer staff have to write to: as its own `template`; without one, as the
+    request notice (STAFF_NOTIFY_TEMPLATE) with what there is to do first under "Revisar" and the
+    price they were sent in the price field; without either, as plain text."""
     numbers, sender = _staff_numbers(channel, request), _sender(channel)
     if not numbers or sender is None:
         return
-    lines = _date_lines(request, text)
     values = dict(lines)
     for number in numbers:
-        if settings.staff_date_template:
+        if template:
             parameters = [re.sub(r"\s+", " ", value).strip()[:250] or "-" for _, value in lines]
-            send_template_message(sender, number, settings.staff_date_template, TEMPLATE_LANGUAGE, parameters)
+            send_template_message(sender, number, template, TEMPLATE_LANGUAGE, parameters)
         elif settings.staff_notify_template:
             card = []
             for label, value, items in quote.card_fields(request):
                 if label == "Revisar":  # its value is "nada" when there's nothing else to check
-                    value, items = f"DARLE FECHA PARA LA LIMPIEZA - su mensaje: {values['Su mensaje']}", items
+                    value = f"{todo} - su mensaje: {values['Su mensaje']}"
                 elif label == "Precio sugerido":
                     value, items = values["Precio"], []
                 elif label == "Para cuándo":
@@ -244,10 +282,10 @@ def notify_date_request(channel: Channel, request: dict, text: str) -> None:
             send_template_message(sender, number, settings.staff_notify_template, TEMPLATE_LANGUAGE, _parameters(card))
         else:
             body = "\n".join(f"{label}: {value}" for label, value in lines)
-            send_text_message(sender, number, f"{DATE_HEADLINE}\n\n{body}")
-    logger.info("[%s] staff told %s asks for a date (request %s, %s)", channel.id, request["customer"]["phone"],
-                request["id"], "template " + (settings.staff_date_template or settings.staff_notify_template)
-                if (settings.staff_date_template or settings.staff_notify_template) else "plain text")
+            send_text_message(sender, number, f"{headline}\n\n{body}")
+    used = template or settings.staff_notify_template
+    logger.info("[%s] staff told about %s: %s (request %s, %s)", channel.id, request["customer"]["phone"], todo.lower(),
+                request["id"], f"template {used}" if used else "plain text")
 
 
 def forward_photo(channel: Channel, request: dict, media: dict) -> None:

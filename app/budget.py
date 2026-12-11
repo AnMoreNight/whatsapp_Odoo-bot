@@ -29,7 +29,7 @@ from typing import Dict, Optional
 
 from app import ai_match, services
 from app.faq import is_acknowledgement
-from app.intake import lines, mentions_time, only_when, plain
+from app.intake import lines, mentions_time, only_when, plain, when_with
 
 # the statuses (app/quote.py STATUSES) in which a price from staff is read: before they've
 # sent one, and while the customer hasn't agreed to it - a new or lowered price replaces it.
@@ -91,7 +91,8 @@ def asks_when(text: str) -> bool:
 _STAFF_DATE_RE = re.compile(
     r"\b(hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|semana que viene|proxima semana|"
     r"esta semana|a las \d{1,2}|(?:[0-2]?\d|3[01])[/-](?:0?[1-9]|1[0-2])|el (dia )?\d{1,2}(?!\s*%)|enero|febrero|"
-    r"marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b")
+    r"marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|(ese|este) dia|esa (fecha|hora)|"
+    r"(la|su|esa|esta) cita)\b")  # "¿Le guardamos la cita?"
 _SALUTATION_RE = re.compile(r"\b(buenos dias|buen dia|buenas tardes|buenas noches)\b")
 
 
@@ -106,14 +107,46 @@ def mark_date_by_staff(request: dict, text: str) -> None:
     request["date_by_staff"] = {"at": time.time(), "text": text.strip()[:300]}
 
 
-def record_when(request: dict, when: str) -> None:
-    request["when_needed"] = when.strip()[:120]
-    request["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+_WHEN_STANDS_SECONDS = 7 * 86400
+
+
+def record_when(request: dict, when: str, text: str, created_at: float) -> None:
+    """When they need it (`when`, said in `text`). It goes with what they'd said before (when_with) while that stands
+    and staff haven't spoken of the day since: what they say then answers staff."""
+    said_at = request.get("when_at") or created_at
+    stands = _when_stands(request, created_at) and (request.get("date_by_staff") or {}).get("at", 0) <= said_at
+    request["when_needed"] = when_with(request["when_needed"] if stands else None, when, text)
+    request["when_at"], request["updated_at"] = time.time(), time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _when_stands(request: dict, created_at: float) -> bool:
+    return bool(request.get("when_needed")) and time.time() - (request.get("when_at") or created_at) <= _WHEN_STANDS_SECONDS
+
+
+def forget_old_when(request: dict, created_at: float) -> None:
+    """They come back to it after a week or more: "mañana" or "el viernes" was another one - asked again."""
+    if request.get("when_needed") and not _when_stands(request, created_at):
+        request["when_needed"] = request["when_asked"] = None
 
 
 def price_given(request: dict) -> bool:
     """Staff have sent this request's price (whatever the customer said to it)."""
     return request.get("status") in ("price_sent", ACCEPTED, POSTPONED, REJECTED)
+
+
+# "¿Cuánto era?", "¿Qué precio me dijisteis?" - not "¿Me puedes enviar el presupuesto?" nor "¿Cuánto tarda?"
+_ASKS_AMOUNT_RE = re.compile(r"\bcuanto (?:era|es|seria|fue|me|nos|le|cuesta|costaba|costaria|vale|valia|dijo|dijeron|dijiste)\b|"
+                             r"\b(?:que|cual (?:es|era|fue)(?: el)?) (?:precio|importe|total)\b")
+
+
+def asks_amount(text: str) -> bool:
+    """They ask how much it was."""
+    return bool(_ASKS_AMOUNT_RE.search(plain(text)))
+
+
+def price_stands(request: dict) -> bool:
+    """The price staff sent is recent enough to say it again: months later, it's theirs to confirm."""
+    return price_given(request) and time.time() - (request["price"].get("approved_ts") or 0) < 30 * 86400
 
 
 def price_label(request: dict) -> str:
@@ -212,12 +245,14 @@ def read_price_locally(text: str) -> Optional[Dict]:
     return {"amount": chosen[1], "amount_max": chosen[2]}
 
 
-def record_price(request: dict, price: Dict, text: str) -> None:
-    """Staff sent the price: the request records it; a new one (lowered) replaces it."""
-    now = time.strftime("%Y-%m-%d %H:%M:%S")
+def record_price(request: dict, price: Dict, text: str, at: Optional[float] = None) -> None:
+    """Staff sent the price: the request records it; a new one (lowered) replaces it. `at`: when they
+    did, if it was before now (read back in the chat: app/history.py)."""
+    now, at = time.strftime("%Y-%m-%d %H:%M:%S"), at or time.time()
     amount, suggested = price.get("amount"), request["price"].get("suggested")
     request["price"].update(
-        approved=amount, approved_max=price.get("amount_max"), approved_at=now, approved_ts=time.time(),
+        approved=amount, approved_max=price.get("amount_max"), approved_ts=at,
+        approved_at=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)),
         message=text.strip()[:1000],
         difference=round(amount - suggested, 2) if amount is not None and suggested is not None else None)
     request["status"] = "price_sent"
@@ -345,42 +380,64 @@ def _said(value, limit: int) -> Optional[str]:
 
 
 _REJECT_RE = re.compile(r"\b(no me (interesa|compensa|convence)|no nos (interesa|compensa|convence)|"
-                        r"lo dejo|lo dejamos|otra empresa|ya (lo )?(he|hemos) (encontrado|hecho|limpiado|contratado)|"
+                        r"lo (dejo|dejamos)(?! para\b)|no hace falta que (me |nos |le |les )?(envi|mand|veng|hag)\w*|otra empresa|"
+                        r"(dej|olvid)(elo|alo|adlo|enlo)(?= *([.,;!\n]|$)| (estar|entonces|ya|gracias)\b)|prefiero dejarlo|"  # "Ok, déjelo" - not "déjelo en 100"
+                        r"(ya|finalmente|al final) ((lo|la|los|las) )?(he|hemos) (encontrado|hecho|limpiado|lavado|contratado)|(he|hemos) encontrado (a )?otr[oa]s?(?= *([.,;!\n]|$)| (empresa|persona|sitio|opcion|mas)\b)|"
+                        r"ya no (lo |la |los |las )?(necesito|necesitamos|necesitaria|hace falta|me interesa|nos interesa)|"
                         r"no (quiero|queremos|queria|quisiera) (el|este|ese) servicio|no (lo|la) (quiero|queremos)|"
-                        r"no (quiero|queremos) (hacerlo|hacerla|contratarlo|contratarla|que vengan))\b")
+                        r"no (quiero|queremos) (hacerlo|hacerla|contratarlo|contratarla|que vengan)|"
+                        r"no (lo |la )?(hare|haremos|realizare|realizaremos|contratare|contrataremos)|"
+                        r"no (lo |la )?(voy|vamos) a (hacer|realizar|contratar)(lo|la)?)\b")
 # "es caro" alone may be the start of a haggle - staff's to answer; with a "no", it's a no
 _PRICEY_RE = re.compile(r"\b(caro|cara)\b")
-_NO_RE = re.compile(r"\bno\b")
+_NO_RE = re.compile(r"\bno\b(?! (?:hay|tengo|tenemos|pasa|te|se) (?:ningun )?(?:problema|inconveniente|nada|preocup\w+))")  # "No hay problema" isn't one
 _NOT_PRICEY_RE = re.compile(r"\bno (es|esta) (tan |muy )?car")
-_POSTPONE_RE = re.compile(r"\b(lo (pienso|pensare|pensaremos|voy a pensar|vamos a pensar|consulto|hablo)|pensarlo|"
-                          r"(ya )?(le|te|les|os) (digo|dire|aviso|avisare|confirmo|comento) (algo|mas adelante)?|"
-                          r"mas adelante|ya (le|te) (digo|aviso|confirmo))\b")
+_POSTPONE_RE = re.compile(r"\b(lo (pienso|consulto|hablo|miro|valoro|estudio|reviso|(pens|consult|habl|mir|valor|estudi|revis)(amos|are|aremos)|"
+                          r"vere|veremos)|pensarlo|"
+                          r"lo (voy|vamos) a (pensar|hablar|consultar|mirar|ver|valorar|revisar)|"
+                          r"(le|te|les|os) (contacto|escribo)(?= *([.,;!\n]|$))|"  # "lo voy a revisar y os contacto" - not "Os contacto para..."
+                          r"(le|te|les|os) (escribir|contactar)(e|emos)|"
+                          r"le (doy|damos) una vuelta|lo (dejo|dejamos) para|lo tengo que (pensar|hablar|consultar|mirar|valorar)|"
+                          r"(ya )?(le|te|les|os) (digo|dire|aviso|avisare|comento|confirmo(?! (para|que|el|la|mi)\b))( algo| mas adelante)?|"
+                          r"mas adelante|ya (le|te) (digo|aviso|confirmo)|"
+                          r"(le|te|les|os) (vuelvo|volvere|volvemos|volveremos) a (escribir|contactar|llamar)|"  # "Cualquier cosa le vuelvo a escribir"
+                          r"cualquier cosa (ya )?(le|te|les|os) (escrib|contact|llam|avis|dig|dir)\w*|"
+                          r"pendiente (de )?que (le|te|les|os) (confirm|dig|avis)\w+)\b")
 # a yes said in words - also days later, coming back to it (the client, 2026-12-08: "a los dos o tres
 # días te escriben para decirte que sí quieren el servicio"): "Sí, quiero el servicio", "Al final sí",
-# "Ya me he decidido", "Queremos que vengan", "Me gustaría contratarlo"
-_ACCEPT_RE = re.compile(r"\b(adelante|me interesa|nos interesa|lo hacemos|acepto|aceptamos|me parece bien|"
-                        r"reservar|reservamos|reservelo|lo quiero|si,? por favor|"
+# "Ya me he decidido", "Queremos que vengan", "Me gustaría contratarlo" - not "No me parece bien"
+_ACCEPT_RE = re.compile(r"(?<!\bno )(?<!\btampoco )\b(adelante|me interesa|nos interesa|lo hacemos|acepto|aceptamos|me parece bien|"
+                        r"reservar|reservamos|reservelo|lo quiero(?! \w+[aei]r\b)|si,? por favor|"
                         r"(quiero|queremos|queria|queriamos|quisiera|quisieramos) (el|este|ese) servicio|"
                         r"(quiero|queremos|queria|queriamos|quisiera) (hacerlo|hacerla|contratarlo|contratarla|"
-                        r"que (vengan|venga|vengais))|(lo|la) (quiero|queremos) hacer|lo vamos a hacer|vamos a hacerlo|"
+                        r"que (vengan|venga|vengais))|(lo|la) (quiero|queremos) hacer|(?<!no )lo haremos|lo vamos a hacer|vamos a hacerlo|"
                         r"contratar(lo|la|los)?|contratamos|(me|nos) (he |hemos )?decidi(do)?|al final si|"
-                        r"sigo queriendo|seguimos queriendo|sigo interesad[oa]|seguimos interesad[oa]s)\b")
+                        r"sigo queriendo|seguimos queriendo|sigo interesad[oa]|seguimos interesad[oa]s|"
+                        r"si (que )?(estoy|estamos|estaria|estariamos) interesad[oa]s?)\b")
 # a comment on the price that decides nothing: "¿hay descuento?", "¿me lo dejan en 80?"
 _HAGGLE_RE = re.compile(r"\b(descuento|rebaja|rebajar|mas barato|dejar(lo|la)? en|lo dejan en|lo dejais en|"
                         r"me lo deja|nos lo deja|un poco menos)\b")
 # a bare yes to the price: "Ok", "Vale", "Sí", "Perfecto", "De acuerdo" - with a thanks
 # ("Vale, gracias") it's closing the chat, not a decision
-_YES_WORDS = {"ok", "okey", "okay", "oki", "vale", "si", "sip", "perfecto", "perfecta", "acuerdo", "genial",
-              "estupendo", "venga", "claro", "bien"}
+_YES_WORDS = {"ok", "oke", "okei", "okis", "okey", "okay", "oki", "oks", "okok", "vale", "si", "sisi", "sip", "perfecto", "perfecta",
+              "acuerdo", "genial", "estupendo", "fenomenal", "venga", "claro", "bien", "confirmado", "confirmada", "confirmo", "confirmamos"}
 # "Hola, vale": a greeting with it is still a bare yes
-_YES_FILLER = _YES_WORDS | {"de", "muy", "pues", "bueno", "entonces", "eso", "esta", "me", "parece",
+_YES_FILLER = _YES_WORDS | {"de", "muy", "pues", "bueno", "entonces", "eso", "esta", "me", "parece", "ah",
                             "hola", "buenas", "buenos", "buen", "dia", "dias", "tardes", "noches"}
 # asking for a date: "Quisiera confirmar la fecha", "¿Qué día pueden venir?", "¿Tienen hueco el jueves?",
-# "¿Pueden venir mañana?", "¿Cuándo vendrían?"
-_DATE_RE = re.compile(r"\b(fecha|cita|disponibilidad|hueco|que dia|"
-                      r"(pueden|podeis|podrian|podriais|puede|podria|podrias) (venir|pasar|pasarse|hacerlo|hacerla)|"
-                      r"cuando (pueden|podeis|podrian|podrias|puede|vienen|venis|vendrian|vendria|vendran|vendrais|"
-                      r"pasarian|pasan|lo harian|la harian))\b")
+# "¿Pueden venir mañana?", "¿Cuándo vendrían?", "¿Cuándo podría ser?", "¿Cuándo me lo podríais hacer?"
+# - not "¿Me podrías pasar su contacto?", "¿Cuándo me podrían dar el precio?" nor "¿Cuándo pueden devolverme la alfombra?"
+_IT = r"(?:(?:me |nos |os )?(?:lo|la|los|las|se) )?"
+_DATE_RE = re.compile(r"\b(fecha|cita|disponibil\w+|hueco|que dia|"
+                      r"(?<!me )(?<!nos )(pueden?|puedes|podeis|podria[ns]?|podriais) (venir|pasar|pasarse|pasaros|hacerlo|hacerla)|"
+                      r"(pueden|podeis|podrian|podriais) ir|"
+                      rf"cuando {_IT}(?:pueden?|puedes|podeis|podemos|podria[ns]?|podriais|podriamos|pudieran?)\b"
+                      r"(?! (?:(?:me|nos|se|le|les|os) )?(?:dar|dec|env|mand|confirm|indic|inform|contest|respond|llam|cost|pagar|"
+                      r"devolv|entreg|tra[ei]))|"
+                      rf"cuando {_IT}(?:(?:vienen?|vienes|venis|vendr\w+)(?! (?:la|las|mi|mis|nuestras?) alfombras?)|pasan|pasarian?|pasariais|harian?|hariais|harias|"
+                      r"recogen|recogeis|recogerian?|recogeriais)|"
+                      r"cuando (?:seria|es posible)(?! (?:el|un|su) (?:presupuesto|precio|importe))|"
+                      r"cuando (?:est(?:an|ais|as|arian?|ariais|arias)|t(?:ienen?|ienes|eneis|endrian?|endriais|endrias)) (?:disponibles?|tiempo|libre))\b")
 
 
 def asks_for_date(text: str) -> bool:
@@ -390,6 +447,16 @@ def asks_for_date(text: str) -> bool:
 
 def says_yes_in_words(text: str) -> bool:
     return _yes_in_words(plain(text))
+
+
+def _words(text: str) -> list:
+    return [re.sub(r"(\w)\1+", r"\1", w) for w in re.findall(r"[a-z]+", plain(text))]  # "okk", "siii"
+
+
+def only_says_yes(text: str) -> bool:
+    """"Ok", "Vale, perfecto", "Confirmo" - and nothing else."""
+    words = set(_words(text))
+    return bool(words & _YES_WORDS) and words <= _YES_FILLER
 
 
 def _yes_in_words(said: str) -> bool:
@@ -407,13 +474,13 @@ def read_answer_locally(text: str) -> Optional[str]:
         return REJECTED
     if _POSTPONE_RE.search(said):
         return POSTPONED
-    words = {re.sub(r"(\w)\1+", r"\1", w) for w in re.findall(r"[a-z]+", said)}  # "okk", "siii"
-    if _ACCEPT_RE.search(said) or _DATE_RE.search(said) or (words & _YES_WORDS and words <= _YES_FILLER):
+    if _ACCEPT_RE.search(said) or _DATE_RE.search(said) or only_says_yes(text):
         return ACCEPTED
-    # "Genial, el sábado me viene bien", "Vale, para el lunes": a yes that says the day too
-    opening = [re.sub(r"(\w)\1+", r"\1", w) for w in re.findall(r"[a-z]+", said)[:2]]
-    says_yes = bool(opening) and (opening[0] in _YES_WORDS or opening == ["de", "acuerdo"])
-    if says_yes and mentions_time(text) and len(words) <= 12:
+    # "Genial, el sábado me viene bien", "Vale, para el lunes", "El jueves por la mañana, perfecto": a yes that says the day too
+    words = _words(text)
+    says_yes = bool(words) and not _NO_RE.search(said) and (  # "Vale, pero el sábado no puedo"
+        words[0] in _YES_WORDS or words[:2] == ["de", "acuerdo"] or words[-1] in _YES_WORDS - {"si", "claro"})
+    if says_yes and mentions_time(text) and len(set(words)) <= 12:
         return ACCEPTED
     return None
 
@@ -453,14 +520,15 @@ def record_date_request(request: dict, text: str) -> None:
 def should_tell_staff(request: dict, staff_wrote_at: Optional[float], came_back: bool = False) -> bool:
     """Staff are told that a customer wants a date - not again for a second "¿ya tienen
     fecha?" while they haven't written to them since, unless it brings the when the
-    first notice didn't have, or the customer came back to it after the request had
-    closed (`came_back`: days later, the first notice is old news)."""
+    last notice didn't have (none, or another day), or the customer came back to it after
+    the request had closed (`came_back`: days later, the first notice is old news)."""
     told = request.get("date_requested") or {}
-    if told.get("told_at") is None or (staff_wrote_at or 0) > told["told_at"]:
+    if not told.get("told_at") or (staff_wrote_at or 0) > told["told_at"]:
         return True
     if came_back and time.time() - told["told_at"] > 3600:
         return True
-    return bool(request.get("when_needed")) and not told.get("told_when")
+    when = request.get("when_needed")
+    return bool(when) and told.get("told_when") not in (when, True)  # True: recorded before the day itself was kept
 
 
 def staff_moved_on(request: dict) -> bool:
@@ -474,7 +542,7 @@ def staff_moved_on(request: dict) -> bool:
 
 def mark_staff_told(request: dict) -> None:
     told = request.setdefault("date_requested", {})
-    told.update(told_at=time.time(), told_when=bool(request.get("when_needed")))
+    told.update(told_at=time.time(), told_when=request.get("when_needed"))
 
 
 def checking_said(request: dict) -> bool:
@@ -483,4 +551,9 @@ def checking_said(request: dict) -> bool:
 
 
 def mark_checking_said(request: dict) -> None:
-    request.setdefault("date_requested", {})["checking_said"] = True
+    request.setdefault("date_requested", {})["checking_said"] = time.time()
+
+
+def still_checking(request: dict, staff_wrote_at: Optional[float]) -> bool:
+    """... and staff haven't written to them since: they're still waiting for the day."""
+    return checking_said(request) and (staff_wrote_at or 0) <= (request["date_requested"]["checking_said"] or 0)

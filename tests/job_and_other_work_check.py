@@ -249,8 +249,8 @@ with patch.object(main, "send_text_message", lambda ch, to, body: sent.append(bo
     check("and so is the day", "Vamos a revisar disponibilidad" in text(said) and "viernes" in stored(p)["requests"][0]["when_needed"]
           and not stored(p)["requests"][1]["when_needed"] and "sofá" in told[0])
     said, _ = customer(p, "¿Qué día pueden venir?")
-    check("asked about the day again: not '¿Para cuándo...?' once more", "Vamos a revisar disponibilidad" in text(said)
-          and "¿Para cuándo" not in text(said))
+    check("asked about the day again: neither '¿Para cuándo...?' nor 'Vamos a revisar disponibilidad' once more",
+          said == ["Lo consultaremos y en breve le responderemos."])
     staff_write(p, "Le esperamos el viernes a las 10")
     said, told = customer(p, "Vale, de acuerdo")
     check("the day staff give is the sofa's: an ok to it is theirs", not said and not told and stored(p)["requests"][0].get("date_by_staff")
@@ -347,7 +347,7 @@ with patch.object(main, "send_text_message", lambda ch, to, body: sent.append(bo
 
     picks = []
 
-    async def fake_pick(user_text, topic, strict, about=""):
+    async def fake_pick(user_text, topic, strict, about="", quoting=False):
         """The AI's choice of an FAQ entry: the cushions' - none for anything else."""
         picks.append(about)
         return get_entry_by_id("los-cojines-y-respaldos-sueltos-tambien") if "cojines" in about else None

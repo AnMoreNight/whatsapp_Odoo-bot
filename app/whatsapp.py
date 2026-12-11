@@ -131,8 +131,8 @@ async def download_media(channel: Channel, media: dict) -> Optional[Tuple[bytes,
     Sandbox doesn't serve media). `media` is the webhook's image object: its link -
     or the one looked up by media id - points at Meta's CDN and is fetched through
     360dialog's host with the channel's key. The link is only valid for 5 minutes."""
-    if channel.provider == "odoo":  # a photo sent to the number in Odoo: one of its attachments
-        return await odoo_channel.download(media)
+    if channel.provider == "odoo" or str(media.get("id", "")).startswith("odoo:"):
+        return await odoo_channel.download(media)  # a photo sent to the number in Odoo: one of its attachments
     headers = {"D360-API-KEY": channel.api_key}
     try:
         async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:

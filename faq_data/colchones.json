@@ -209,6 +209,17 @@
     "answer": "Sí, realizamos servicios especiales en embarcaciones y caravanas donde la humedad suele ser un problema recurrente."
   },
   {
+    "id": "donde-se-limpia-el-colchon",
+    "category": "Logística, Tiempos y Secado",
+    "questions": [
+      "¿La limpieza del colchón se hace en casa del cliente o en vuestras instalaciones?",
+      "¿Dónde se limpia el colchón, en casa o en vuestras instalaciones?",
+      "¿Limpian el colchón en casa o en sus instalaciones?",
+      "¿La limpieza del colchón la hacen a domicilio?"
+    ],
+    "answer": "La limpieza se hace en su domicilio."
+  },
+  {
     "id": "cuanto-tiempo-dura-el-proceso-de",
     "category": "Logística, Tiempos y Secado",
     "questions": [

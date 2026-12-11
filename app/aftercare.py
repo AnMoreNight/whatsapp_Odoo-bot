@@ -24,6 +24,14 @@ PASSED_ON = "De acuerdo, lo tendremos en cuenta."
 QUESTION_PASSED_ON = "Lo consultaremos y en breve le responderemos."
 PRICE_GIVEN = "El precio que le indicamos es de {price}."  # "¿Cuánto era?" once staff sent it
 THANKS_PASSED_ON = "¡Gracias! La tendremos en cuenta."  # a photo or location for staff
+# what only the person dealing with them can answer - the price they were given, their appointment, their job
+# (app/history.py). The client (2026-12-10): "le debería de decir, en breve un comercial se pone en contacto (o algo
+# así)". The second, when they write again and nobody has written to them since
+CONTACT = "En breve un comercial se pondrá en contacto con usted."
+SORRY = "Disculpe la espera."
+CONTACT_AGAIN = f"{SORRY} {CONTACT}"
+CONFIRM_SOON = "Muy bien. En breve se lo confirmaremos."  # a yes to the day staff proposed, the address they asked for
+ALSO_PASSED_ON = "También lo consultaremos."  # another question, right after QUESTION_PASSED_ON
 FILE_PASSED_ON = "¡Gracias! Lo tendremos en cuenta."  # a file for staff
 
 # conversation.last_courtesy
@@ -51,6 +59,21 @@ _ANNOUNCING = _FILLER | _ASKING | set("""
     hola buenas buenos buen dia dias tardes noches que tal queria quisiera hacer hacerle
     hacerles saber un rapida rapidita pequena
 """.split())
+
+
+# "No he tenido respuesta", "No me habéis enviado el presupuesto", "Sigo esperando", "Estoy a la espera de su respuesta" - not
+# "Estoy a la espera de otros presupuestos"
+_STILL_WAITING_RE = re.compile(
+    r"\b(?:no (?:he|hemos) (?:tenido|recibido|obtenido) (?:ninguna |su |vuestra )?(?:respuesta|contestacion|noticias|nada|el presupuesto)|"
+    r"no (?:me|nos) (?:han|habeis|has|ha) (?:contestado|respondido|enviado|mandado|pasado|dicho (?:nada|la|el|cuando))|"
+    r"(?:aun|todavia) no (?:tengo|tenemos) (?:respuesta|noticias|nada)|(?:sigo|seguimos) (?:aun |todavia )?(?:esperando|a la espera)|"
+    r"(?:estoy|estamos) (?:aun |todavia )?(?:esperando|a la espera|pendientes?) (?:de )?(?:(?:su|sus|vuestr[oa]s?|tu|la|el) )?"
+    r"(?:respuesta|noticias|confirmacion|disponibilidad|presupuesto))\b")
+
+
+def says_waiting(text: str) -> bool:
+    """They tell us we haven't answered them."""
+    return bool(_STILL_WAITING_RE.search(plain(text)))
 
 
 def _words(text: str) -> set:
@@ -103,9 +126,18 @@ def courtesy(conversation: Conversation, text: str) -> Optional[Tuple[str, str]]
     if not words or conversation.last_courtesy:  # a lone emoji; or we already asked / said bye
         return "", conversation.last_courtesy
     thanks = "A usted. " if words & _THANKS else ""
-    if words & _BYE or jobs.looking(conversation):  # "Ok, gracias" from someone looking for work: they know where to write
+    told = CONTACT in conversation.last_reply  # someone will write to them: nothing else to offer, nor to say to an "ok"
+    if told and not thanks and not words & _BYE:
+        return "", conversation.last_courtesy
+    if told or words & _BYE or jobs.looking(conversation):  # "Ok, gracias" from someone looking for work: they know where to write
         return thanks + goodbye(words), SAID_GOODBYE
     return lines(thanks, ANYTHING_ELSE), OFFERED  # the question on its own line
+
+
+def thanks_back(text: str) -> str:
+    """"A usted. Que tenga un buen día." to a thanks for what staff told them - "" to anything else."""
+    words = _words(text)
+    return "A usted. " + goodbye(words) if words & _THANKS else ""
 
 
 def passed_on(text: str) -> str:

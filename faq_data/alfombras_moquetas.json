@@ -56,6 +56,18 @@
     "answer": "¡Por supuesto! Si prefieres traerla directamente a nuestras instalaciones, coordinamos el horario y suele estar lista antes."
   },
   {
+    "id": "donde-se-lavan-las-alfombras",
+    "category": "Presupuesto, Tarifas y Recogida/Entrega (Alfombras en Nave)",
+    "questions": [
+      "¿La limpieza de las alfombras se hace en casa del cliente o en vuestras instalaciones?",
+      "¿Lavan las alfombras a domicilio o en sus instalaciones?",
+      "¿Las alfombras se limpian en el hogar del cliente o en sus instalaciones?",
+      "¿Dónde se lavan las alfombras, en casa o en vuestra nave?",
+      "¿Las alfombras las lavan a domicilio?"
+    ],
+    "answer": "Las alfombras las recogemos en su domicilio, las lavamos en nuestras instalaciones y se las devolvemos."
+  },
+  {
     "id": "que-proceso-le-hacen-a-la",
     "category": "Proceso de Lavado en Nave (Alfombras)",
     "questions": [

@@ -1,6 +1,6 @@
 """SQLite persistence: one JSON record per customer phone number (shared by every
-WhatsApp channel), plus seen message ids so a webhook retried after a restart
-isn't answered twice."""
+WhatsApp channel), the messages that pass on the 360dialog numbers (app/history.py), plus
+seen message ids so a webhook retried after a restart isn't answered twice."""
 
 import json
 import logging
@@ -14,6 +14,7 @@ from app.config import settings
 logger = logging.getLogger("faq-bot")
 
 _SEEN_RETENTION_SECONDS = 30 * 24 * 3600
+_CHAT_RETENTION_SECONDS = 400 * 24 * 3600  # customers come back months later (app/history.py)
 
 _path = Path(settings.database_path)
 _path.parent.mkdir(parents=True, exist_ok=True)
@@ -25,7 +26,12 @@ _db.execute("CREATE TABLE IF NOT EXISTS seen_messages (id TEXT PRIMARY KEY, seen
 # app/odoo_channel.py: how far it has read each Odoo number, and the messages the bot itself posted there
 _db.execute("CREATE TABLE IF NOT EXISTS bot_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
 _db.execute("CREATE TABLE IF NOT EXISTS own_messages (id TEXT PRIMARY KEY, at REAL NOT NULL)")
-_db.execute("DELETE FROM own_messages WHERE at < ?", (time.time() - _SEEN_RETENTION_SECONDS,))
+# app/history.py: what customers, staff and the bot have written on the 360dialog numbers
+_db.execute("CREATE TABLE IF NOT EXISTS chat_log (n INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT NOT NULL, id TEXT NOT NULL, "
+            "at REAL NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL, media TEXT NOT NULL)")
+_db.execute("CREATE INDEX IF NOT EXISTS chat_log_phone ON chat_log (phone, n)")
+_db.execute("DELETE FROM chat_log WHERE at < ?", (time.time() - _CHAT_RETENTION_SECONDS,))
+_db.execute("DELETE FROM own_messages WHERE at < ?", (time.time() - _CHAT_RETENTION_SECONDS,))
 _db.execute("DELETE FROM seen_messages WHERE seen < ?", (time.time() - _SEEN_RETENTION_SECONDS,))
 logger.info("Conversation store: %s", _path.resolve())
 
@@ -65,6 +71,27 @@ def remember_own(message_id: str) -> None:
 
 def is_own(message_id: str) -> bool:
     return _db.execute("SELECT 1 FROM own_messages WHERE id = ?", (message_id,)).fetchone() is not None
+
+
+def log_message(phone: str, message_id: Optional[str], at: float, who: str, text: str, media: list,
+                received: bool = True) -> None:
+    """A message that passed on a 360dialog number - one that came in a webhook (`received`) once,
+    however many times WhatsApp sends it."""
+    if received and message_id and _db.execute("SELECT 1 FROM chat_log WHERE phone = ? AND id = ? AND who = ?",
+                                               (phone, message_id, who)).fetchone():
+        return
+    _db.execute("INSERT INTO chat_log (phone, id, at, who, text, media) VALUES (?, ?, ?, ?, ?, ?)",
+                (phone, message_id or "", at, who, text, json.dumps(media, ensure_ascii=False)))
+
+
+def logged_messages(phone: str, before_id: Optional[str], limit: int) -> list:
+    """The customer's last `limit` logged messages, oldest first: {"id", "at", "who", "text", "media"} -
+    those before the message `before_id`, if it's logged."""
+    before = _db.execute("SELECT n FROM chat_log WHERE phone = ? AND id = ? ORDER BY n DESC LIMIT 1",
+                         (phone, before_id)).fetchone() if before_id else None
+    rows = _db.execute("SELECT id, at, who, text, media FROM chat_log WHERE phone = ? AND n < ? ORDER BY n DESC LIMIT ?",
+                       (phone, before[0] if before else 1 << 60, limit)).fetchall()
+    return [{"id": r[0], "at": r[1], "who": r[2], "text": r[3], "media": json.loads(r[4])} for r in reversed(rows)]
 
 
 def first_time_seen(message_id: str) -> bool:

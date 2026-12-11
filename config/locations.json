@@ -80,6 +80,11 @@
  },
  "town_aliases": {
   "Santiago": "Santiago de Compostela",
+  "Jerez": "Jerez de la Frontera",
+  "Chiclana": "Chiclana de la Frontera",
+  "Las Rozas": "Las Rozas de Madrid",
+  "Ribarroja": "Riba-roja de Túria",
+  "Riba-roja": "Riba-roja de Túria",
   "Vitoria": "Vitoria-Gasteiz",
   "Castellón": "Castelló de la Plana",
   "Castellón de la Plana": "Castelló de la Plana",

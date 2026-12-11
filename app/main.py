@@ -1,6 +1,7 @@
 import asyncio
 import copy
 from contextlib import asynccontextmanager
+from dataclasses import replace
 import json
 import logging
 import re
@@ -9,68 +10,97 @@ from typing import Dict, Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 
-from app import (aftercare, ai_match, budget, conversation as conversations, jobs, locations, odoo_channel, odoo_sync,
-                 quote, returning, services, staff)
-from app.background import run_alongside
+from app import (aftercare, ai_match, budget, conversation as conversations, history, jobs, locations, odoo_channel,
+                 odoo_sync, quote, returning, services, staff)
+from app.background import finish, run_alongside
 from app.channels import Channel, get_channel
 from app.config import settings
-from app.conversation import Conversation
+from app.conversation import KNOWN_FROM_CHAT, Conversation
 from app.faq import (
     CLARIFY_SERVICE_MESSAGE,
+    COMMON_STEMS,
     FALLBACK_MESSAGE,
     GENERAL_TOPIC,
     find_entry,
     get_candidates,
     get_entry_by_id,
     is_acknowledgement,
-    is_greeting_like,
     fits,
     matches_both_ways,
     normalize_text,
+    without_asking,
 )
 from app.intake import (
+    CITY_QUESTION,
+    ENOUGH_PHOTOS,
     INTAKE_RECEIVED_AFTER_PHOTO,
     INTAKE_RECEIVED_MESSAGE,
     ITEM_QUESTION,
     METHOD_INTRO,
     METHOD_INTRO_AFTER_PHOTO,
     METHOD_OUTRO,
+    NOW,
     is_greeting,
     lines,
     WAITING_PHOTO,
+    SEND_HERE,
+    TOWN_QUESTION,
     Extraction,
     apply_extraction,
     answers_yes_no,
     apply_photo_readings,
+    area_asked,
     asked_about,
     asks_for_quote,
+    asks_if_enough,
+    asks_if_possible,
     asks_to_start,
     asks_to_start_loosely,
+    asks_where_to_send,
+    asked_in_other_words,
+    awaits_photo,
+    calls,
     describe_for_ai,
+    details_asked,
+    enough_photos,
     extraction_from_ai,
+    given_already,
     greeting_opener,
     handed_over,
     hello_back,
+    known_place,
     looks_like_order_intent,
     mark_no_photo,
     mark_unknown,
     mentions_business,
     next_question,
+    only_asks,
+    only_greets,
+    only_missing,
     only_when,
     opens_with_greeting,
+    photo_asked_again,
     photo_mismatch,
     spain_salutation,
     photo_reading_from_ai,
     place_only,
     plain,
+    promises_photo,
     read_locally,
     read_town_answer,
     record_asked,
     resume_text,
     says_dont_know,
     says_no_photo,
+    says_one_more,
+    says_photo_sent,
     settle_other_work,
+    question_in,
+    speaks_of_own,
+    wants_it,
+    wants_to_know,
     unanswered_details,
+    without_opening,
 )
 from app.store import first_time_seen
 from app.topic import detect_topic_mention
@@ -88,17 +118,13 @@ async def _lifespan(_app: FastAPI):
     yield
     if reader:
         reader.cancel()
+    await finish(_FINISH_SECONDS)  # stopped to update it: the message just read still gets its reply
 
 
 app = FastAPI(title="WhatsApp FAQ Bot (Coexistence / 360dialog)", lifespan=_lifespan)
 
 
-# a message made only of these words (in any combination, give or take a typo) is a
-# greeting: "Hola", "Hola, buenos días", "Muy buenas", "Buenas, ¿qué tal?"
-_GREETING_TRIGGERS = {
-    "hi", "hello", "hey", "menu", "start", "hola", "buenas", "muy buenas",
-    "buenos dias", "buenas tardes", "buenas noches", "buen dia", "que tal", "q tal", "k tal",
-}
+_FINISH_SECONDS = 40  # what's under way when the bot is stopped - a photo takes about that long to read
 
 # an acknowledgement ("vale", "ok") within a minute of our question needs no reply (_nudge)
 _REPEAT_AFTER_SECONDS = 60
@@ -112,6 +138,9 @@ _ITEM_ANSWER_OPENER = "Muy bien."   # they said what to clean when we asked
 _PROBLEM_OPENER = "Entendido."      # they described a pest problem (chinches) - not "Muy bien."
 _THANKS_OPENER = "¡Gracias!"        # they sent a photo or their location
 _NOTED_OPENER = "De acuerdo."       # they told us something else - we still need the same answer
+# "¿Y cuánto sería?" right after we've asked for what the price needs
+_PRICE_ONCE_TOLD = "En cuanto nos lo diga, le daremos el precio."
+_YES = "Sí."                        # "¿Trabajáis en Málaga?", "¿Limpiáis alfombras?" - as staff say it, and what we need to know
 # "Quedamos a la espera de la foto..." and the way it's re-raised after an FAQ answer (resume_text)
 _WAITING_KEY = " ".join(plain(WAITING_PHOTO).split())
 _RESUMED_WAITING_KEY = " ".join(plain(resume_text(WAITING_PHOTO)).split())
@@ -153,6 +182,17 @@ _held: Dict[str, dict] = {}
 
 # what the AI answered about the message being handled, per customer: {what it was asked: its answer} - each asked once
 _answers: Dict[str, dict] = {}
+# ... the message itself, for how long the chat had been quiet before it, and what was said in it before
+# (app/history.py), once read: {"message", "quiet", "chat"}
+_current: Dict[str, dict] = {}
+
+# "En breve un comercial se pondrá en contacto con usted." isn't said again to someone who has just read it
+_SAID_LATELY_SECONDS = 15 * 60
+# ... nor staff told again about a customer still waiting for them, before this
+_TELL_AGAIN_SECONDS = 3600
+# they write after this long: they're coming back, not going on with what we were saying
+_BACK_AFTER_SECONDS = 3600
+_EARLIER_PHOTOS = 4  # taken from what they sent before, the latest
 
 # each customer's messages are handled one at a time, in order (conversations.lock) -
 # otherwise a photo sent while a text is still being read by the AI races ahead of it
@@ -279,13 +319,15 @@ async def _handle_agent_echo(channel: Channel, value: dict) -> None:
         contact = echo.get("to")
         if not contact:
             continue
-        text_body = echo.get("text", {}).get("body", "") if echo.get("type") == "text" else ""
+        history.note(channel, contact, history.STAFF, echo)
+        text_body = _said_in(echo)  # also what they wrote with a photo or a PDF
         resume = _RESUME_BOT_KEYWORD in text_body.lower()
         said = re.sub(re.escape(_RESUME_BOT_KEYWORD), " ", text_body, flags=re.IGNORECASE).strip()
         price = await _staff_price(contact, said)  # "Le saldría por 90 €. Cualquier duda nos dice /bot" too
 
         async with conversations.lock(contact):
             conversation = conversations.load(contact)
+            conversation.waiting = None  # whoever was waiting for them isn't any more
             returning.note_staff_message(conversation, {**echo, "text": {"body": said}} if resume else echo)
             if resume:
                 request = _request_priced(conversation)
@@ -378,7 +420,7 @@ async def _follow_up(channel: Channel, conversation: Conversation, message: dict
     client, 2026-12-08 - app/returning.py): a price staff gave where the bot couldn't read
     it (a voice note) is still a price to say yes to (_priced_in_chat); having said yes
     before, "sí, sigo queriendo el servicio" is the date step again; and with no request
-    in the bot at all, it's _came_back.
+    in the bot at all, it's _back_to_chat.
     True when the message was taken care of here; anything else (a question, a thanks)
     goes on to the usual replies."""
     if message.get("type") != "text":
@@ -387,7 +429,7 @@ async def _follow_up(channel: Channel, conversation: Conversation, message: dict
         return False  # a new request being collected: its answers are the intake's
     text = message["text"]["body"].strip()
     if not conversation.requests:
-        return await _came_back(channel, conversation, message, text)
+        return False
     request = _in_question(conversation)
     if set(services.detect_services(text)) - {block["service"] for block in request["services"]}:
         return False  # something new to clean: a new request (or an item added), not this one
@@ -395,16 +437,21 @@ async def _follow_up(channel: Channel, conversation: Conversation, message: dict
         return False  # "¿Y limpian ventanas?": a specialist's (_other_work) - with a price to answer, the yes comes first
     if aftercare.answers_offer(conversation, text):
         return False  # "No, gracias" / "Sí" to "¿Tiene alguna otra pregunta?"
-    # "¿Para cuándo...?" asked - or about to be, by the date step held for this burst ("Ok" + "Para el viernes")
-    when_asked = budget.awaits_when(request) or bool((_held.get(conversation.phone) or {}).get("date_step"))
+    # "¿Para cuándo...?" asked - or about to be, by the date step held for this burst ("Ok" + "Para el viernes") -
+    # or they're waiting for the day, and say another ("Mejor el sábado")
+    when_asked = budget.awaits_when(request) or bool((_held.get(conversation.phone) or {}).get("date_step")) \
+        or budget.still_checking(request, returning.staff_wrote_at(conversation))
     in_chat = _priced_in_chat(conversation, request)
+    came_back = not conversation.has_request_with_staff()
+    if came_back and returning.staff_wrote_at(conversation) > _epoch(request["created_at"]) \
+            and _request_of_chat(conversation, await _chat_before(channel, conversation)) is None:
+        return False  # staff have dealt with something else by hand since that request (_back_to_chat)
     read = await budget.read_follow_up(text, request, when_asked, just_asked=_own_question_pending(conversation),
                                        in_chat=in_chat,
                                        staff_said=returning.staff_said(conversation) if in_chat else "")
     decision = read.decision
     if read.wants_date and (request.get("status") in ("price_sent", "postponed", "rejected") or in_chat):
         decision = budget.ACCEPTED  # asking for a date is a yes - also days later
-    came_back = not conversation.has_request_with_staff()
     if (not decision and read.wants and came_back and request.get("status") == budget.ACCEPTED
             and not budget.staff_moved_on(request)):
         decision = budget.ACCEPTED  # said yes before, never got a day: "Hola, sí, sigo queriendo el servicio"
@@ -424,7 +471,7 @@ async def _follow_up(channel: Channel, conversation: Conversation, message: dict
             _send_reply(channel, conversation, _greeted(hello, aftercare.passed_on(text)))
         return True
     if read.when:
-        _note_when(conversation, request, read.when)
+        _note_when(conversation, request, read.when, text)
     moved_on = budget.staff_moved_on(request)
     if decision:
         budget.record_answer(request, decision, read.reason, text)
@@ -433,8 +480,7 @@ async def _follow_up(channel: Channel, conversation: Conversation, message: dict
                     f" ({read.reason})" if read.reason else "", f" - for {read.when!r}" if read.when else "")
         if decision != budget.ACCEPTED:
             if not conversation.is_paused():  # a no or a "lo pienso": with staff in the chat, theirs to answer
-                _send_reply(channel, conversation, _greeted(hello, budget.REPLIES[decision]),
-                            aftercare.SAID_GOODBYE if decision == budget.REJECTED else "")
+                _hold(channel, conversation, hello, answer=_answer_to(decision))
             return True
         if moved_on and not read.wants_date:
             # an "ok" to the day staff gave or proposed ("Le esperamos el martes a las 10"): theirs - recorded only
@@ -445,7 +491,7 @@ async def _follow_up(channel: Channel, conversation: Conversation, message: dict
     else:
         odoo_sync.when_given(conversation, request, text)
     _date_step(channel, conversation, request, text, hello, asks=read.wants_date, answered=answers_when,
-               accepted=decision == budget.ACCEPTED, moved_on=moved_on)
+               accepted=decision == budget.ACCEPTED, moved_on=moved_on, when=read.when)
     return True
 
 
@@ -484,98 +530,501 @@ def _epoch(stamp: Optional[str]) -> float:
         return 0.0
 
 
-async def _came_back(channel: Channel, conversation: Conversation, message: dict, text: str) -> bool:
-    """A customer the bot has no request of, coming back to go ahead with what they talked
-    about with staff before - by hand, or before the bot was there: "Sí, quiero el
-    servicio", "Al final sí lo hacemos", "¿Cuándo podrían venir?". Answering "¿Qué desea
-    lavar?" there "no queda bien" (the client, 2026-12-08): a request is opened for what
-    they talked about (quote.from_chat - the items the message names, the place we know of
-    them, the price staff wrote them last if they did) and it takes the date step like any
-    other: "Muy bien. ¿Para cuándo lo necesitaría?", and staff are told, to give the date.
-    The AI reads whether the message comes back to something (app/budget.py read_return),
-    knowing what we know of them (app/returning.py). Not while staff are writing to them:
-    that chat is theirs. True when taken care of here."""
-    if conversation.is_paused() or not _might_continue(conversation, text):
+def _staffs(conversation: Conversation) -> bool:
+    """Staff have taken up what the bot had going on with them: they've written to them by hand since
+    the intake began, or since the request reached them. The bot's questions end there (the client,
+    2026-12-10: "ayer hablé con él y le sigue escribiendo") - unless the customer goes on answering
+    them (_back_to_chat)."""
+    wrote = returning.staff_wrote_at(conversation)
+    if conversation.is_collecting():
+        return wrote > (conversation.collecting_since or conversation.last_asked_at)
+    return (conversation.is_with_staff() and bool(conversation.requests)
+            and wrote > _epoch(conversation.requests[-1]["created_at"]))
+
+
+def _taken_up(conversation: Conversation) -> bool:
+    """What they write may be about what they have with staff: the bot has nothing of its own going
+    on with them - no intake but a greeting's, with nothing in it, or one a photo has just opened,
+    nor a request it sent staff - or staff have taken that up."""
+    if conversation.is_collecting():
+        return not (conversation.services or conversation.photos) or _staffs(conversation) or _opened_by_photo(conversation)
+    if conversation.is_with_staff() and conversation.requests:
+        return quote.is_from_chat(conversation.requests[-1]) or _staffs(conversation)
+    return True
+
+
+async def _chat_before(channel: Channel, conversation: Conversation) -> Optional[history.Chat]:
+    """What was said in their chat before the message being handled (app/history.py), read once."""
+    current = _current[conversation.phone]
+    if "chat" not in current:
+        current["chat"] = await history.read(channel, conversation, current["message"])
+    return current["chat"]
+
+
+async def _read_in_chat(conversation: Conversation, chat: history.Chat) -> history.Reading:
+    """What the message being handled wants, given their chat before it (history.understand) - and whether
+    they were waiting for us until then, kept for the reply (_waits)."""
+    current = _current[conversation.phone]
+    read = await history.understand(chat, current["message"], conversation.requests[-1] if conversation.requests else None)
+    current["owed"] = read.owed
+    return read
+
+
+def _waits(conversation: Conversation, chat: Optional[history.Chat]) -> list:
+    """What they've been waiting for us to answer or tell them (history.Chat.waits) - nothing, if the AI
+    says so, having read the conversation."""
+    return [] if chat is None or _current[conversation.phone].get("owed") is False else chat.waits()
+
+
+def _is_late(conversation: Conversation, chat: Optional[history.Chat], text: str) -> bool:
+    """Our answer comes late: they've been waiting for it (_waits), or say so ("No he tenido respuesta")."""
+    return bool(_waits(conversation, chat)) or (chat is not None and bool(chat.turns) and aftercare.says_waiting(text))
+
+
+async def _back_to_chat(channel: Channel, conversation: Conversation, message: dict,
+                        reading: Optional[asyncio.Task] = None) -> bool:
+    """A customer who has talked with us before - by hand with staff, or on another day - writes
+    again. The message is read with that conversation in front of it (app/history.py), not as a
+    first one: the client (2026-12-10), on one who had sent the photo and got the price in
+    September: "le ha vuelto a pedir la foto... se lo ha pedido varias veces". So when they want
+    - done what they talked about ("¿Mañana podrías limpiar el sofá?"): the date step, and staff get
+      what the chat has - the item, where, the photos, the price they were given and when;
+    - something only the person dealing with them can answer - the quote they were given or wait
+      for, their appointment, their job: "En breve un comercial se pondrá en contacto con usted."
+      (the client's words) - "Disculpe la espera." before it if they've been waiting for us - and
+      staff are told; also when they call off the appointment they had, which takes no more than an
+      "entendido";
+    - a quote that was left half-way: it goes on from what they told and sent then, asking only for
+      what's still missing;
+    - something new, or a question anyone could ask: as with anyone, where they are being known;
+    - nothing (a thanks, an "ok" to what staff told them): at most a goodbye;
+    - only hello: "Dígame." - or the apology, when it's our turn to answer them (_greet).
+    Not while the bot has something of its own going on with them (_taken_up). With no earlier
+    conversation to read, their own words tell ("le escribí la semana pasada"), or _came_back does.
+    True when taken care of here."""
+    kind, text = message.get("type"), _said_in(message)
+    if kind not in _SENT_TYPES or not _taken_up(conversation):
         return False
-    if not returning.refers_back(text) and await _new_other_work(conversation, text):
-        return False  # "Me interesa una limpieza de ventanas": something to ask for, not to come back to
-    staff_said = returning.staff_said(conversation)
-    staff_priced = bool(staff_said and budget.read_price_locally(staff_said))
-    read = await budget.read_return(text, returning.situation(conversation), staff_priced)
-    if read.decision != budget.ACCEPTED:
+    if kind == "text" and (only_greets(text) or calls(text) or aftercare.announces_question(text)):
+        chat = await _chat_before(channel, conversation)  # have they talked with us, are they waiting for us (_greet)
+        if chat is not None and chat.looking_for_work() and chat.waits():  # "Busco trabajo", nobody answered - "¿Hola?"
+            return _still_about_a_job(channel, conversation, message)
+        if chat is not None and chat.ignored() and chat.asked_for_quote() and conversation.stage == "idle":
+            _take(channel, conversation, message)  # "¿Hola?" - nobody had answered their request: the bot goes on from it
+            await _quote_from_chat(channel, conversation, chat, message, reading)
+            return True
+        if chat is not None and chat.waits() and ai_match.is_configured():
+            await _read_in_chat(conversation, chat)
+        return False  # what they want comes next
+    chat = await _chat_before(channel, conversation)
+    collecting = conversation.is_collecting() and bool(conversation.services or conversation.photos)
+    if chat is None or not chat.earlier():
+        if kind != "text" or collecting:
+            return False
+        if not (returning.refers_back(text) or (await _first_look(conversation, text)).earlier):
+            known_new = chat is not None and chat.complete  # all of it is there, and there's nothing before today
+            return not (known_new or conversation.requests) and await _came_back(channel, conversation, message, text)
+        chat = history.Chat([], complete=False)
+    if not text and chat.looking_for_work():  # "Busco trabajo" days ago, and now a certificate: about that too
+        return _still_about_a_job(channel, conversation, message)
+    if kind not in _PHOTO_TYPES | {"text"}:  # a voice note, a file, a location: staff's, if they're talking to them
+        if chat.with_person():
+            _take(channel, conversation, message)
+            _for_staff(channel, conversation, chat)
+            return True
         return False
-    logger.info("[%s] message from %s: %s", channel.id, conversation.phone, text)
-    logger.info("[%s] %s comes back to what they talked about before - no request in the bot: one is opened",
-                channel.id, conversation.phone)
+    held = _held.get(conversation.phone) or {}
+    by_photo, for_staff = _opened_by_photo(conversation), held.get("for_staff")
+    if kind in _PHOTO_TYPES and not text and (held.get("date_step") or (for_staff and for_staff["words"])):
+        read = history.Reading(history.PERSON)  # "¿Cuándo podríais limpiar la alfombra que os comenté?" + [foto]: goes with it
+    else:
+        read = await _read_in_chat(conversation, chat)
+    logger.info("[%s] %s has talked with us before - what they want now: %s", channel.id, conversation.phone, read.wants)
+    last = conversation.requests[-1] if conversation.requests else None
+    with_staff, wants = conversation.is_with_staff(), read.wants
+    if wants == history.QUOTE and (with_staff or (for_staff and for_staff["words"])
+                                   or (not collecting and _request_of_chat(conversation, chat) is not None)):
+        wants = history.PERSON  # staff have what's needed to quote it - or what they wrote just before
+    if for_staff and not for_staff["words"] and wants in (history.DATE, history.QUOTE, history.NEW):
+        held["for_staff"], held["photo"] = None, bool(chat.unanswered_photos())  # the photo they sent first was for this
+    if (wants == history.INFO and not asks_to_start(text) and chat.talked_about(text)
+            and not await _new_other_work(conversation, text) and not await _faq_entry(conversation, text)):
+        wants = history.PERSON  # no FAQ answers it: not an intake for what they have with us
+    if wants == history.INFO and asks_to_start(text) and not chat.opened():
+        wants = history.NEW  # "Vi su anuncio, quería información" - nobody has talked to them yet
+    if wants == history.DATE:
+        _take(channel, conversation, message)
+        await _date_from_chat(channel, conversation, chat, read, text)
+        return True
+    if wants == history.QUOTE:
+        if by_photo:  # the photo they've just sent was the one it was waiting for
+            await _facts_from_chat(conversation, chat)
+        elif collecting:  # what the bot had asked them for: its intake goes on
+            conversation.collecting_since = time.time()
+        else:
+            _take(channel, conversation, message)
+            if not await _quote_from_chat(channel, conversation, chat, message, reading):
+                _for_staff(channel, conversation, chat)
+            return True
+        return False
+    if wants == history.PERSON:
+        if with_staff and kind in _PHOTO_TYPES:
+            return False  # another photo for the request staff have: sent on to them (_handle_photo)
+        if last is not None and budget.price_stands(last) and budget.asks_amount(text) and _request_of_chat(conversation, chat):
+            return False  # "¿Cuánto era?": the price they were sent
+        _take(channel, conversation, message)
+        _for_staff(channel, conversation, chat, decision=read.decision)
+        return True
+    if wants == history.GREETING or (wants == history.INFO and asks_to_start(text) and not asks_for_quote(text)):
+        _take(channel, conversation, message)
+        _hold(channel, conversation, hello_back(text), go_ahead=text)  # "Hola, soy la del sofá" - "Dígame."
+        return True
+    if wants == history.COURTESY and not by_photo:
+        ours = chat.last_ours()
+        to_staff = bool(ours) and ours[-1].who == history.STAFF
+        thanks = aftercare.thanks_back(text) if to_staff else ""
+        if read.decision or thanks:  # "Lo pienso y os digo" - "Gracias" to what staff told them
+            _take(channel, conversation, message)
+            _hold(channel, conversation, hello_back(text), answer=_answer_to(read.decision) if read.decision
+                  else (thanks, aftercare.SAID_GOODBYE))
+            return True
+        if kind in _PHOTO_TYPES or to_staff:
+            logger.info("[%s] %s: nothing to answer: %s", channel.id, conversation.phone, text or f"[{kind}]")
+            if hello_back(text):  # "Buenos días, estupendo" + "¿Cómo se paga?": the answer opens with it
+                _keep_greeting(channel, conversation, text)
+            return True
+        return False
+    if wants == history.NEW:
+        if collecting and not by_photo:  # staff have that one: this is another
+            conversation.stage = "idle"
+        if chat.prices():  # "Aprovechando que limpiáis el sofá, ¿cuánto cuesta esta butaca?": the butaca
+            _current[conversation.phone]["quoted"] = chat.items()
+        await _place_from_chat(conversation, chat)
+        photos = [] if by_photo or with_staff else chat.unanswered_photos()
+        if kind in _PHOTO_TYPES and not text:
+            _held_for(channel, conversation)["by_photo"] = True
+        elif photos:  # [foto] + "¿Cuánto costaría limpiar esta butaca?": that's the one
+            conversation.start_intake()
+            await _take_in_earlier(channel, conversation, photos)
+    return False
+
+
+def _still_about_a_job(channel: Channel, conversation: Conversation, message: dict) -> bool:
+    """They wrote looking for work before, and what they send now is about that too: where to send the CV (_about_a_job)."""
+    text = _said_in(message)
+    logger.info("[%s] %s wrote looking for work before - what they send now is about it: %s", channel.id, conversation.phone,
+                text or f"[{message.get('type')}]")
+    conversation.job_seeker_at, conversation.stage, conversation.files = time.time(), "idle", []
+    _hold(channel, conversation, hello_back(text), job=text)
+    return True
+
+
+def _opened_by_photo(conversation: Conversation) -> bool:
+    """The intake going on is one a photo alone has just opened, from someone who has talked with us
+    before: something new to clean is only a guess - what they write with it says."""
+    return conversation.is_collecting() and bool((_held.get(conversation.phone) or {}).get("by_photo"))
+
+
+def _answer_to(decision: str) -> tuple:
+    """What's said to a "lo pienso" or a no, and what conversation.last_courtesy becomes."""
+    return budget.REPLIES[decision], aftercare.SAID_GOODBYE if decision == budget.REJECTED else ""
+
+
+def _take(channel: Channel, conversation: Conversation, message: dict) -> None:
+    """The message is answered here: noted in the log, marked as read - and an intake a greeting had
+    opened, with nothing in it, or a photo, wasn't one."""
+    logger.info("[%s] message from %s: %s", channel.id, conversation.phone, _said_in(message) or f"[{message.get('type')}]")
     if channel.send_read_receipts:
         mark_as_read(channel, message["id"])
-    pests = services.pest_places(text)
-    conversation.start_intake([key for key in services.detect_services(text) if key not in pests])  # the place we know
-    record = quote.from_chat(conversation, text)
-    conversation.requests = (conversation.requests + [record])[-10:]
-    conversation.stage = "ready"
-    for block in conversation.services:
-        block.sent = True  # staff have it - in the chat
-    if staff_said:  # what staff wrote them last: the price ("Serían 90 €"), the day ("Le esperamos el martes")
-        price = await budget.read_price(staff_said, record) if budget.may_give_price(staff_said) else None
-        if price:
-            budget.record_price(record, price, staff_said)
-        _note_staff_date(conversation, staff_said)
-    if read.when:
-        _note_when(conversation, record, read.when)
-    budget.record_answer(record, budget.ACCEPTED, None, text)
-    odoo_sync.answer_given(conversation, record, wants_date=read.wants_date)
-    moved_on = budget.staff_moved_on(record)
-    if moved_on and not read.wants_date:
-        logger.info("[%s] %s: a yes to the day staff gave - no date step", channel.id, conversation.phone)
-        return True
-    _date_step(channel, conversation, record, text, hello_back(text), asks=read.wants_date, answered=False,
-               accepted=True, moved_on=moved_on)
+    if conversation.is_collecting() and (not (conversation.services or conversation.photos) or _opened_by_photo(conversation)):
+        conversation.stage, conversation.services = "idle", []
+
+
+def _request_of_chat(conversation: Conversation, chat: Optional[history.Chat]) -> Optional[dict]:
+    """Their request in the bot, when it's what the chat has been about - nothing else has been named
+    in it since. None when there's none, or staff dealt with something else by hand after it."""
+    if not conversation.requests:
+        return None
+    request = _in_question(conversation)
+    had = {block["service"] for block in request["services"]}
+    return request if chat is None or not had or chat.items(since=_epoch(request["created_at"])) <= had else None
+
+
+async def _facts_from_chat(conversation: Conversation, chat: history.Chat) -> None:
+    """What they told us in the earlier chat, put in the intake as if they'd said it now - the place
+    noted as not asked ("de lo que dijo antes en el chat")."""
+    found = await history.facts(chat)
+    apply_extraction(conversation, found)
+    if found.city or found.postal_code:
+        conversation.place_from = KNOWN_FROM_CHAT
+
+
+async def _place_from_chat(conversation: Conversation, chat: history.Chat) -> None:
+    """Where they said they were, for something new they ask for: not asked again."""
+    if conversation.city or conversation.postal_code or conversation.known_place():
+        return
+    found = await history.facts(chat)
+    if found.city or found.postal_code:
+        conversation.chat_place = {"city": found.city, "postal_code": found.postal_code, "province_hint": found.province,
+                                   "in_main_city": found.in_main_city, "address": found.area, "quoted": bool(chat.prices())}
+        if conversation.is_collecting():
+            conversation.use_known_place()
+
+
+async def _from_chat(conversation: Conversation, chat: history.Chat, text: str, said: Optional[Extraction] = None) -> dict:
+    """The request for what they talked about with staff (quote.from_chat): what the chat has and what
+    they say now (`said`), what the bot was collecting if staff took that up by hand - and the price
+    staff gave them."""
+    if not (conversation.is_collecting() and conversation.services):
+        conversation.start_intake()
+    if chat.turns:
+        await _facts_from_chat(conversation, chat)
+    if said is not None:
+        apply_extraction(conversation, said)
+    record = quote.from_chat(conversation, text, chat.seen())
+    price, turn = await history.price(chat, record)
+    if price:
+        budget.record_price(record, price, turn.text, turn.at)
+    elif conversation.pending_price:
+        budget.record_price(record, conversation.pending_price, conversation.pending_price.get("text") or "")
+    return record
+
+
+async def _date_from_chat(channel: Channel, conversation: Conversation, chat: history.Chat, read: history.Reading,
+                          text: str) -> None:
+    """They want done what they talked about with staff: the date step, on their request in the bot or
+    on one opened for it."""
+    said = await _first_look(conversation, text)
+    request = _request_of_chat(conversation, chat)
+    if request is None or (conversation.is_collecting() and conversation.services):
+        request = await _from_chat(conversation, chat, text, said)
+        conversation.requests = (conversation.requests + [request])[-10:]
+        conversation.adding_to = conversation.pending_price = None
+        for block in conversation.services:
+            block.sent = True  # staff have it - in the chat
+        conversation.stage = "ready"
+    when = said.when_needed or read.when
+    if when:
+        _note_when(conversation, request, when, text)
+    asks = budget.asks_for_date(text) or "?" in text
+    budget.record_answer(request, budget.ACCEPTED, None, text)
+    odoo_sync.answer_given(conversation, request, wants_date=asks)
+    _date_step(channel, conversation, request, text, hello_back(text), asks=asks, answered=False, accepted=True,
+               when=when, late=_is_late(conversation, chat, text))
+
+
+async def _quote_from_chat(channel: Channel, conversation: Conversation, chat: history.Chat, message: dict,
+                           reading: Optional[asyncio.Task]) -> bool:
+    """A quote left half-way - the photo or the city hadn't come - goes on from where it was: what they
+    told us and the photos they sent count as if they came now, and only what's missing is asked.
+    The client's message about the method isn't sent again. False - nothing said - when they've told us or
+    shown us what it is and the bot can't tell it: not asked again, it's staff's."""
+    before = copy.deepcopy(conversation)
+    conversation.start_intake()
+    await _facts_from_chat(conversation, chat)
+    if not conversation.services and message["type"] == "text" and (chat.photos() or any(t.who == history.STAFF for t in chat.latest())) \
+            and not (services.detect_services(_said_in(message)) or (await _first_look(conversation, _said_in(message))).services):
+        conversation.__dict__.update(before.__dict__)
+        return False
+    await _take_in_earlier(channel, conversation, chat.photos())
+    conversation.told_before = [key for key, _, text in services.PROCESS_INFO if chat.told(text)]
+    conversation.last_asked = chat.asked()  # "¿En qué ciudad está?", by hand: their message is read as its answer
+    conversation.last_asked_details = details_asked(conversation, conversation.last_asked)
+    if chat.photo_just_asked():
+        conversation.photo_asked = sorted(chat.items()) or services.detect_services(_said_in(message))
+    if message["type"] in _PHOTO_TYPES:
+        await _handle_photo(channel, conversation, message, reading)
+    else:
+        await _handle_intake_reply(channel, conversation, _said_in(message), requested=True)
+    return True
+
+
+async def _take_in_earlier(channel: Channel, conversation: Conversation, media: list) -> None:
+    """Photos they sent before, as the request's own: the AI reads them (all at once), and staff get
+    them with the notice. They're taken as they are: no other is asked for because one cuts the sofa off."""
+    media = media[-_EARLIER_PHOTOS:]
+    readings = [_start_reading_photo(channel, {"type": m["kind"], m["kind"]: m}, _asked_for(conversation)) for m in media]
+    for item, task in zip(media, readings):
+        conversation.photos += 1
+        if item["kind"] == "image" and item.get("id"):
+            conversation.photo_media.append({"id": item["id"], "mime_type": item.get("mime_type")})
+        if task:
+            await _read_photo(conversation, task)
+    if media:
+        conversation.earlier_photos = conversation.photos
+        logger.info("[%s] %s: %d photo(s) they sent before taken in", channel.id, conversation.phone, len(media))
+
+
+def _for_staff(channel: Channel, conversation: Conversation, chat: Optional[history.Chat] = None,
+               line: str = aftercare.CONTACT, resume: bool = False, decision: Optional[str] = None, left: bool = False) -> None:
+    """The message being handled is for staff to answer: the customer is told that someone will - once
+    they stop writing, one reply to the burst (_say_for_staff) - and staff that they're waiting.
+    `chat`: their earlier conversation, when it's about that; `line`: what they're told; `resume`:
+    with what the bot was asking them after it; `decision`: they call off what they had with us, or say
+    yes to a day of ours (history.Reading); `left`: they give up on the quote being collected (_give_up)."""
+    held, message = _held_for(channel, conversation), _current[conversation.phone]["message"]
+    hello = hello_back(_said_in(message))
+    if hello and not _greeting_in(held["opener"]):
+        held["opener"] = hello
+    said = history.in_words(history.Turn(time.time(), history.CUSTOMER, *history.content(message)), private=False)
+    before = held.get("for_staff") or {}
+    held["for_staff"] = {"texts": before.get("texts", []) + [said], "chat": before.get("chat") or chat,
+                         "line": before.get("line") or line, "resume": before.get("resume", resume) and resume,
+                         "thanks": before.get("thanks") or held["photo"]
+                         or message.get("type") in _PHOTO_TYPES | {"location", "document"},
+                         "words": before.get("words") or bool(_said_in(message)), "decision": decision, "left": left,
+                         "late": before.get("late") or _is_late(conversation, chat, _said_in(message))}
+    held["go_ahead"] = held["by_photo"] = None
+    if settings.reply_wait_seconds <= 0:
+        _say_held(channel, conversation, held)
+
+
+def _waiting(conversation: Conversation) -> dict:
+    """Since when they wait for staff to write to them: {"said_at": we told them someone will, "told_at":
+    staff were told}. {} once staff have written - or when that was another time (ODOO_STAFF_CHAT_DAYS)."""
+    waiting = conversation.waiting or {}
+    latest = max(waiting.get("said_at") or 0, waiting.get("told_at") or 0)
+    return waiting if time.time() - latest < settings.odoo_staff_chat_days * 86400 else {}
+
+
+def _say_for_staff(channel: Channel, conversation: Conversation, texts: list, greeting: str = "", thanks: bool = False,
+                   line: str = aftercare.CONTACT, resume: bool = False, chat: Optional[history.Chat] = None,
+                   request_id: Optional[str] = None, late: bool = False, decision: Optional[str] = None, left: bool = False,
+                   **_) -> None:
+    """"En breve un comercial se pondrá en contacto con usted." - said once: what they add right after
+    reading it is kept in mind, in other words; later, with nobody having written to them since - or
+    to the request they sent us, or to what they'd written before (`late`) - we apologise for the wait.
+    Staff are told (staff.notify_waiting), again after an hour. An appointment they call off (`decision`) -
+    or a quote they give up on half-way (`left`: the intake ends there): "Entendido...", and staff are told; a
+    yes to the day staff proposed, or the address they asked for: "Muy bien. En breve se lo confirmaremos."."""
+    now, text = time.time(), "\n".join(texts)
+    said_at, told_at = (_waiting(conversation).get(key) or 0 for key in ("said_at", "told_at"))
+    if not told_at and conversation.requests:  # they got the request, and haven't written since
+        got_it = _epoch(conversation.requests[-1]["created_at"])
+        told_at = got_it if returning.staff_wrote_at(conversation) <= got_it else 0
+    called_off = decision in budget.REPLIES
+    tell = called_off or now - told_at >= _TELL_AGAIN_SECONDS
+    if said_at:
+        late = now - said_at >= _SAID_LATELY_SECONDS or all(map(calls, texts))
+    else:
+        late = late or (bool(told_at) and tell)
+    courtesy = ""
+    if called_off:
+        reply, courtesy = _answer_to(decision)
+        reply = "" if reply in conversation.last_reply else reply
+    elif late:
+        reply, said_at = aftercare.CONTACT_AGAIN, now
+    elif not said_at:
+        reply, said_at = aftercare.CONFIRM_SOON if decision == budget.ACCEPTED else line, now
+    else:  # they've just read it
+        reply = aftercare.passed_on(text)
+        if reply == aftercare.QUESTION_PASSED_ON and reply in conversation.last_reply:
+            reply = aftercare.ALSO_PASSED_ON
+        reply = "" if reply in conversation.last_reply else reply
+    if reply:
+        reply = lines(_THANKS_OPENER if thanks else "", reply)
+        _send_reply(channel, conversation, _greeted(greeting, _with_resume(conversation, reply) if resume else reply), courtesy)
+    conversation.waiting = {"said_at": said_at, "told_at": now if tell else told_at}
+    logger.info("[%s] %s is waiting for staff%s: %s", channel.id, conversation.phone, "" if tell else " (they know)", text)
+    if tell:
+        why = staff.LEFT if left else staff.CALLED_OFF if called_off else staff.WAITING
+        run_alongside(_tell_staff_waiting(channel, copy.deepcopy(conversation), text, chat, request_id, why))
+    if left:
+        conversation.finish_request()
+
+
+async def _tell_staff_waiting(channel: Channel, conversation: Conversation, text: str, chat: Optional[history.Chat],
+                              request_id: Optional[str], why: str) -> None:
+    """The notice, with what's known of their job: their request in the bot, what the chat has, or what
+    the bot has of it so far. `conversation` is a copy: nothing here goes into the customer's record."""
+    collecting = conversation.is_collecting() and bool(conversation.services) and not conversation.adding_to
+    request = next((r for r in conversation.requests if r["id"] == request_id), None)
+    if request is None and chat is None and not collecting and not conversation.has_request_with_staff():
+        chat = await history.read(channel, conversation, {})  # "¿Hola?": what it's about is in there
+        chat = chat if chat is not None and chat.earlier() else None
+    if request is None and not collecting:
+        if chat is not None:
+            request = _request_of_chat(conversation, chat)
+        elif conversation.has_request_with_staff() and conversation.requests:
+            request = conversation.requests[-1]
+    if request is None and chat is not None:
+        before = copy.deepcopy(conversation)
+        try:
+            request = await _from_chat(conversation, chat, text)
+        except Exception:  # noqa: BLE001 - whatever can't be read of the chat, staff are told
+            logger.exception("[%s] %s: their earlier chat couldn't be read - staff told without it", channel.id,
+                             conversation.phone)
+            conversation = before
+    if request is None:
+        if not conversation.is_collecting():
+            conversation.start_intake()
+        request = quote.build(conversation)
+    staff.notify_waiting(channel, request, text, why)
+
+
+async def _came_back(channel: Channel, conversation: Conversation, message: dict, text: str) -> bool:
+    """A customer the bot has no request of nor an earlier chat to read (a 360dialog number: it has
+    what has passed since the bot was there), coming back to go ahead with what they talked about
+    with staff before: "Sí, quiero el servicio", "Al final sí lo hacemos", "¿Cuándo podrían
+    venir?". Answering "¿Qué desea lavar?" there "no queda bien" (the client, 2026-12-08): a
+    request is opened for what they talked about (quote.from_chat) and it takes the date step like
+    any other: "Muy bien. ¿Para cuándo lo necesitaría?", and staff are told, to give the date.
+    The AI reads whether the message comes back to something (app/budget.py read_return),
+    knowing what we know of them (app/returning.py). True when taken care of here."""
+    if not _might_continue(conversation, text):
+        return False
+    if await _new_other_work(conversation, text):
+        return False  # "Me interesa una limpieza de ventanas": something to ask for, not to come back to
+    read = await budget.read_return(text, returning.situation(conversation))
+    if read.decision != budget.ACCEPTED:
+        return False
+    logger.info("[%s] %s comes back to what they talked about before - no request in the bot: one is opened",
+                channel.id, conversation.phone)
+    _take(channel, conversation, message)
+    await _date_from_chat(channel, conversation, history.Chat([], complete=False),
+                          history.Reading(history.DATE, read.when), text)
     return True
 
 
 def _might_continue(conversation: Conversation, text: str) -> bool:
     """Whether a message from a customer with no request in the bot could come back to an
-    earlier conversation - worth the AI's reading. Not what any first message is: a greeting,
-    a question announced, a bare "gracias" / "ok" (unless staff wrote them last - it may
-    answer that), asking for information or a quote when we don't know them ("Quería
+    earlier conversation - worth the AI's reading. Not what any first message is: a bare
+    "gracias" / "ok", asking for information or a quote when we don't know them ("Quería
     información"), something to clean named as a new request ("Quiero limpiar un sofá"), a
-    question for the FAQ ("¿Hacen factura?") - unless it refers back ("lo del sofá que le
-    comenté", "le escribí la semana pasada") or asks for a date ("¿Cuándo podrían venir?")."""
-    if is_greeting_like(text, _GREETING_TRIGGERS) or aftercare.announces_question(text):
-        return False
+    question for the FAQ ("¿Hacen factura?") - unless it says yes or asks for a date
+    ("¿Cuándo podrían venir?")."""
     if is_acknowledgement(text):
-        return returning.staff_wrote_recently(conversation)
-    if returning.refers_back(text) or budget.says_yes_in_words(text) or budget.asks_for_date(text):
-        return True  # "Soy la del sofá, quería decirle que sí", "Sigo interesada en lo del colchón": the AI judges
+        return False
+    if budget.says_yes_in_words(text) or budget.asks_for_date(text):
+        return True  # "Sí, quiero el servicio", "Al final sí lo hacemos": the AI judges
     if asks_to_start(text) and not returning.known(conversation):
         return False
     if services.detect_services(text) and (looks_like_order_intent(text) or asks_for_quote(text)):
         return False
-    if "?" in text:
-        return budget.asks_for_date(text)
-    return True
+    return "?" not in text
 
 
-def _date_step(channel: Channel, conversation: Conversation, request: dict, text: str, hello: str,
-               asks: bool, answered: bool, accepted: bool = False, moved_on: bool = False) -> None:
+def _date_step(channel: Channel, conversation: Conversation, request: dict, text: str, hello: str, asks: bool,
+               answered: bool, accepted: bool = False, moved_on: bool = False, when: Optional[str] = None, late: bool = False) -> None:
     """They want it done - a yes to the price (`accepted`), asking for a date (`asks`), or
     the answer to "¿Para cuándo...?" (`answered`) - and the date is staff's, given by hand.
-    Recorded now; said - and staff told - once the customer stops writing (_hold): "Ok" +
-    "Para el viernes" sent together get one reply and one notice with the when, not "¿Para
-    cuándo...?" right after they said it (_say_date_step)."""
+    `when`: the day they say with it; `late`: they've been waiting for us to tell them. Recorded now; said - and staff told - once the customer
+    stops writing (_hold): "Ok" + "Para el viernes" sent together get one reply and one notice
+    with the when, not "¿Para cuándo...?" right after they said it (_say_date_step)."""
+    came_back = not conversation.has_request_with_staff()  # closed: days later
+    if came_back:
+        budget.forget_old_when(request, _epoch(request["created_at"]))
     budget.record_date_request(request, text)
     step = {"request": request["id"], "asks": asks, "answered": answered, "accepted": accepted, "moved_on": moved_on,
-            "text": text, "hello": hello, "came_back": not conversation.has_request_with_staff()}  # closed: days later
+            "when": when, "text": text, "hello": hello, "came_back": came_back, "late": late}
     if settings.reply_wait_seconds <= 0:
         _say_date_step(channel, conversation, step)
         return
-    held = _held.setdefault(conversation.phone, _new_held())
-    held["channel"] = channel.id
+    held = _held_for(channel, conversation)
     before = held.get("date_step")
     if before:  # the burst's earlier message was one too
-        step.update({key: before[key] or step[key] for key in ("asks", "answered", "accepted", "came_back")},
-                    hello=before["hello"] or hello)
+        step.update({key: before[key] or step[key] for key in ("asks", "answered", "accepted", "came_back", "when", "hello", "late")})
+        step["text"] = f"{before['text']}\n{text}"  # "¿Podrían venir el jueves?" + "Sobre las 12": staff get both
     held["date_step"] = step
 
 
@@ -586,11 +1035,14 @@ def _say_date_step(channel: Channel, conversation: Conversation, step: dict, gre
       closed; not for a second "¿ya tienen fecha?" otherwise;
     - a date request always gets "Vamos a revisar disponibilidad y en un momento le
       indicamos." - with "¿Para cuándo lo necesitaría?" when that isn't known or asked
-      yet (asked days before and never answered: again);
+      yet (asked days before and never answered: again). To one who has been waiting for our
+      answer ("Le digo mañana", and nobody did): "Disculpe la espera. Vamos a revisar...", and nothing asked;
     - a yes gets "Muy bien. ¿Para cuándo lo necesitaría?", or with the when known "Muy
       bien. Vamos a revisar disponibilidad..."; the answer to our question "Muy bien.
-      Vamos a revisar disponibilidad..." ("Muy bien, lo tendremos en cuenta." if that was
-      said already).
+      Vamos a revisar disponibilidad...";
+    - told that already, and staff haven't written to them since: it isn't said again. The when
+      they add gets "Muy bien, lo tendremos en cuenta."; "¿Ya tienen fecha?", what anyone waiting
+      for staff is told (_say_for_staff).
     These are the bot's own steps, taken also while staff are writing - right after the
     price staff sent by hand ("¿Qué tal 110?", "ok", and nothing followed) - but not over
     the day staff gave or proposed themselves. A "¿Para cuándo...?" staff asked isn't
@@ -602,30 +1054,39 @@ def _say_date_step(channel: Channel, conversation: Conversation, step: dict, gre
     staff_asked = bool(asked and asked["by"] == budget.STAFF)
     # staff asked "¿Para cuándo...?" or gave the day themselves and are in the chat: they see the answer
     staff_on_it = conversation.is_paused() and (staff_asked or step["moved_on"])
-    if not staff_on_it and budget.should_tell_staff(request, conversation.human_active_at, step["came_back"]):
+    wrote = returning.staff_wrote_at(conversation)
+    if not staff_on_it and budget.should_tell_staff(request, wrote, step["came_back"]):
         staff.notify_date_request(channel, request, step["text"])
         budget.mark_staff_told(request)
+        conversation.waiting = {**_waiting(conversation), "told_at": time.time()}
     logger.info("[%s] %s wants a date%s", channel.id, conversation.phone, f" - needs it {when!r}" if when else "")
     ours = step["answered"] and asked and asked["by"] == budget.BOT and (conversation.human_active_at or 0) <= asked["at"]
     if conversation.is_paused() and not ours and (step["moved_on"] or not (step["accepted"] or step["asks"])):
         return False  # staff are talking to them about it
-    if step["asks"]:
-        if when or (asked and not step["came_back"]):  # known, or just asked (by us or staff): not asked again
+    if budget.still_checking(request, wrote) and (when or not step["came_back"]):
+        if not step["when"]:
+            _say_for_staff(channel, conversation, step["text"].split("\n"), greeting or step["hello"], request_id=request["id"])
+            return True
+        reply = _NOTED_OPENER if budget.WHEN_NOTED in conversation.last_reply else budget.WHEN_NOTED
+    elif step["asks"]:
+        if when or step["late"] or (asked and not step["came_back"]):  # known, or just asked (by us or staff): not asked again
             reply = budget.CHECKING_AVAILABILITY
         else:
             reply = lines(budget.CHECKING_AVAILABILITY, budget.WHEN_QUESTION)
             budget.mark_when_asked(request, budget.BOT)
     elif when:
-        reply = (budget.WHEN_NOTED if step["answered"] and budget.checking_said(request)
-                 else f"Muy bien. {budget.CHECKING_AVAILABILITY}")
+        reply = f"Muy bien. {budget.CHECKING_AVAILABILITY}"
     elif staff_asked:
         return False  # staff asked "¿Para cuándo...?" themselves: the chat doesn't get it twice
     else:
         reply = budget.ASK_WHEN
         budget.mark_when_asked(request, budget.BOT)
+    if step["late"] and budget.CHECKING_AVAILABILITY in reply:
+        reply = f"{aftercare.SORRY} {budget.CHECKING_AVAILABILITY}"
     _send_reply(channel, conversation, _greeted(greeting or step["hello"], reply))
     if budget.CHECKING_AVAILABILITY in reply:
         budget.mark_checking_said(request)
+        conversation.waiting = {**_waiting(conversation), "said_at": time.time()}
     return True
 
 
@@ -642,8 +1103,8 @@ def _own_question_pending(conversation: Conversation) -> bool:
                 and (conversation.human_active_at or 0) <= asked["at"])
 
 
-def _note_when(conversation: Conversation, request: dict, when: str) -> None:
-    budget.record_when(request, when)
+def _note_when(conversation: Conversation, request: dict, when: str, text: str) -> None:
+    budget.record_when(request, when, text, _epoch(request["created_at"]))
     conversation.when_needed = request["when_needed"]
 
 
@@ -668,7 +1129,7 @@ def _send_reply(channel: Channel, conversation: Conversation, body: str, courtes
         # this reply answers the burst: the reply held for it isn't sent too (the question it would ask is in
         # this one's "Por cierto, ...", or was just asked)
         held.update(opener=held["opener"][len(greeting):].lstrip("\n") if greeting else held["opener"], force=False,
-                    fallback=None, courtesy=None, go_ahead=None, reply=False)
+                    fallback=None, courtesy=None, go_ahead=None, answer=None, reply=False, price=False)
     message_id = None
     if settings.enable_buttons:
         send_button_message(channel, conversation.phone, body,
@@ -677,28 +1138,28 @@ def _send_reply(channel: Channel, conversation: Conversation, body: str, courtes
         message_id = send_text_message(channel, conversation.phone, body)
     conversation.last_courtesy = courtesy
     conversation.last_reply = body
+    history.note_reply(channel, conversation.phone, body, message_id)
     return message_id
 
 
-async def _ai_fallback_entry(text: str, topic: Optional[str], strict: bool, about: str = "") -> Optional[dict]:
-    """The FAQ entry the AI picks, when local matching finds nothing or isn't sure.
+async def _ai_fallback_entry(text: str, topic: Optional[str], strict: bool, about: str = "",
+                             quoting: bool = False) -> Optional[dict]:
+    """The FAQ entry the AI picks, when local matching finds nothing or isn't sure - once its answer has been
+    read too: whether it says what they ask (ai_match.ai_answers).
     No-op without an API key; raises ai_match.Unavailable when the AI can't be asked.
     strict=True stays within `topic` (and the general entries) only; otherwise tries
-    `topic` first (faster) then the full catalog. `about`: see ai_match.ai_select_entry_id."""
+    `topic` first (faster) then the full catalog. `about`, `quoting`: see ai_match.ai_select_entry_id."""
     if not ai_match.is_configured():
         return None
 
-    if strict:
-        picked_id = await ai_match.ai_select_entry_id(text, get_candidates(topic), current_topic=topic)
-        return get_entry_by_id(picked_id) if picked_id else None
-
-    if topic:
-        picked_id = await ai_match.ai_select_entry_id(text, get_candidates(topic), current_topic=topic, about=about)
-        if picked_id:
-            return get_entry_by_id(picked_id)
-
-    picked_id = await ai_match.ai_select_entry_id(text, get_candidates(None), current_topic=topic, about=about)
-    return get_entry_by_id(picked_id) if picked_id else None
+    for candidates in [get_candidates(topic)] if strict else [get_candidates(topic), get_candidates(None)] if topic else [get_candidates(None)]:
+        picked_id = await ai_match.ai_select_entry_id(text, candidates, current_topic=topic, about=about, quoting=quoting)
+        entry = get_entry_by_id(picked_id) if picked_id else None
+        if entry and await ai_match.ai_answers(text, entry["questions"][0], entry["answer"]):
+            return entry
+        if entry:
+            logger.info("%r doesn't answer %r - not used", picked_id, text)
+    return None
 
 
 async def _handle_customer_message(channel: Channel, message: dict, profile_name: Optional[str]) -> None:
@@ -708,12 +1169,14 @@ async def _handle_customer_message(channel: Channel, message: dict, profile_name
     sender = message["from"]
     number = _message_numbers[sender] = _message_numbers.get(sender, 0) + 1  # on arrival: see _held
     message = _by_content(message)
+    history.note(channel, sender, history.CUSTOMER, message)
     # someone looking for work sends a certificate, their CV as a picture - not something to clean: not read
     unread = message.get("type") == "image" and _looking_for_work(conversations.load(sender))
     reading = None if unread else _start_reading_photo(channel, message)
     try:
         async with conversations.lock(sender):
             conversation = conversations.load(sender)
+            _current[sender] = {"message": message, "quiet": time.time() - conversation.updated}
             odoo_sync.resume(conversation)  # an Odoo sync that failed earlier
             if profile_name:
                 conversation.name = profile_name
@@ -725,6 +1188,7 @@ async def _handle_customer_message(channel: Channel, message: dict, profile_name
                 await _process_customer_message(channel, conversation, message, reading)
             finally:
                 _answers.pop(sender, None)
+                _current.pop(sender, None)
                 conversations.save(conversation)
     finally:
         if reading and not reading.done():
@@ -747,6 +1211,8 @@ async def _process_customer_message(channel: Channel, conversation: Conversation
     if conversation.is_paused() and not (message.get("type") == "text" and _own_question_pending(conversation)):
         logger.info("[%s] staff replied to %s by hand recently - bot quiet, skipping auto-reply", channel.id, sender)
         await _note_while_paused(channel, conversation, message, reading)
+        return
+    if not conversation.is_paused() and await _back_to_chat(channel, conversation, message, reading):
         return
 
     message_type = message.get("type")
@@ -783,7 +1249,7 @@ async def _process_customer_message(channel: Channel, conversation: Conversation
     if mentions_business(text):  # "somos una empresa" - its request is a CRM lead in Odoo too
         conversation.business = True
 
-    if is_greeting_like(text, _GREETING_TRIGGERS):
+    if only_greets(text) or calls(text):
         _greet(channel, conversation, text)
         return
 
@@ -791,21 +1257,24 @@ async def _process_customer_message(channel: Channel, conversation: Conversation
         # "Dígame." invites them to ask - once the burst ends: a question held from it ("Hola" +
         # "Una consulta" -> "¿Qué desea lavar?...") would talk over them, and if they ask it in the
         # same burst ("...¿Hacen factura?"), the answer is the reply
-        _hold(channel, conversation, hello, go_ahead=True)
+        _hold(channel, conversation, hello, go_ahead=text)
         return
 
     if asks_to_start(text) and not conversation.has_request_with_staff():
-        # "Buenos días, quería información", "Quiero presupuesto": what to clean and where, as staff ask it
-        if not conversation.is_collecting():
+        # "Buenos días, quería información", "Quiero presupuesto": what to clean and where, as staff ask it - where,
+        # only if it isn't in it ("...el servicio de limpieza en Madrid")
+        starts = not conversation.is_collecting()
+        if starts:
             conversation.start_intake()
-            _hold(channel, conversation, hello, force=True)
-            return
         if not conversation.services:
-            _hold(channel, conversation, hello or _NOTED_OPENER, force=True, unanswered=True)
+            city, area = known_place(text)
+            told = apply_extraction(conversation, Extraction(city=city, area=area), add_services=False)
+            _hold(channel, conversation, hello or ("" if starts or told else _NOTED_OPENER), force=True, unanswered=not (starts or told))
             return
 
-    if conversation.is_collecting():
-        if is_acknowledgement(text) and not answers_yes_no(conversation, text):
+    if conversation.is_collecting() and not _staffs(conversation):
+        if is_acknowledgement(text) and not answers_yes_no(conversation, text) \
+                and not (awaits_photo(conversation) and says_photo_sent(text)):
             _nudge(channel, conversation, hello)
             return
     else:
@@ -826,14 +1295,16 @@ async def _process_customer_message(channel: Channel, conversation: Conversation
         conversation.pending_question = None
         if clarified_topic:
             conversation.topic = clarified_topic
+            if conversation.is_collecting():  # "Estoy en Coín, ¿cuánto tarda en secarse?" - "Un sofá de 3 plazas"
+                apply_extraction(conversation, await _read(conversation, text))
             entry, _ = find_entry(pending_question, topic=clarified_topic, allow_fallback=False)
             if entry is None:
                 try:
                     entry = await _ai_fallback_entry(pending_question, clarified_topic, strict=True)
                 except ai_match.Unavailable:
                     entry = None
-            _send_reply(channel, conversation,
-                        _greeted(hello, _with_resume(conversation, entry["answer"]) if entry else FALLBACK_MESSAGE))
+            answer = (without_asking(entry["answer"], given_already(conversation)) or entry["answer"]) if entry else ""
+            _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, answer) if answer else FALLBACK_MESSAGE))
             return
         # no service named - treat as a fresh message
 
@@ -852,15 +1323,14 @@ async def _process_customer_message(channel: Channel, conversation: Conversation
         if "?" not in text and only_when(text):
             # "Es urgente", "Para el viernes": asked once the price is accepted - said before,
             # it goes on the request, to staff and to Odoo, not to the FAQ
-            conversation.when_needed = text.strip()[:120]
             if conversation.requests:
-                _note_when(conversation, conversation.requests[-1], conversation.when_needed)
+                _note_when(conversation, conversation.requests[-1], text, text)
                 odoo_sync.when_given(conversation, conversation.requests[-1], text)
             _send_reply(channel, conversation, _greeted(hello, aftercare.PASSED_ON))
             return
-    elif services.detect_services(text) and (looks_like_order_intent(text) or asks_for_quote(text)):
+    elif await _asks_for_it(conversation, text):
         # "I want to clean X" / "how much for X" - start collecting what's needed to quote it
-        if await _start_intake(channel, conversation, text, quote=asks_for_quote(text)):
+        if await _start_intake(channel, conversation, text, quote=True):
             return
     elif "?" not in text:
         # no item named, but the start of a request: the details of the item the chat is
@@ -876,10 +1346,10 @@ async def _process_customer_message(channel: Channel, conversation: Conversation
         # closed (REVIEW_PAUSE_DAYS): the price is staff's to give; once given, it's the answer
         if not budget.price_given(last) or conversation.adding_to:  # an item being added: not priced yet
             # a request opened for what they talked about with staff in the chat: its price is there, not here -
-            # nor is that of work a specialist will talk to them about
-            elsewhere = quote.is_from_chat(last) or quote.is_specialists(last)
-            said = aftercare.QUESTION_PASSED_ON if elsewhere and not conversation.adding_to else aftercare.WITH_STAFF
-            _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, said)))
+            # nor is that of work a specialist will talk to them about. An hour on, staff are told they're waiting
+            elsewhere = not conversation.adding_to and not _awaits_price(last)
+            said = aftercare.QUESTION_PASSED_ON if elsewhere else aftercare.WITH_STAFF
+            _for_staff(channel, conversation, line=said, resume=True)
             return
         await _answer_question(channel, conversation, text, hello, priced=last)
         return
@@ -947,11 +1417,40 @@ async def _first_look(conversation: Conversation, text: str) -> Extraction:
     reading (_reading_of). Nothing to look for in a greeting, an "ok", a question announced,
     "quería información", just a day, or one of the FAQ's questions as it's written there -
     once they're looking for work, the last three may be about it too."""
-    if is_greeting_like(text, _GREETING_TRIGGERS) or is_acknowledgement(text) or aftercare.announces_question(text):
+    if only_greets(text) or calls(text) or is_acknowledgement(text) or aftercare.announces_question(text):
         return Extraction()
     if not _looking_for_work(conversation) and (asks_to_start(text) or only_when(text) or _asked_as_in_faq(conversation, text)):
         return Extraction()
     return await _read(conversation, text)
+
+
+async def _asks_for_it(conversation: Conversation, text: str) -> bool:
+    """Whether a message asks us to clean something it names - "Quiero limpiar una alfombra de 2x3, no tiene manchas",
+    "Quería cita para mi sofá", "¿Cuánto costaría...?" - and doesn't ask something about it for the FAQ ("Las manchas
+    de café salen del sofá"). As the AI reads it: a list of words ("manchas", "cita", "domicilio"...) took one in
+    twenty for questions, and lost what they told us; the words tell only without the AI, or when what the message
+    opens with is all the AI could take for a question (without_opening). "¿Limpiáis alfombras?", "Hola, hacéis limpieza de
+    sofás a domicilio?" ask for it too: staff say "sí" and ask for the city and a photo - the FAQ, with no such question,
+    gave the nearest one's answer, on leather or on how the price is worked out - and so does "¿Me podríais limpiar una
+    alfombra?", for all its "?"."""
+    if await _asks_if_we_do(conversation, text):
+        return True
+    named, own = bool(services.detect_services(text)), without_opening(text)
+    parsed = await _reading_of(conversation, text)
+    no_question = parsed.get("pregunta") is False if parsed is not None else asks_if_possible(own)
+    if "?" in own and not asks_for_quote(text) and not no_question or _asked_as_in_faq(conversation, text):
+        return named and asks_for_quote(text)
+    if parsed is not None and not named:  # "quiero limpiar mi sova": the AI knows
+        named = any(key != services.OTHER for key in extraction_from_ai(parsed, text).services)
+    if not named or asks_for_quote(text) or no_question:
+        return named
+    return looks_like_order_intent(own) if parsed is None or own != text else parsed.get("pregunta") is not True
+
+
+async def _asks_if_we_do(conversation: Conversation, text: str) -> bool:
+    """"¿Limpiáis alfombras?", "¿Hacéis limpieza de tapicerías?" - of nothing that's for a specialist."""
+    said = await _first_look(conversation, text)
+    return said.asks_service and services.OTHER not in said.services
 
 
 def _asked_as_in_faq(conversation: Conversation, text: str) -> bool:
@@ -1036,11 +1535,16 @@ _PRICE_WORDS = frozenset(normalize_text("precio precios presupuesto presupuestos
 
 
 def _beyond_price(text: str, entry: dict) -> bool:
-    """The question and the FAQ entry share a word other than "price" ("¿El precio incluye
-    IVA?" and "¿El IVA está incluido...?"): the entry answers something about the price,
-    not what it is."""
-    words = set(normalize_text(text).split()) - _PRICE_WORDS
+    """The question and the FAQ entry share a telling word other than "price" ("¿El precio incluye
+    IVA?" and "¿El IVA está incluido...?" - not "limpiar" or "sofá"): the entry answers something
+    about the price, not what it is."""
+    words = set(normalize_text(text).split()) - _PRICE_WORDS - COMMON_STEMS
     return any(words & set(normalize_text(question).split()) for question in entry["questions"])
+
+
+def _quoting(conversation: Conversation) -> bool:
+    """The bot is collecting what's needed to quote something of theirs."""
+    return conversation.is_collecting() and not _staffs(conversation) and bool(conversation.open_blocks())
 
 
 def _greeted(hello: str, body: str) -> str:
@@ -1050,16 +1554,86 @@ def _greeted(hello: str, body: str) -> str:
     return f"{hello}\n{body}" if hello and not is_greeting(body) else body
 
 
+async def _about_area(channel: Channel, conversation: Conversation, text: str, hello: str) -> bool:
+    """They ask whether we work where they are - "¿Trabajáis en Málaga?", "Hola, venís a Coín?" - or where we do: as
+    staff answer it, "Sí." and what they'd like cleaned - the place known from then on -, or where they are. A place the
+    price sheet doesn't have, once something is going on, is for staff to answer. The FAQ only has where bedbugs are
+    treated: that, when it's about them. True when that's what it was."""
+    asked, said = area_asked(text), await _first_look(conversation, text)
+    items = [key for key in dict.fromkeys([*said.services, *services.detect_services(text)]) if key != services.OTHER]
+    if not (said.asks_area or asked is not None) or "bedbugs" in items or (not items and conversation.topic == "chinches"):
+        return False
+    said = replace(said, city=said.city or asked or None, when_needed=None, declined=[], unknown={},
+                   services={key: said.services.get(key, {}) for key in items})
+    named = bool(said.city or said.postal_code)
+    go, refused = _goes_to(said, items), locations.not_served(locations.resolve(said.city, said.postal_code, said.province))
+    starts, unknown = conversation.stage == "idle", not (conversation.city or conversation.postal_code)
+    if starts or (conversation.is_collecting() and not _staffs(conversation)):
+        if starts:
+            conversation.start_intake()
+        apply_extraction(conversation, only_missing(conversation, said, adds=True))
+        _remember_topic(conversation)
+        if go or starts or (unknown and refused):
+            _hold(channel, conversation, lines(hello, _YES if go else ""), force=True, full=starts)
+            return True
+        if unknown and not named:  # "¿En qué zonas estáis?", having asked them where they are
+            _send_reply(channel, conversation, _greeted(hello, CITY_QUESTION))
+            return True
+    elif go:
+        _send_reply(channel, conversation, _greeted(hello, _YES))
+        return True
+    if refused:
+        _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, _NOT_SERVED_MESSAGE.format(place=refused))))
+    else:
+        _for_staff(channel, conversation, line=aftercare.QUESTION_PASSED_ON, resume=True)
+    return True
+
+
+def _goes_to(said: Extraction, items: list) -> bool:
+    """Whether the price sheet has the place they say, and what they want is done there."""
+    location = locations.resolve(said.city, said.postal_code, said.province)
+    return location.zone is not None and not location.no_service and not any(locations.service_limit(key, location) for key in items)
+
+
+async def _keep_what_it_tells(conversation: Conversation, text: str) -> None:
+    """A question that says what they have or where they are - "Tengo una alfombra de 2x3 con una mancha de café, ¿sale?",
+    "Estoy en Coín, ¿hacéis factura?" - starts their request: what it tells is kept, and the answer ends with what we
+    still need (_with_resume), as staff do. Not one about cleaning in general ("¿Se limpian los sofás de piel?"), nor
+    from someone with an earlier conversation with us."""
+    if conversation.stage != "idle" or _talked_before(conversation) or _looking_for_work(conversation):
+        return
+    said = await _read(conversation, text)
+    said.services.pop(services.OTHER, None)
+    if not (said.city or said.postal_code or (said.services and speaks_of_own(text))):
+        return
+    location = locations.resolve(said.city, said.postal_code, said.province)
+    if location.no_service or any(locations.service_limit(key, location) for key in said.services):
+        return  # "¿Tratáis las chinches en Madrid?" - the answer is that we don't: nothing to ask them
+    conversation.start_intake()
+    apply_extraction(conversation, said)
+
+
 async def _answer_question(channel: Channel, conversation: Conversation, text: str, hello: str,
                            priced: Optional[dict] = None) -> None:
     """The FAQ's answer. With none: a question about something we clean is answered the
     way staff do, by collecting what's needed to quote it ("¿Hacen limpieza de colchones
-    a domicilio?" -> "¿En qué ciudad...?"); while staff have the request, the rest
-    is passed on to them; otherwise we ask the customer to put it another way.
+    a domicilio?" -> "¿En qué ciudad...?"); asked the price while it's being collected: "En cuanto nos lo diga, le daremos
+    el precio." with what's missing; a clear question no answer covers goes to staff ("Lo consultaremos y en breve le
+    responderemos."), and so does the rest while they have the request; only what fits nothing is asked again in other words.
+    An answer during the questions is followed by them (_with_resume): "Necesito limpiar varias alfombras y quisiera saber si
+    la limpieza se hace en el hogar o en sus instalaciones" gets where, then the city, the measurements and the material
+    (the client, 2026-12-11: "No sé por qué le ha dicho cómo se lava").
     `priced`: a price question about a request staff have priced - only a general answer
     fits ("¿El precio incluye IVA?"); a service's price answer ("el precio varía según el
     tamaño... envíenos una foto") is for before the price, so the answer is the price they
-    were given."""
+    were given. What it tells besides is kept (_keep_what_it_tells, _handle_intake_reply): told the size and asked
+    for it again - "las medidas ya están arriba" (the client, 2026-12-10). Nor does the answer ask for what they've
+    given us ("Nos pasas las medidas y te damos presupuesto": without_asking); if that's all it says, it isn't one."""
+    if priced is None and await _about_area(channel, conversation, text, hello):
+        return
+    if priced is None and await _asks_if_we_do(conversation, text):  # ... what staff have already, or nothing new
+        _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, _YES)))
+        return
     entry = await _faq_entry(conversation, text)
     current_topic = conversation.topic = detect_topic_mention(text) or conversation.topic
     if entry and priced is not None and (entry["topic"] != GENERAL_TOPIC or not _beyond_price(text, entry)):
@@ -1068,6 +1642,7 @@ async def _answer_question(channel: Channel, conversation: Conversation, text: s
         entry = None  # "Es un local de 80 metros": theirs to answer - the FAQ has how moquetas are priced
     # ambiguous match from a different topic than expected - ask, don't guess
     if entry and entry.get("ambiguous") and entry["topic"] != current_topic:
+        await _keep_what_it_tells(conversation, text)
         conversation.pending_question = text
         _send_reply(channel, conversation, _greeted(hello, CLARIFY_SERVICE_MESSAGE))
         return
@@ -1076,17 +1651,28 @@ async def _answer_question(channel: Channel, conversation: Conversation, text: s
         # answering one shouldn't overwrite an already-established topic
         if entry["topic"] != current_topic and entry["topic"] != GENERAL_TOPIC:
             conversation.topic = entry["topic"]
-        _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, entry["answer"])))
-        return
+        if priced is None:
+            await _keep_what_it_tells(conversation, text)
+        answer = without_asking(entry["answer"], given_already(conversation))
+        if answer:
+            _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, answer)))
+            _send_on_if_ready(channel, conversation)
+            return
     if priced is not None:  # "¿Cuánto era?" -> "El precio que le indicamos es de 90 €."
         label = budget.price_label(priced)
         reply = aftercare.PRICE_GIVEN.format(price=label) if label else aftercare.QUESTION_PASSED_ON
         _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, reply)))
         return
-    if any(conversation.block(key) is None for key in services.detect_services(text)):
+    asks = "?" in text or wants_to_know(text)
+    if any(conversation.block(key) is None for key in services.detect_services(text)) and not (
+            asks and speaks_of_own(text) and not budget.asks_for_date(text) and await _asks_something(conversation, text)):
         if await _request_items(channel, conversation, text):
             return
-    if not conversation.has_request_with_staff() and await _asks_to_start(text):
+    if asks_for_quote(text) and _quoting(conversation):  # "¿Cuánto costaría limpiarlas?": the quote being collected
+        _hold(channel, conversation, hello, force=True, price=True)
+        return
+    if not conversation.has_request_with_staff() and not _talked_before(conversation) \
+            and (budget.asks_for_date(text) or await _asks_to_start(text)):  # "¿Tienen hueco mañana?" as a first message too
         # "Me gustaría tener un presupuesto", "¿Qué necesitáis saber?": not "no le he entendido" nor "lo
         # consultaremos" - what to clean and where (client, 2026-12-08: "debería decir en qué ciudad está,
         # qué desea lavar"); asked for, it's said again even if it was just asked
@@ -1098,18 +1684,28 @@ async def _answer_question(channel: Channel, conversation: Conversation, text: s
     if _looking_for_work(conversation):  # nothing we know of, from someone looking for work: about that
         _hold(channel, conversation, hello, job=text)
         return
-    if conversation.has_request_with_staff():
-        # not a question we know - a detail, when they're free, something for the price: staff's
-        logger.info("[%s] %s wrote something for staff (request with them): %s", channel.id, conversation.phone, text)
-        _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, aftercare.passed_on(text))))
-    elif "?" in text or conversation.is_collecting():
-        # a clear question no FAQ answer covers ("¿Viene una sola persona o dos?"): staff will answer it -
-        # "no le he entendido" to it gives the bot away; mid-request, what we still need follows
+    if asks:
+        # a clear question no FAQ answer covers ("¿Viene una sola persona o dos?"): staff will answer it, and
+        # are told - "no le he entendido" to it gives the bot away; mid-request, what we still need follows
         logger.info("[%s] %s asked something no FAQ answer covers: %s", channel.id, conversation.phone, text)
-        reply = aftercare.QUESTION_PASSED_ON if "?" in text else _NOTED_OPENER
-        _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, reply)))
+        await _keep_what_it_tells(conversation, text)
+        _for_staff(channel, conversation, line=aftercare.QUESTION_PASSED_ON, resume=True)
+    elif conversation.has_request_with_staff():
+        # a detail, when they're free, something for the price: staff's
+        logger.info("[%s] %s wrote something for staff (request with them): %s", channel.id, conversation.phone, text)
+        _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, aftercare.PASSED_ON)))
+    elif conversation.is_collecting() and not _staffs(conversation):
+        _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, _NOTED_OPENER)))
+    elif _talked_before(conversation):  # something about what they have with us: not "no le he entendido"
+        _for_staff(channel, conversation, _current[conversation.phone]["chat"])
     else:
         _send_reply(channel, conversation, _greeted(hello, FALLBACK_MESSAGE))
+
+
+def _talked_before(conversation: Conversation) -> bool:
+    """They have an earlier conversation with us, as read for the message being handled (_back_to_chat)."""
+    chat = _current[conversation.phone].get("chat")
+    return chat is not None and chat.earlier()
 
 
 def _about_specialists_work(conversation: Conversation, text: str) -> bool:
@@ -1129,21 +1725,40 @@ async def _faq_entry(conversation: Conversation, text: str, about: str = "") -> 
     else only by one it matches both ways (a detail is for staff: "lo tendremos en cuenta").
     `about`: the work outside the catalogue they ask for (_other_work): only an entry about that
     same thing answers it - "¿Limpian locales comerciales?" isn't "¿Pueden hacer el servicio en
-    un local comercial...?", whose words it has."""
-    topic = detect_topic_mention(text) or conversation.topic
+    un local comercial...?", whose words it has. What something costs that's being quoted isn't in the FAQ: "¿Cuánto
+    sería?" was told, each time, that prices are worked out by the square metre."""
+    topic, quoting = detect_topic_mention(text) or conversation.topic, _quoting(conversation)
     answers = _answers.setdefault(conversation.phone, {})
-    if (text, topic) not in answers:
-        local, _score = find_entry(text, topic=topic)
-        trusted = local if local is not None and (
-            matches_both_ways(text, local) or (_asks(text) and not about and fits(text, local))) else None
+    if (text, topic, quoting) not in answers:
+        local = trusted = None
+        for said in dict.fromkeys([text, question_in(text)]):  # "Necesito limpiar dos alfombras. ¿Se lavan en casa?"
+            found, _score = find_entry(said, topic=topic)
+            if said != text and found is not None and topic and found["topic"] not in (topic, GENERAL_TOPIC):
+                continue  # the question on its own says little: "¿Qué tengo que hacer?", next to a sofa, isn't about bedbugs
+            local = local or found
+            if found is not None and (matches_both_ways(said, found) or (_asks(text) and not about and fits(said, found))):
+                trusted = found
+                break
+        if trusted is not None and quoting and asks_for_quote(text) and not _beyond_price(text, trusted):
+            trusted = None
         entry = trusted
         if local is not None and trusted is None and ai_match.is_configured() or local is None:
             try:
-                entry = await _ai_fallback_entry(text, topic, strict=False, about=about)
+                entry = await _ai_fallback_entry(text, topic, strict=False, about=about, quoting=quoting)
             except ai_match.Unavailable:
                 entry = trusted  # the AI couldn't be asked (no credit, network): only a match we trust
-        answers[(text, topic)] = entry
-    return answers[(text, topic)]
+        answers[(text, topic, quoting)] = entry
+    return answers[(text, topic, quoting)]
+
+
+async def _asks_something(conversation: Conversation, text: str) -> bool:
+    """Next to what they want cleaned there's a question of their own, for someone to answer ("Quiero limpiar dos colchones y
+    quería saber si tenéis tienda") - not what it costs, nor just "¿me podéis ayudar?" or "¿qué tengo que hacer?": what we
+    need to know is the answer to those, and to "¿se puede limpiar?"."""
+    if asks_for_quote(text) or asks_if_possible(text):
+        return False
+    parsed = await _reading_of(conversation, text)
+    return parsed.get("pregunta") is True if parsed is not None else not asks_to_start_loosely(text)
 
 
 async def _asks_to_start(text: str) -> bool:
@@ -1172,16 +1787,17 @@ async def _add_while_with_staff(channel: Channel, conversation: Conversation, te
     ("también quiero limpiar el colchón", "¿y cuánto costaría el colchón?"): it's added
     to that request. False for anything else."""
     new_item = any(conversation.block(key) is None for key in services.detect_services(text))
-    quote_asked = asks_for_quote(text)
-    if new_item and (looks_like_order_intent(text) or quote_asked):
-        return await _start_intake(channel, conversation, text, quote=quote_asked, adding=True)
+    if new_item and await _asks_for_it(conversation, text):
+        return await _start_intake(channel, conversation, text, quote=True, adding=True)
     return False
 
 
 def _with_resume(conversation: Conversation, answer: str) -> str:
     """An answer mid-intake, followed by what we were still waiting for -
-    once per pending question, so a run of questions doesn't nag."""
-    if not conversation.is_collecting():
+    once per pending question, so a run of questions doesn't nag. Nothing asked yet - the message answered is the one
+    that asks for the cleaning ("Necesito limpiar varias alfombras y quisiera saber si..."): the questions as they are, the
+    way staff go on. Not once staff have taken the intake up by hand."""
+    if not conversation.is_collecting() or _staffs(conversation):
         return answer
     conversation.faq_interruptions += 1
     pending = next_question(conversation)
@@ -1191,11 +1807,12 @@ def _with_resume(conversation: Conversation, answer: str) -> str:
     to_send = _lines_to_send(conversation, question, crossed=_crossed(conversation), acknowledging=False)
     if not to_send or _same_question("\n".join(to_send), conversation.resumed):
         return answer  # what they've just read isn't asked again ("¿...?" crossed by their question)
+    starts = not (conversation.line_counts or conversation.last_asked)  # staff's question by hand too (_quote_from_chat)
     conversation.resumed = "\n".join(to_send)
     _count_sent(conversation, to_send)
     record_asked(conversation, question, asking)
     conversation.last_asked_id = conversation.last_asked_delivered_at = None  # crossed: judged by when it was sent
-    return f"{answer}\n\n{resume_text(conversation.resumed)}"
+    return f"{answer}\n\n{conversation.resumed if starts else resume_text(conversation.resumed)}"
 
 
 def _ask_next(channel: Channel, conversation: Conversation, opener: str, force: bool = False) -> None:
@@ -1204,18 +1821,29 @@ def _ask_next(channel: Channel, conversation: Conversation, opener: str, force: 
     _hold(channel, conversation, opener, force=force)
 
 
-def _new_held() -> dict:
-    """What's held for the customer's burst. "reply": a reply of the intake / courtesies was
-    asked for (_hold) - not for an entry made only for the date step or a kept greeting."""
-    return {"opener": "", "force": False, "photo": False, "fallback": None, "courtesy": None, "date_step": None,
-            "reply": False, "reminder": False, "unanswered": None, "go_ahead": None, "full": False, "job": None,
-            "file": False}
+def _held_for(channel: Channel, conversation: Conversation) -> dict:
+    """What's held for the customer's burst (with REPLY_WAIT_SECONDS=0 nothing is: each reply is said
+    at once). "reply": a reply of the intake / courtesies was asked for (_hold) - not for an entry
+    made only for the date step, something for staff or a kept greeting. "back": the burst came after a quiet
+    while (_BACK_AFTER_SECONDS) - what we asked is far up the chat."""
+    held = _held.get(conversation.phone) if settings.reply_wait_seconds > 0 else None
+    if held is None:
+        quiet = (_current.get(conversation.phone) or {}).get("quiet", 0)
+        held = {"opener": "", "force": False, "photo": False, "fallback": None, "courtesy": None, "date_step": None,
+                "reply": False, "reminder": False, "unanswered": None, "go_ahead": None, "full": False, "job": None,
+                "file": False, "for_staff": None, "answer": None, "by_photo": False, "waits": None, "price": False,
+                "back": quiet >= _BACK_AFTER_SECONDS}
+        if settings.reply_wait_seconds > 0:
+            _held[conversation.phone] = held
+    held["channel"] = channel.id
+    return held
 
 
 def _hold(channel: Channel, conversation: Conversation, opener: str = "", force: bool = False,
           photo: bool = False, fallback: Optional[tuple] = None, courtesy: Optional[str] = None,
-          reminder: bool = False, unanswered: Optional[bool] = None, go_ahead: bool = False,
-          full: bool = False, job: Optional[str] = None, file: bool = False) -> None:
+          reminder: bool = False, unanswered: Optional[bool] = None, go_ahead: Optional[str] = None,
+          full: bool = False, job: Optional[str] = None, file: bool = False, answer: Optional[tuple] = None,
+          waits: Optional[dict] = None, price: bool = False) -> None:
     """Hold the reply until the customer stops writing (_held), adding what this message
     brings to it: the opener (a greeting wins over any other, else the first one stays -
     "Un sofá" + "En Córdoba" is "Muy bien. ¿Nos podría mandar una foto...?"), whether the
@@ -1226,13 +1854,11 @@ def _hold(channel: Channel, conversation: Conversation, opener: str = "", force:
     asked what we need ("¿Qué necesitáis saber?") - all of it, also what they've just read,
     unless their message crossed it. `job`: what they wrote looking for work - "Busco trabajo" +
     their CV get one reply (_about_a_job). `file`: a file the bot doesn't open (_handle_file).
-    REPLY_WAIT_SECONDS=0: said straight away."""
-    held = _held.get(conversation.phone) if settings.reply_wait_seconds > 0 else None
-    if held is None:
-        held = _new_held()
-        if settings.reply_wait_seconds > 0:
-            _held[conversation.phone] = held
-    held["channel"] = channel.id
+    `go_ahead`: what they wrote before saying what they want ("Una consulta"): "Dígame.", if they
+    don't go on - or, with `waits`, that someone will write to them (_left_waiting). `answer`: (text, courtesy) for a "lo pienso", a no or a thanks to staff - if they
+    say nothing else that needs a reply; the first two win over a thanks. `price`: they ask what the job being
+    collected will cost (_ask_now). REPLY_WAIT_SECONDS=0: said straight away."""
+    held = _held_for(channel, conversation)
     held["reply"] = True
     if opener and (not held["opener"] or (_greeting_in(opener) and not _greeting_in(held["opener"]))):
         held["opener"] = opener
@@ -1240,13 +1866,19 @@ def _hold(channel: Channel, conversation: Conversation, opener: str = "", force:
     held["full"] = held.get("full", False) or full
     held["photo"] |= photo
     held["file"] = held.get("file", False) or file
+    held["price"] = held.get("price", False) or price
     if job is not None:
         held["job"] = (held.get("job") or []) + [job]
     held["reminder"] = held.get("reminder", False) or reminder
     if go_ahead:
-        held["go_ahead"] = True
+        held["go_ahead"], held["waits"] = go_ahead, waits
     elif not courtesy:  # "Hola, una consulta" / "Buenas" + something to answer in the same burst: that's the reply
         held["go_ahead"] = None
+    if answer:
+        decided = held.get("answer") and held["answer"][0] in budget.REPLIES.values()
+        held["answer"] = held["answer"] if decided else answer
+    elif not courtesy:
+        held["answer"] = None
     if photo:
         unanswered = False  # a photo is an answer
     if unanswered is not None:  # every message of the burst answered none of what we asked
@@ -1262,8 +1894,7 @@ def _keep_greeting(channel: Channel, conversation: Conversation, text: str) -> N
     """A greeting while staff are writing gets no reply of its own - but the bot's reply
     to the rest of the burst ("Buenas tardes" + "Vale, adelante": the date step) opens with it."""
     if settings.reply_wait_seconds > 0:
-        held = _held.setdefault(conversation.phone, _new_held())
-        held["channel"] = channel.id
+        held = _held_for(channel, conversation)
         if not _greeting_in(held["opener"]):
             held["opener"] = greeting_opener(text)
 
@@ -1300,25 +1931,43 @@ def _say_held(channel: Channel, conversation: Conversation, held: dict) -> None:
     one reply for the whole burst ("Gracias" + "Hasta luego": "A usted. Que tenga un buen día.").
     A burst that a reply has answered already still sends on what's ready for staff: "[foto]" +
     "¿Cómo se paga?" answered the question and left the request there."""
-    greeting = _greeting_in(held["opener"])
-    if held.get("date_step") and _say_date_step(channel, conversation, held["date_step"], greeting):
+    greeting, step, for_staff = _greeting_in(held["opener"]), held.get("date_step"), held.get("for_staff")
+    if step and for_staff:  # "Necesito la factura" + "¿Cuándo podéis venir?": one reply, and one notice with both
+        step = {**step, "text": "\n".join(for_staff["texts"] + [step["text"]])}
+    thanks = held["photo"] and conversation.is_with_staff()  # "¿Cuándo podríais venir?" + [foto] of what they have already
+    if step and _say_date_step(channel, conversation, step, lines(greeting or step["hello"], _THANKS_OPENER) if thanks else greeting):
         greeting = ""
-        held = {**held, "opener": "" if _greeting_in(held["opener"]) else held["opener"], "courtesy": None,
-                "fallback": None, "go_ahead": None}  # "Buenas" + "Sí, quiero el servicio": answered, no "Dígame." after
+        held = {**held, "opener": "" if _greeting_in(held["opener"]) else held["opener"], "courtesy": None, "fallback": None,
+                "go_ahead": None, "for_staff": None, "answer": None,  # "Buenas" + "Sí, quiero el servicio": no "Dígame." after
+                "photo": held["photo"] and not thanks}
     if conversation.is_paused():
         return  # staff are talking to them
-    if held.get("job"):  # looking for work - said also when an FAQ answer went out mid-burst
+    # looking for work, or something only staff can answer: said also when an FAQ answer went out mid-burst
+    for_staff = held.get("for_staff")
+    if held.get("job"):
         said = jobs.reply(conversation, " ".join(held["job"]))
         _send_reply(channel, conversation, _greeted(greeting, _with_resume(conversation, said)))
-    if held.get("job") or not held.get("reply", True):  # only the date step was held, or the burst is answered
-        if _ready_for_staff(conversation):
-            _ask_now(channel, conversation, "")
+    elif for_staff:
+        _say_for_staff(channel, conversation, greeting=greeting, **for_staff)
+    if held.get("job") or for_staff or not held.get("reply", True):  # only the date step was held, or the burst is answered
+        going_on = for_staff and held.get("reply") and conversation.is_collecting() and not _taken_up(conversation)
+        if going_on or _ready_for_staff(conversation):  # "¿Y la factura de octubre?" + "También quiero lavar una alfombra"
+            _ask_now(channel, conversation, "", after_photo=held["photo"])
         return
     if held.get("file") and not conversation.services and not conversation.has_request_with_staff():
         _send_reply(channel, conversation, _greeted(greeting, _FILE_MESSAGE))  # we don't know what they need
         return
     if held.get("go_ahead"):  # "Una consulta": "Dígame." - nothing asked over it
-        _send_reply(channel, conversation, aftercare.go_ahead(greeting), aftercare.OFFERED)
+        waits = held.get("waits")
+        if waits:  # "¿Hola?" - nobody has written to them yet
+            _say_for_staff(channel, conversation, greeting=greeting, **waits)
+        else:
+            _send_reply(channel, conversation, aftercare.go_ahead(greeting), aftercare.OFFERED)
+        return
+    if held.get("answer") and not held["force"]:
+        said, courtesy = held["answer"]
+        if said not in conversation.last_reply:
+            _send_reply(channel, conversation, _greeted(greeting, said), courtesy)
         return
     if conversation.is_with_staff():
         if held["photo"]:
@@ -1329,24 +1978,38 @@ def _say_held(channel: Channel, conversation: Conversation, held: dict) -> None:
             if body:
                 _send_reply(channel, conversation, body, courtesy)
         return
-    if not conversation.is_collecting():
+    if not conversation.is_collecting() or _staffs(conversation):
         _say_courtesy(channel, conversation, held, greeting)
         return  # or the request ended meanwhile (no service in their town - they were told)
     mismatch = photo_mismatch(conversation) if held["photo"] else None
-    opener = held["opener"] or (_THANKS_OPENER if held["photo"] else "")
+    opener = held["opener"]
+    if held["photo"] and (opener in ("", greeting, _NOTED_OPENER) or _enough_in(opener)):  # "Hola, en Toledo" + [foto]
+        opener = lines(greeting, _THANKS_OPENER)
     if mismatch:  # "¡Gracias! Parece que nos ha enviado una foto de un sofá, pero ..."
         opener = lines(greeting, f"{_THANKS_OPENER} {mismatch}")
     elif held.get("file"):  # "Disculpe, en este momento no puedo abrir el archivo." and what we still need
         opener = lines(greeting, _FILE_OPENER)
     full = bool(mismatch) or (held.get("full", False) and not _crossed(conversation))
     _ask_now(channel, conversation, opener, force=held["force"] or bool(mismatch), after_photo=held["photo"],
-             full=full, reminder=held.get("reminder", False), unanswered=bool(held.get("unanswered")))
+             full=full, reminder=held.get("reminder", False), unanswered=bool(held.get("unanswered")), price=held.get("price", False),
+             back=held.get("back", False))
+
+
+def _send_on_if_ready(channel: Channel, conversation: Conversation) -> None:
+    """Their question has been answered, and what they told with it was the last thing missing ("Sin manchas ni
+    orines. ¿Cuánto tardáis?"): the request goes to staff once they stop writing (_say_held)."""
+    if not _ready_for_staff(conversation):
+        return
+    if settings.reply_wait_seconds > 0:
+        _held_for(channel, conversation)
+    else:
+        _ask_now(channel, conversation, "")
 
 
 def _ready_for_staff(conversation: Conversation) -> bool:
     """Something in what's being collected only has to go to staff: everything we asked for is
     in, or there's work for a specialist (services.OTHER)."""
-    return conversation.is_collecting() and bool(conversation.services) and (
+    return conversation.is_collecting() and not _staffs(conversation) and bool(conversation.services) and (
         next_question(conversation) is None or bool(handed_over(conversation)))
 
 
@@ -1365,7 +2028,7 @@ def _say_courtesy(channel: Channel, conversation: Conversation, held: dict, gree
 
 def _ask_now(channel: Channel, conversation: Conversation, opener: str, force: bool = False,
              after_photo: bool = False, full: bool = False, reminder: bool = False,
-             unanswered: bool = False) -> None:
+             unanswered: bool = False, price: bool = False, back: bool = False) -> None:
     """Ask for whatever's still missing, or close the intake once nothing is - never what
     the customer has just read (_lines_to_send): with nothing new to ask, the opener alone
     ("¡Gracias!" for a photo, "Buenas tardes" for a greeting) or, when they told us
@@ -1374,23 +2037,30 @@ def _ask_now(channel: Channel, conversation: Conversation, opener: str, force: b
     again (their photo shows another item: the right one is asked for).
     `reminder`: an "ok" a while after our question - what's still missing that it didn't
     have ("Quedamos a la espera de la foto..."), nothing else. Asked twice and still
-    `unanswered`: the request goes to staff as it is, what's missing noted on the card -
-    not asked a third time, and not left waiting for an answer that isn't coming.
+    `unanswered` - or all the rest told, and only whether it's the city or a town left, or they've written something else and
+    no photo is on its way ("Es la etiqueta, para que vean el material") -: the request
+    goes to staff as it is, what's missing noted on the card - not asked a third time, and not left
+    waiting for an answer that isn't coming. `price`: they ask what it will cost, with what we've asked for still to come -
+    what's missing that they haven't just read, else that they'll have the price as soon as they tell us; asked enough
+    already, it goes to staff too. `back` after a while (_BACK_AFTER_SECONDS), what's still open is asked again, all of it: what we
+    asked is far up the chat - "En cuanto nos lo diga..." to "sigo interesada en el presupuesto" nine days on said nothing.
     Work for a specialist asked for along with something the bot does handle ("un sofá y las
     ventanas") goes to staff now (_hand_over): the reply says so after the question."""
     if _declined_area(channel, conversation, _greeting_in(opener)):
         return
     pending = next_question(conversation)
     if pending is None:  # "Buenas noches" + "Mañana": the closing message is greeted too
-        _complete_intake(channel, conversation, after_photo=after_photo, greeting=_greeting_in(opener))
+        _complete_intake(channel, conversation, after_photo=after_photo, greeting=_greeting_in(opener), enough=_enough_in(opener))
         return
     to_specialist = bool(handed_over(conversation))
     if to_specialist:
         _hand_over(channel, conversation)
     question, asking = pending
     crossed = _crossed(conversation) and not after_photo
-    to_send = question.split("\n") if full else _lines_to_send(
-        conversation, question, crossed, (force or reminder) and not to_specialist, reminder=reminder and not force)
+    back = back and (force or after_photo)
+    to_send = question.split("\n") if full or back else _lines_to_send(
+        conversation, question, crossed, (force or reminder) and not to_specialist, reminder=reminder and not force,
+        after_photo=after_photo)
     record_asked(conversation, question, asking, sent=bool(to_send))
     if not to_send:
         if to_specialist:
@@ -1398,12 +2068,16 @@ def _ask_now(channel: Channel, conversation: Conversation, opener: str, force: b
             return
         if crossed or not (force or opener):
             return
-        if unanswered and all(conversation.line_counts.get(_line_key(line), 0) >= 2 for line in question.split("\n")):
+        if (unanswered or price or question == TOWN_QUESTION or (force and not reminder and not awaits_photo(conversation))) and all(
+                conversation.line_counts.get(_line_key(line), 0) >= (1 if price and _line_key(line) == _WAITING_KEY else 2)
+                for line in question.split("\n")):
             logger.info("[%s] %s: asked twice, still not answered - to staff as it is", channel.id, conversation.phone)
-            _complete_intake(channel, conversation, greeting=_greeting_in(opener),
+            _complete_intake(channel, conversation, after_photo=after_photo, greeting=_greeting_in(opener),
                              unanswered=unanswered_details(conversation))
             return
-        said = lines(opener) if opener else _NOTED_OPENER
+        # not said again: it counts - and, asked for the price, all of it: they've been told it depends on that
+        _count_sent(conversation, [line for line in question.split("\n") if price or _line_key(line) == _WAITING_KEY])
+        said = lines(opener, _PRICE_ONCE_TOLD) if price else lines(opener) if opener else _NOTED_OPENER
         _send_reply(channel, conversation, said.rstrip(",") if is_greeting(said) and "\n" not in said else said)
         return
     _count_sent(conversation, to_send)
@@ -1421,7 +2095,7 @@ def _line_key(line: str) -> str:
 
 
 def _lines_to_send(conversation: Conversation, question: str, crossed: bool = False,
-                   acknowledging: bool = True, reminder: bool = False) -> list:
+                   acknowledging: bool = True, reminder: bool = False, after_photo: bool = False) -> list:
     """The lines of the pending question to send now - never what the customer has just
     read in our last message ("ha repetido eso dos veces", client 2026-11-25). A line not
     asked yet is asked; one asked before only once nothing new is left to ask, if our last
@@ -1429,23 +2103,35 @@ def _lines_to_send(conversation: Conversation, question: str, crossed: bool = Fa
     from there. A message that crossed our last one gets only what's new because of it.
     "Quedamos a la espera de la foto" right after "¿Nos podría mandar una foto...?" only
     as the reply to something they told us (`acknowledging`: "Depende del precio" ->
-    "De acuerdo. / Quedamos a la espera..."), not on its own."""
-    pending = [line for line in question.split("\n") if line.strip()]
+    "De acuerdo. / Quedamos a la espera..."), not on its own - and once, while none has come:
+    said to every message, also with their photos there, it was "requesting and requesting"
+    (2026-12-10). `reminder`: that line at most. `after_photo`: asked for a photo and something else - or waiting for it -,
+    they've answered with the photo - the rest is asked again: "¡Gracias!" alone left them waiting for us, and us for them."""
     shown = {_line_key(line) for line in conversation.last_reply.split("\n")}
+    pending = [line for line in question.split("\n")
+               if line.strip() and not asked_in_other_words(conversation, _line_key(line), shown)]
+    counts = conversation.line_counts
+    if conversation.photos or counts.get(_WAITING_KEY):
+        pending = [line for line in pending if _line_key(line) != _WAITING_KEY]
     if (crossed or not acknowledging) and any("foto" in line and "?" in line for line in shown):
         shown.add(_WAITING_KEY)
-    counts = conversation.line_counts
+    if after_photo and any(line == _WAITING_KEY or ("foto" in line and "?" in line) for line in shown):
+        return [line for line in pending if counts.get(_line_key(line), 0) < 2]
     fresh = [line for line in pending if not counts.get(_line_key(line)) and _line_key(line) not in shown]
-    if fresh or crossed:
+    if fresh or crossed or reminder:
         return fresh
-    again = [line for line in pending if _line_key(line) not in shown and counts.get(_line_key(line), 0) < 2]
-    return [line for line in again if _line_key(line) == _WAITING_KEY] if reminder else again
+    return [line for line in pending if _line_key(line) not in shown and counts.get(_line_key(line), 0) < 2]
 
 
 def _count_sent(conversation: Conversation, sent_lines: list) -> None:
     for line in sent_lines:
         key = _line_key(line)
         conversation.line_counts[key] = conversation.line_counts.get(key, 0) + 1
+
+
+def _enough_in(opener: str) -> str:
+    """"Con esas fotos es suficiente, disculpe.", if that's what the reply opens with."""
+    return next((line for line in opener.split("\n") if line in ENOUGH_PHOTOS.values()), "")
 
 
 def _same_question(a: str, b: str) -> bool:
@@ -1490,13 +2176,14 @@ def _hand_over(channel: Channel, conversation: Conversation) -> None:
 
 
 def _complete_intake(channel: Channel, conversation: Conversation, after_photo: bool = False,
-                     tell_customer: bool = True, greeting: str = "", unanswered: tuple = ()) -> None:
+                     tell_customer: bool = True, greeting: str = "", unanswered: tuple = (), enough: str = "") -> None:
     """Everything needed to quote is in: the request goes to staff - the client's process:
     "el propietario revisa, ajusta y aprueba la estimación antes de enviarla". The price,
     the customer's answer and the appointment are staff's; the bot keeps answering the
     customer's other questions meanwhile (app/aftercare.py). An item added while staff
     had the request goes into that same request, and they're told again. No closing
-    message when staff are the ones talking to the customer (`tell_customer`). Work the bot
+    message when staff are the ones talking to the customer (`tell_customer`). `enough`: what the
+    closing opens with, for one who asks whether more photos are needed. Work the bot
     doesn't handle closes in the client's words for it: a specialist will talk to them."""
     to_specialist, only_that = bool(handed_over(conversation)), not asked_about(conversation)
     record = quote.build(conversation, unanswered)
@@ -1506,6 +2193,7 @@ def _complete_intake(channel: Channel, conversation: Conversation, after_photo: 
         conversation.requests[-1] = record
     else:
         conversation.requests = (conversation.requests + [record])[-10:]
+        record["process_info_sent"] = list(conversation.told_before)  # in the earlier chat it goes on from
     if conversation.pending_price:  # staff gave its price before it was complete
         pending = conversation.pending_price
         budget.record_price(record, pending, pending.get("text") or "")
@@ -1526,6 +2214,8 @@ def _complete_intake(channel: Channel, conversation: Conversation, after_photo: 
             closing = "Gracias por la foto." if after_photo else "Muchas gracias."
         else:
             closing = INTAKE_RECEIVED_AFTER_PHOTO if after_photo else INTAKE_RECEIVED_MESSAGE
+        if enough:
+            closing = lines(enough, METHOD_INTRO if _process_info_due(record) else "" if priced else METHOD_OUTRO)
         _send_reply(channel, conversation, _greeted(greeting, closing))
         _send_process_info(channel, conversation, record)
         if to_specialist:
@@ -1569,19 +2259,55 @@ def _greet(channel: Channel, conversation: Conversation, text: str = "") -> None
     the reply to that). Everything in already: the request goes to staff. A customer we
     know (app/returning.py) - an earlier request, staff have written to them, a client in
     Odoo - is coming back: "Dígame.", not "¿Qué desea lavar?" - what they want comes next
-    ("Sí, quiero el servicio": the date step, not the intake again). The same to someone who
-    wrote looking for work (app/jobs.py)."""
+    ("Sí, quiero el servicio": the date step, not the intake again). The same to one whose request
+    or intake staff have taken up by hand, or whose request staff have and greets us an hour on or
+    later - they're coming back to it, not going on - and to someone who wrote looking for work
+    (app/jobs.py). When it's our turn to answer them (_left_waiting), that's what they come for:
+    "Disculpe la espera. En breve un comercial se pondrá en contacto con usted.", and staff are told."""
+    opener = greeting_opener(text) if re.search(r"\w", text) else ""  # "???"
+    back = _staffs(conversation) or (conversation.is_with_staff()
+                                     and _current[conversation.phone]["quiet"] >= _BACK_AFTER_SECONDS)
+    if back or (conversation.stage == "idle" and (returning.known(conversation) or _talked_before(conversation)
+                                                  or jobs.looking(conversation))):
+        _hold(channel, conversation, opener, go_ahead=text, waits=_left_waiting(conversation, text))
+        return
+    if conversation.is_with_staff() and calls(text):  # "¿Hola?" minutes after sending it
+        unpriced = bool(conversation.requests) and _awaits_price(conversation.requests[-1])
+        _for_staff(channel, conversation, line=aftercare.WITH_STAFF if unpriced else aftercare.CONTACT)
+        return
     if conversation.is_with_staff():
         offered = conversation.last_courtesy == aftercare.OFFERED  # asked already: the greeting only
         _hold(channel, conversation, greeting_opener(text),
               fallback=("" if offered else aftercare.ANYTHING_ELSE, aftercare.OFFERED))
         return
-    if not conversation.is_collecting() and (returning.known(conversation) or jobs.looking(conversation)):
-        _hold(channel, conversation, greeting_opener(text), go_ahead=True)
-        return
     if not conversation.is_collecting():
         conversation.start_intake()
-    _ask_next(channel, conversation, greeting_opener(text), force=True)
+    _ask_next(channel, conversation, opener, force=bool(opener))
+
+
+def _awaits_price(request: dict) -> bool:
+    """Staff have it to price - and not what they talked about before, nor a specialist's work, whose price isn't here."""
+    return not (budget.price_given(request) or quote.is_from_chat(request) or quote.is_specialists(request))
+
+
+def _left_waiting(conversation: Conversation, text: str) -> Optional[dict]:
+    """It's our turn to answer a customer who only greets us: staff have their request and haven't written to
+    them, they've been told someone will and nobody has, what they last wrote wasn't answered, or staff
+    said they'd tell them something (history.Chat.waits). In a chat staff have going on with them, "¿Hola?"
+    says it by itself. What _say_for_staff needs - None when they aren't waiting."""
+    chat, now = _current[conversation.phone].get("chat"), time.time()
+    said_at = _waiting(conversation).get("said_at")
+    waiting = {"texts": [text], "chat": chat if chat is not None and chat.earlier() else None, "late": True}
+    if said_at:
+        return waiting if now - said_at >= _SAID_LATELY_SECONDS or calls(text) else None
+    if conversation.is_with_staff() and not _staffs(conversation):
+        return waiting if conversation.requests and not budget.price_given(conversation.requests[-1]) else None
+    turns = _waits(conversation, chat)
+    if turns:
+        before = [history.in_words(t, private=False) if t.who == history.CUSTOMER
+                  else f"(le dijimos: {history.in_words(t, private=False)})" for t in turns[-3:]]
+        return {**waiting, "texts": before + [text]}
+    return {**waiting, "late": False} if calls(text) and chat is not None and chat.with_person() else None
 
 
 def _nudge(channel: Channel, conversation: Conversation, greeting: str = "") -> None:
@@ -1622,6 +2348,8 @@ async def _read(conversation: Conversation, text: str) -> Extraction:
     else:
         extraction = read_locally(text, conversation)
         extraction.job = jobs.says_so(text, _looking_for_work(conversation))
+        extraction.photo_promised = promises_photo(text)
+        extraction.gives_up = budget.read_answer_locally(text) == budget.REJECTED and not services.detect_services(text)
     read_town_answer(conversation, text, extraction)  # "en la ciudad" / "en un pueblo"
     settle_other_work(conversation, extraction, text)  # "¿limpian ventanas?" - not the windows of an end-of-works cleaning
     other = extraction.services.get(services.OTHER, {}).get("what") or ""
@@ -1631,6 +2359,11 @@ async def _read(conversation: Conversation, text: str) -> Extraction:
         if conversation.block(key) is None:
             extraction.services.pop(key, None)
     extraction.declined = extraction.declined or services.declined(text)  # "no quiero limpiar el colchón"
+    quoted = (_current.get(conversation.phone) or {}).get("quoted") or set()  # staff have priced those: theirs already
+    if set(services.detect_services(text) or extraction.services) - quoted:
+        specialists |= quoted
+        for key in quoted:
+            extraction.services.pop(key, None)
     for key in services.detect_services(text):
         if key in pest_places or key in extraction.declined or key in specialists:
             continue
@@ -1691,36 +2424,80 @@ async def _start_intake(channel: Channel, conversation: Conversation, text: str,
     apply_extraction(conversation, extraction)
     _remember_topic(conversation)
     problem = any(services.get(b.service).human_review for b in conversation.open_blocks())
-    _ask_next(channel, conversation, _opener(text, problem=problem))
+    opener = _opener(text, problem=problem)
+    if extraction.asks_service or extraction.asks_area and _goes_to(extraction, [b.service for b in conversation.open_blocks()]):
+        opener = lines(hello_back(text), _YES)  # "¿Estáis en Sevilla? ¿Qué precio tiene una alfombra?", "¿Limpiáis sofás?"
+    _ask_next(channel, conversation, opener)
     return True
 
 
 async def _handle_intake_reply(channel: Channel, conversation: Conversation, text: str,
                                requested: bool = False) -> bool:
     """Record what a reply tells us and ask for whatever's still missing.
-    False if it's really a question for the FAQ to answer."""
+    False if it asks something for the FAQ to answer - what it tells besides is recorded all the same ("Estoy en
+    Coín. ¿Cuánto tarda en secarse?").
+    A photo is asked for, and once more if the one they send doesn't show enough (intake.photo_need):
+    - "Aquí están las fotos": nothing is said until they're here; "En un ratito la mando": "De
+      acuerdo.", and it's waited for;
+    - asked for another, whatever else they write - "La tengo enrollada, esa es de cuando la compré" -
+      means those they've sent are what there is: the request goes on with them, staff judge;
+    - "¿Más fotos?": "Con esas fotos es suficiente, disculpe." - also when they ask it by themselves;
+    - "¿La mando por aquí?": "Por aquí mismo, gracias."
+    The client (2026-12-10), on two customers asked for photos over and over: one answered "ok, déjelo"."""
     new_services = [key for key in services.detect_services(text) if conversation.block(key) is None]
-    # "¿y cuánto costaría un colchón?" adds the colchón - so does a question about one no FAQ answers, or asking for
-    # work for a specialist (`requested`)
-    quote = requested or (bool(new_services) and asks_for_quote(text))
-    if not quote and ("?" in text or (new_services and not looks_like_order_intent(text))):
-        return False
+    if_we_do = await _asks_if_we_do(conversation, text)
+    # "¿y cuánto costaría un colchón?", "¿también limpiáis sillas?" add it - so does a question about one no FAQ answers, or
+    # asking for work for a specialist (`requested`)
+    quote = requested or if_we_do or (bool(new_services) and asks_for_quote(text))
+    awaited, asked_again = awaits_photo(conversation), photo_asked_again(conversation)
+    enough = asks_if_enough(conversation, text) or (
+        "?" in text and bool(conversation.photos) and (await _first_look(conversation, text)).photo_sent)
+    sent_before = enough or (awaited and (says_photo_sent(text) or await _quotes_photo(channel, conversation, text)
+                                          or (await _first_look(conversation, text)).photo_sent))
+    where_to_send = not enough and asks_where_to_send(conversation, text)
+    asks = "?" in text or (bool(new_services) and not await _asks_for_it(conversation, text))
 
     extraction = await _read(conversation, text)
-    question = extraction.question and not quote
+    if extraction.gives_up and not quote and not asks:
+        _give_up(channel, conversation, text)
+        return True
+    # about the photo: "No tengo foto, ¿me podéis dar precio igual?", "¿Se la puedo mandar esta noche?"
+    about_photo = sent_before or where_to_send or (awaited and (
+        extraction.no_photo or says_no_photo(text) or (bool(extraction.photo_promised) and only_asks(text))))
+    question = (asks or extraction.question) and not quote and not about_photo
     services_before = len(conversation.services)
     waiting_for = next_question(conversation)
-    changed = apply_extraction(conversation, extraction, add_services=not question)
-    if question:
-        return False
+    if question and (wants_it(text) or (says_one_more(text) and asks_for_quote(text)) or (not conversation.services and speaks_of_own(text))):
+        # "Buenas tardes" + "Necesito limpiar varias alfombras y quisiera saber si...", "¿Y otra de 1x2 cuánto sería?": theirs, and a question
+        changed = apply_extraction(conversation, only_missing(conversation, extraction, adds=True))
+        _remember_topic(conversation)
+    else:
+        changed = apply_extraction(conversation, extraction, add_services=not question)
     if says_dont_know(text):  # "No lo sé" to "¿Cuántos metros...?": not asked again, staff judge it
-        changed = bool(mark_unknown(conversation)) or changed
+        changed = bool(mark_unknown(conversation, text, answered=changed)) or changed
+    if question:
+        if awaited and extraction.photo_promised == NOW:  # "Ahora se la mando. ¿Cuánto tarda en secarse?"
+            conversation.line_counts.setdefault(_WAITING_KEY, 1)
+        return False
     # "No puedo mandaros fotos": to staff without it - "De acuerdo." and what's still needed, else that
     # the quote follows (client, 2026-12-08: "Tendría que contestar que en breve se le dará su presupuesto")
     no_photo = _no_photo(conversation, text, extraction)
+    promised = extraction.photo_promised if awaited and not (sent_before or no_photo or where_to_send) else None
+    if sent_before and not no_photo:
+        if awaited:
+            await _photo_sent_before(channel, conversation)
+        no_photo = True  # not asked for again either
+    elif asked_again and not (no_photo or promised or where_to_send or is_acknowledgement(text)):
+        no_photo = bool(mark_no_photo(conversation, asked_again=True))
     changed = no_photo or changed
 
     _remember_topic(conversation)
+    if promised == NOW:
+        conversation.line_counts.setdefault(_WAITING_KEY, 1)  # no reminder of what's on its way
+        if not changed:
+            if hello_back(text):
+                _keep_greeting(channel, conversation, text)
+            return True
     if not changed and is_acknowledgement(text):
         _nudge(channel, conversation, hello_back(text))  # "vale", "ok": at most a nudge
         return True
@@ -1732,16 +2509,64 @@ async def _handle_intake_reply(channel: Channel, conversation: Conversation, tex
     # what isn't the answer ("Depende del precio" went unanswered, client feedback 2026-11-21):
     # "De acuerdo." and what we still need. Never the FAQ's "no le he entendido"
     still = next_question(conversation)
-    unanswered = bool(waiting_for and still and waiting_for[0] == still[0])  # none of what we asked
-    opener = _opener(text, item_answer=item_answer, problem=problem) or (_NOTED_OPENER if unanswered or no_photo else "")
-    _hold(channel, conversation, opener, force=True, unanswered=unanswered)
+    unanswered = bool(waiting_for and still and waiting_for[0] == still[0]) and not promised  # none of what we asked
+    price = unanswered and asks_for_quote(text)  # "Solo quiero saber el precio"
+    opener = _opener(text, item_answer=item_answer, problem=problem) or (
+        _NOTED_OPENER if (unanswered and not price) or no_photo or promised else "")
+    if if_we_do:  # "¿También limpiáis las sillas?"
+        opener, unanswered = lines(hello_back(text), _YES), False
+    elif enough:  # "¿Más fotos?"
+        opener = lines(hello_back(text), enough_photos(conversation, sorry=asked_again))
+    elif where_to_send:  # "¿La mando por aquí?"
+        opener, unanswered = lines(hello_back(text), SEND_HERE), False
+        conversation.line_counts.setdefault(_WAITING_KEY, 1)
+    _hold(channel, conversation, opener, force=True, unanswered=unanswered, price=price)
     return True
+
+
+def _give_up(channel: Channel, conversation: Conversation, text: str) -> None:
+    """They don't want the quote any more, half-way through asking for it ("Ok, déjelo", "Ya he encontrado a
+    otro"): "Entendido, muchas gracias por consultarnos.", nothing else is asked, and staff are told - they may
+    still win them back. What they were adding to a request staff have is dropped; that one is staff's."""
+    logger.info("[%s] %s gives up half-way through: %s", channel.id, conversation.phone, text)
+    if conversation.adding_to:
+        conversation.services = [block for block in conversation.services if block.sent]
+        conversation.back_to_staff()
+        _for_staff(channel, conversation, decision=budget.REJECTED)
+    elif conversation.services or conversation.photos:
+        _for_staff(channel, conversation, decision=budget.REJECTED, left=True)
+    else:
+        conversation.stage = "idle"
+        _hold(channel, conversation, hello_back(text), answer=_answer_to(budget.REJECTED))
 
 
 def _no_photo(conversation: Conversation, text: str, extraction: Extraction) -> bool:
     """They say they can't send the photo - the AI's reading, however it's put, or the local
     words: the items still lacking one go to staff without it. True when that changed any."""
     return (extraction.no_photo or says_no_photo(text)) and bool(mark_no_photo(conversation))
+
+
+async def _quotes_photo(channel: Channel, conversation: Conversation, text: str) -> bool:
+    """Their message answers a photo they sent ("Este es el sofá", quoting it): that's the one. Not a
+    question about it ("¿Esta mancha sale?")."""
+    message = _current[conversation.phone]["message"]
+    if not message.get("context") or ("?" in text and not asks_for_quote(text)):
+        return False
+    chat = await _chat_before(channel, conversation)
+    quoted = chat.quoted(message) if chat else None
+    return quoted is not None and quoted.who == history.CUSTOMER and any(m["kind"] in _PHOTO_TYPES for m in quoted.media)
+
+
+async def _photo_sent_before(channel: Channel, conversation: Conversation) -> None:
+    """"Ya te la mandé", "Este es el sofá completo", "Este": the photo we're waiting for is one we have,
+    and it isn't asked for again ("se lo ha pedido varias veces" - the client, 2026-12-10). The ones
+    they've sent for this request are taken as they are; with none, those in the earlier chat
+    (history.Chat.photos_meant); not there either, staff get the request with that noted, to look for it."""
+    if not conversation.photos:
+        chat = await _chat_before(channel, conversation)
+        await _take_in_earlier(channel, conversation, chat.photos_meant(_current[conversation.phone]["message"]) if chat else [])
+        conversation.photo_claimed = not conversation.photos
+    mark_no_photo(conversation)
 
 
 async def _take_in_photo(channel: Channel, conversation: Conversation, message: dict,
@@ -1757,8 +2582,8 @@ async def _take_in_photo(channel: Channel, conversation: Conversation, message: 
     if caption:  # their own words - they win over what the photo shows
         extraction = await _read(conversation, caption)
         # "¿Cuánto por estas ventanas?" asks for it, as in a text of its own (_start_intake)
-        if not extraction.question or asks_for_quote(caption) or services.OTHER in extraction.services:
-            apply_extraction(conversation, extraction)
+        asks_for = not extraction.question or asks_for_quote(caption) or services.OTHER in extraction.services
+        apply_extraction(conversation, extraction, add_services=asks_for)
     if reading:
         await _read_photo(conversation, reading)
     _remember_topic(conversation)
@@ -1788,19 +2613,32 @@ async def _handle_photo(channel: Channel, conversation: Conversation, message: d
     _hold(channel, conversation, lines(hello_back(_said_in(message)), _THANKS_OPENER), force=True, photo=True)  # "Buenas noches," too
 
 
-def _start_reading_photo(channel: Channel, message: dict) -> Optional[asyncio.Task]:
+def _start_reading_photo(channel: Channel, message: dict, wanted: str = "") -> Optional[asyncio.Task]:
     """The AI starts reading a photo the moment it arrives, alongside the customer's other
     photos - not once those before it have been read: an album of four took minutes, one
-    after the other. What it shows is added in turn (_read_photo). None for anything but
-    a photo, without the AI, or with PHOTO_ANALYSIS=false."""
+    after the other. What it shows is added in turn (_read_photo). `wanted`: what they've
+    asked us to clean (_asked_for) - of the message's sender, when not given. None for anything
+    but a photo, without the AI, or with PHOTO_ANALYSIS=false."""
     if message.get("type") != "image" or not (settings.photo_analysis and ai_match.is_configured()):
         return None
-    return asyncio.create_task(_photo_reading(channel, message.get("image") or {}, _said_in(message)))
+    return asyncio.create_task(_photo_reading(channel, message.get("image") or {}, _said_in(message), message.get("from"), wanted))
 
 
-async def _photo_reading(channel: Channel, image: dict, caption: str) -> Optional[dict]:
+async def _photo_reading(channel: Channel, image: dict, caption: str, sender: Optional[str], wanted: str) -> Optional[dict]:
     downloaded = await download_media(channel, image)
-    return await ai_match.ai_read_photo(*downloaded, caption) if downloaded else None
+    if not downloaded:
+        return None
+    if not wanted and sender:  # by now what they wrote just before it ("Una alfombra") has been read
+        wanted = _asked_for(conversations.load(sender))
+    return await ai_match.ai_read_photo(*downloaded, caption, wanted)
+
+
+def _asked_for(conversation: Conversation) -> str:
+    """What they've said they want cleaned, for the AI to know what a close-up is of: "una alfombra, un sofá"."""
+    if conversation.stage == "idle":
+        return ""
+    return ", ".join(services.get(b.service).a_label for b in conversation.services
+                     if b.service != services.OTHER and not b.named_by_photo)
 
 
 async def _read_photo(conversation: Conversation, reading: asyncio.Task) -> None:
@@ -1872,7 +2710,7 @@ async def _note_while_paused(channel: Channel, conversation: Conversation, messa
     kind = message.get("type")
     if kind == "text":
         text = message["text"]["body"].strip()
-        if is_greeting_like(text, _GREETING_TRIGGERS):
+        if only_greets(text):
             if not conversation.is_collecting():
                 _keep_greeting(channel, conversation, text)
             return
@@ -1890,8 +2728,7 @@ async def _note_while_paused(channel: Channel, conversation: Conversation, messa
                 return
         elif conversation.is_collecting():
             extraction = await _read(conversation, text)
-            if extraction.question:
-                return
+            extraction = only_missing(conversation, extraction, adds=wants_it(text)) if extraction.question else extraction
         else:
             return
         apply_extraction(conversation, extraction)

@@ -66,8 +66,8 @@ settings = Settings(
     odoo_db=os.getenv("ODOO_DB") or None,  # sr-cleaner
     odoo_api_key=os.getenv("ODOO_API_KEY") or None,  # Preferencias -> Seguridad de la cuenta -> Nueva clave API
     odoo_review_user=os.getenv("ODOO_REVIEW_USER") or None,  # login of who gets "Revisar presupuesto"
-    # a number answered through Odoo (app/odoo_channel.py): how often its new messages are read,
-    # and how recently staff must have written to a customer the bot hasn't served for it to stay out
+    # a number answered through Odoo (app/odoo_channel.py): how often its new messages are read. And, on any
+    # number, how long after staff's last message a conversation is still going on with them (app/history.py)
     odoo_poll_seconds=float(os.getenv("ODOO_POLL_SECONDS", "3")),
     odoo_staff_chat_days=float(os.getenv("ODOO_STAFF_CHAT_DAYS", "7")),
     webhook_shared_secret=os.getenv("WEBHOOK_SHARED_SECRET") or None,

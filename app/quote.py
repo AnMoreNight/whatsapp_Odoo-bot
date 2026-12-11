@@ -54,11 +54,17 @@ def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
             # asked again after a photo of something else, and still not sent: staff judge it
             review.append(f"{service.label}: ninguna foto lo muestra - ver las fotos en el chat")
         photo_keys = {k for k, d in service.details.items() if d.type == "photo"}
-        unknown = [service.details[k].label for k in block.unknown if k not in block.values and k not in photo_keys]
+        unknown = [service.details[k].label for k in block.unknown if k not in block.values and k not in photo_keys
+                   and not any(note.startswith(service.details[k].label + ":") for note in block.notes)]  # "de matrimonio": noted
         if unknown:  # "No lo sé": staff judge it from the photo or the visit
             review.append(f"{service.label}: {', '.join(unknown)} - el cliente no lo sabe")
         if photo_keys & set(block.unknown) and not conversation.photos:
-            review.append(f"{service.label}: sin foto - el cliente no puede enviarla")
+            review.append(f"{service.label}: sin foto - " + ("dice que ya la envió: buscarla en el chat" if conversation.photo_claimed
+                                                             else "el cliente no puede enviarla"))
+        if block.several and not isinstance(block.values.get("quantity"), int):
+            review.append(f"{service.label}: son {'varios' if service.masculine else 'varias'}, no ha dicho {'cuántos' if service.masculine else 'cuántas'}")
+        if not block.sent and intake.went_without_photo(conversation, block):  # a rug whose material they've told
+            review.append(f"{service.label}: sin foto - no la ha enviado")
         shortfall = intake.photo_shortfall(conversation, block) if not block.sent else None
         if shortfall:  # asked again and still not as asked, or they can't send more: "las fotos muestran 1 de 2"
             review.append(f"{service.label}: {shortfall}")
@@ -70,7 +76,7 @@ def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
             "from_photo": [service.details[k].label for k in block.from_photo],
             "summary": services.summary(service.key, block.values, block.from_photo),  # as the card shows it
             "named_by_photo": block.named_by_photo,
-            "notes": block.notes,
+            "notes": [*filter(None, [intake.pieces_note(block)]), *block.notes],
         })
     review.extend(_photo_disagreements(conversation))
     if unanswered:  # asked twice, never answered: the request came without it
@@ -126,24 +132,31 @@ def place_given(request: dict, conversation: Conversation) -> None:
 
 
 CHAT_ORIGIN = "chat"
-CHAT_REVIEW = "vuelve por lo que habló antes con ustedes en el chat (el bot no tiene esa conversación) - ver el chat"
 
 
-def from_chat(conversation: Conversation, text: str) -> dict:
+def from_chat(conversation: Conversation, text: str, seen: Optional[dict] = None) -> dict:
     """The request of a customer coming back to a job they talked about with staff before -
-    by hand, or before the bot was there - and now want done ("Sí, quiero el servicio"):
-    what the bot didn't collect is in the chat (app/returning.py). Built like any other -
-    the items their message names, if any, the place we know of them - so the date step,
-    staff's notice and Odoo take it as they take the rest; origin "chat"."""
+    by hand, or before the bot was there - and now want done ("Sí, quiero el servicio"). Built
+    like any other - what they said they wanted cleaned, then or now, the place we know of them -
+    so the date step, staff's notice and Odoo take it as they take the rest; origin "chat".
+    `seen`: what that chat has, when it could be read (history.Chat.seen): {"when": "el 8 de
+    septiembre", "photos": 2, "photos_when": "el 7 de septiembre"} - None when what they talked
+    about is only in staff's chat."""
     record = build(conversation)
-    record["origin"] = CHAT_ORIGIN
-    record["human_review"] = [CHAT_REVIEW] + record["human_review"]
+    record["origin"], record["chat"] = CHAT_ORIGIN, seen
+    record["human_review"] = [_chat_review(record)] + record["human_review"]
     record["first_message"] = text.strip()[:500]
     return record
 
 
 def is_from_chat(request: dict) -> bool:
     return request.get("origin") == CHAT_ORIGIN
+
+
+def _chat_review(request: dict) -> str:
+    if request.get("chat"):
+        return f"vuelve por lo que habló con ustedes {request['chat']['when']} - ver el chat"
+    return "vuelve por lo que habló antes con ustedes en el chat (el bot no tiene esa conversación) - ver el chat"
 
 
 def is_specialists(request: dict) -> bool:
@@ -180,8 +193,8 @@ def amend(previous: dict, added: dict, adding_since: Optional[float] = None) -> 
     repriced = any(b["service"] not in known | {services.OTHER} for b in added["services"]) \
         and previous["status"] != "pending_price_review" and not priced_since
     if is_from_chat(previous):  # what they talked about before is still in the chat
-        added = {**added, "origin": CHAT_ORIGIN, "first_message": previous.get("first_message"),
-                 "human_review": [CHAT_REVIEW] + added["human_review"]}
+        added = {**added, "origin": CHAT_ORIGIN, "chat": previous.get("chat"), "first_message": previous.get("first_message"),
+                 "human_review": [_chat_review(previous)] + added["human_review"]}
     return {
         **added,
         "id": previous["id"],
@@ -194,7 +207,7 @@ def amend(previous: dict, added: dict, adding_since: Optional[float] = None) -> 
                   "suggested_max": added["price"]["suggested_max"]},
         "customer_response": dict(added["customer_response"]) if repriced else previous["customer_response"],
         "appointment": previous["appointment"],
-        **{key: previous[key] for key in ("when_asked", "date_requested", "closed_by_staff", "date_by_staff")
+        **{key: previous[key] for key in ("when_at", "when_asked", "date_requested", "closed_by_staff", "date_by_staff")
            if previous.get(key)},
         "added": new_items,
         "process_info_sent": list(previous.get("process_info_sent", [])),  # the process message isn't sent twice
@@ -310,18 +323,22 @@ def card_fields(request: dict) -> List[Tuple[str, str, List[str]]]:
     added = request.get("added")
     # what needs a decision (where it is, what was added) before what the photo should confirm -
     # the template has room for the first few only
-    check = ([f"el cliente ha añadido {', '.join(added)} a la solicitud que ya tenían"] if added else [])         + request["human_review"] + estimate["to_check"]
+    check = [f"el cliente ha añadido {', '.join(added)} a la solicitud que ya tenían"] if added else []
+    check += request["human_review"] + estimate["to_check"]
     photos = f"{request['photos']} recibida(s)" + (", en el chat" if request["photos"] else "")
     if chat:  # what they talked about before is in the chat, not here: no details, photos or estimate
         items = items or ["lo que hablaron antes en el chat"]
-        photos = "las del chat, si las mandó" if not request["photos"] else photos
+        before = request.get("chat") or {}
+        if not request["photos"]:
+            photos = f"{before['photos']} en el chat, {before.get('photos_when')}" if before.get("photos") else \
+                "ninguna en el chat" if before.get("photos") == 0 else "las del chat, si las mandó"
         if not added:  # an item added since was collected as usual: its estimate counts
             price, priced = "no calculado - lo hablaron en el chat", []
     if request.get("files"):  # not photos: the bot didn't open them
         photos += f"; sin abrir, en el chat: {', '.join(request['files'])}"
     return [
         ("Cliente", f"{customer['name'] or '-'} (+{customer['phone']})", []),
-        ("Ciudad", f"{where} - {_tariff(zone)}{address}", []),
+        ("Ciudad", (f"{where} - {_tariff(zone)}" if where != "-" else where) + address, []),
         ("Qué desea lavar", "", items),
         ("Para cuándo", request["when_needed"] or "-", []),
         ("Fotos", photos, readings),
