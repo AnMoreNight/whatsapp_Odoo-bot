@@ -38,7 +38,7 @@ logger = logging.getLogger("faq-bot")
 _MADRID = ZoneInfo("Europe/Madrid")
 _READ_SECONDS = 8  # the customer's reply doesn't wait longer for Odoo
 _LIMIT = 80  # messages read back, the latest
-_OCCASION_SECONDS = 6 * 3600  # they wrote longer ago than this: another occasion, not the one going on
+OCCASION_SECONDS = 6 * 3600  # they wrote longer ago than this: another occasion, not the one going on
 _APART_SECONDS = 30 * 86400  # a silence this long separates one job they talked about from the next
 _TOGETHER_SECONDS = 3600  # messages of ours this close together are one thing we told them
 _JUST_NOW_SECONDS = 15 * 60  # written since then, they aren't waiting yet
@@ -68,7 +68,7 @@ class Chat:
     def earlier(self) -> bool:
         """They've talked with us before: staff have written to them by hand, they wrote on another
         occasion - not just what they and the bot are saying now -, or nobody answered them then."""
-        since = time.time() - _OCCASION_SECONDS
+        since = time.time() - OCCASION_SECONDS
         return any(t.who == STAFF or (t.who == CUSTOMER and t.at < since) for t in self.turns) or self.ignored()
 
     def ignored(self) -> bool:
@@ -139,7 +139,7 @@ class Chat:
             else:
                 split.append([turn])
         last = next((i for i in range(len(split) - 2, -1, -1) if any(map(_says_something, split[i]))), None)
-        if last is not None and time.time() - split[-1][0].at < _OCCASION_SECONDS and _goes_with(split[-1], split[last]):
+        if last is not None and time.time() - split[-1][0].at < OCCASION_SECONDS and _goes_with(split[-1], split[last]):
             split[last:] = [[t for job in split[last:] for t in job]]
         return split
 
@@ -178,7 +178,7 @@ class Chat:
         """What staff find in it of that job, for the card (quote.from_chat): {"when": the last day it was
         talked about before now, "photos": how many - None when there may be more than we have -,
         "photos_when"}. None with nothing to read."""
-        job, since, photos = self.latest(), time.time() - _OCCASION_SECONDS, self.photos()
+        job, since, photos = self.latest(), time.time() - OCCASION_SECONDS, self.photos()
         if not job:
             return None
         talked = [t.at for t in job if t.who == STAFF or t.at < since] or [job[-1].at]

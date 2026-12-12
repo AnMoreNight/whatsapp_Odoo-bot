@@ -107,6 +107,8 @@ class Conversation:
     photo_asked: List[str] = field(default_factory=list)  # this intake: the items whose photo staff had just asked them for by hand
     place_from: Optional[str] = None  # this intake's place is what we knew (KNOWN_FROM_*), not asked again - None once they say one
     job_seeker_at: Optional[float] = None  # when they last wrote looking for work with us, not for a cleaning (app/jobs.py)
+    cv_asked_at: Optional[float] = None  # when we last told them where to send their CV (app/jobs.py reply) - once a day
+    answers_given: Dict[str, float] = field(default_factory=dict)  # FAQ answers sent them (app/main.py _remember_answer): key -> when
     files: List[dict] = field(default_factory=list)  # files that aren't photos (a PDF): {"name", "at"} - named on the card, staff open them
     updated: float = field(default_factory=time.time)
 

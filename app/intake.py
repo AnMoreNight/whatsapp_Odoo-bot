@@ -458,6 +458,33 @@ def only_greets(text: str) -> bool:
         rest != said and (not re.search(r"\w", rest) or is_greeting_like(rest, _GREETING_TRIGGERS)))
 
 
+# they ask us to phone them: "¿Me pueden llamar?", "Llámenme", "Pueden llamarme al...", "que me llamen", "¿Me llamáis?",
+# "Prefiero una llamada", "para hablarlo por teléfono", "¿Os puedo llamar?", "Dadme un toque" - not "No me llamen",
+# "Me han llamado", "Me llamaron", "Me llamo Ana", "se llama"
+_CALL_ME_RE = re.compile(
+    r"\bllam(?:a|e|en|ad)(?:me|nos)\b|\bllamar(?:me|nos)\b|"
+    r"\b(?:me|nos) (?:pued\w*|pod\w*|quier\w*|vais a|van a|va a) llamar\b|"
+    r"\b(?:me|nos) llam(?:e|en|eis)\b|"
+    r"\b(?:prefier\w+|mejor|por|hacer(?:me|nos)?|hagan|haced) (?:una )?llamada\b|"
+    r"\b(?:hablar\w*|hablamos|hablemos|comentar\w*|contactar\w*|explicar\w*|concretar\w*) (?:\w+ ){0,3}?por (?:telefono|tlf|tlfno|movil)\b|"
+    r"\b(?:os|les|le|te) (?:puedo|podria) llamar\b|\bpuedo llamar(?:os|les|le|te)\b|"
+    r"\b(?:me|nos) (?:pued\w+ |pod\w+ )?(?:dar|da|dais|dan|den|deis) un toque\b|\bdar(?:me|nos) un toque\b|\bdad(?:me|nos) un toque\b")
+# a question: "¿Me llamáis?", "¿Me llamarán?"
+_CALL_ME_ASKED_RE = re.compile(r"\b(?:me|nos) (?:llama|llaman|llamais|llamas|llamar(?:a|an|as|eis|ia|ian|iais))\b")
+# "no me llamen", "no hace falta llamarme", "prefiero que no me llamen", "no puedo hablar por teléfono"
+_NOT_RE = re.compile(r"\b(?:no|nunca|tampoco)\s+(?:(?:hace falta|es necesario|quiero|queremos|necesito|puedo|podemos)\s+(?:que\s+)?)?$")
+
+
+def asks_for_call(text: str) -> bool:
+    """They ask us to phone them - the client (2026-12-12), on "Me pueden llamar?" answered "Lo consultaremos y en breve
+    le responderemos.": "le tendría que contestar: buenos días, en breve un comercial le llamará"."""
+    said = _plain(text)
+    found = list(_CALL_ME_RE.finditer(said))
+    if "?" in text or re.search(r"\bmejor (?:me|nos) llam", said):
+        found += list(_CALL_ME_ASKED_RE.finditer(said))
+    return any(not _NOT_RE.search(said[:m.start()]) for m in found)
+
+
 def calls(text: str) -> bool:
     """"¿Hola?", "???", "¿Hay alguien?": they want someone to answer - not "Buenas, ¿qué tal?"."""
     said = _plain(text)
@@ -469,23 +496,17 @@ def calls(text: str) -> bool:
 
 # what an item's photos still lack (photo_need) - each asked for in its own words (_photo_again)
 PHOTO_MISSING = "missing"  # none of their photos shows it: none came yet, or they show something else
-PHOTO_UNCLEAR = "unclear"  # it's in them, but none shows it whole and clearly: cut off, covered, a close-up, dark, blurry
-PHOTO_SAME = "same"  # shown whole, but fewer of them than they have: whether they're all alike
+PHOTO_UNCLEAR = "unclear"  # it's in them, but every photo of it came out dark or blurry
+PHOTO_SAME = "same"  # shown, but fewer of them than they have: whether they're all alike
 PHOTO_REST = "rest"  # they aren't all alike: a photo of the others
 _PHOTO_PROBLEMS = ("oscura", "borrosa")  # what the AI says of a photo that came out badly (ai_read_photo "problema")
 
-# the client (2026-12-08), on "dos sofás" and one photo: "Hay que preguntar si los dos sofás son iguales o no";
-# and on one that cuts the sofa off: "Debe de pedir foto de los dos sofás y que se vea sofá completo para ver las
-# dimensiones"
+# the client (2026-12-08), on "dos sofás" and one photo: "Hay que preguntar si los dos sofás son iguales o no"
 SAME_QUESTION = "¿{items} son iguales?"  # "¿Los dos sofás son iguales?"
-PHOTO_AGAIN = ("¿Nos podría mandar otra foto{how} donde se vea {item} {whole}, para ver bien las dimensiones "
-               "y el nivel de suciedad?")
-PHOTOS_AGAIN = ("¿Nos podría mandar fotos{how} de {items}, donde se vean {whole}, para ver bien las dimensiones "
-                "y el nivel de suciedad?")
 OTHER_PHOTO = "¿Nos podría mandar también una foto {other}?"  # "del otro sofá"
 OTHER_PHOTOS = "¿Nos podría mandar también fotos de {others}?"  # "de los otros dos sofás"
-_HOW = {"oscura": (" con más luz,", " con más luz"), "borrosa": (" más nítida,", " más nítidas")}
-PHOTO_CLEARER = "¿Nos podría mandar otra foto {of} {how}, para ver bien el tejido y el nivel de suciedad?"  # "de la alfombra con más luz"
+_HOW = {"oscura": " con más luz", "borrosa": " más nítida"}
+PHOTO_CLEARER = "¿Nos podría mandar otra foto {of}{how}, para ver bien el tejido y el nivel de suciedad?"  # "de la alfombra con más luz"
 # they ask whether another photo is needed ("¿Más fotos?"): as staff answered it (2026-12-10) - sorry, when we'd asked for one
 ENOUGH_PHOTOS = {(one, sorry): f"Con {'esa foto' if one else 'esas fotos'} es suficiente{', disculpe' if sorry else ''}."
                  for one in (True, False) for sorry in (True, False)}
@@ -500,14 +521,15 @@ def _photo_detail(service_key: str) -> Optional[services.Detail]:
 def _size_in_words(block: ServiceBlock) -> bool:
     """How big the item is needn't be seen in its photo: they've told us - a rug's measurements, a mattress's width, a
     sofa's seats (services.json "size") -, or we ask it in words, what a photo can't show; nor does the
-    price of an armchair or a chair depend on it. Any photo of it will do, then - the client (2026-12-10), on a rug whose
-    measurements were in the first message: "con una foto que se vea el tipo de tejido de la alfombra y si el cliente ya
-    nos ha dicho las medidas, no es necesario pedir más fotos... con eso ya se puede decir precio" - and on "un sofá de 3
-    plazas" whose photo cut it off: "solicita la foto varias veces cuando la foto la acaban de mandar". Not when they don't
-    know it: the photo is what says it - "de matrimonio" (_vague_note) does say it."""
+    price of an armchair or a chair depend on it. A photo that cuts it off then shows staff all they need (the card says
+    nothing of it, photo_shortfall), and one of the rug does in place of what it's made of (_given_instead) - the client
+    (2026-12-10): "con una foto que se vea el tipo de tejido de la alfombra y si el cliente ya nos ha dicho las medidas,
+    no es necesario pedir más fotos... con eso ya se puede decir precio". Not when they don't know it: the photo is what
+    says it - "de matrimonio" (_vague_note) does say it."""
     def in_words(detail: services.Detail) -> bool:
         told = detail.key in block.values and detail.key not in block.from_photo
-        return (told or any(note.startswith(_vague_note(block.service, detail.key, "")) for note in block.notes)
+        vague = (note.startswith(_vague_note(block.service, detail.key, "")) and note.endswith(_UNSETTLED) for note in block.notes)
+        return (told or any(vague)  # not "número de plazas: ver en la foto" (mark_in_photo)
                 or (not detail.from_photo and detail.key not in block.unknown))
     return all(in_words(detail) for detail in services.get(block.service).details.values() if detail.size)
 
@@ -528,7 +550,8 @@ def given_already(conversation: Conversation) -> Set[str]:
 def _photo_count(conversation: Conversation, block: ServiceBlock, as_sent: bool = False,
                  any_part: Optional[bool] = None) -> Tuple[int, int, Optional[str]]:
     """(how many of the item the customer's photos show, how many of those well enough - clear, and whole
-    unless `any_part` of it will do: its size is told in words (_size_in_words) -, the problem of the latest photo of
+    unless `any_part` of it will do (photo_need; by default when its size is told in words, _size_in_words) -, the
+    problem of the latest photo of
     it - "oscura", "borrosa" or None), from what the AI read in each photo. A photo sent after we asked again for one -
     or before this request, in the chat - counts as it is - staff judge it - unless `as_sent`: what the photos
     really show, for the card."""
@@ -557,11 +580,14 @@ def photo_need(conversation: Conversation, block: ServiceBlock) -> Optional[str]
     """What the customer's photos still lack for this item (PHOTO_*), None once they're enough
     to quote it - or it needs none, or they can't send one ("No tengo foto": staff judge
     without it). The AI's reading of each photo says which items it shows, how many of each,
-    how many of those whole - nothing cut off by the frame or covered: what a sofa's size is judged
-    by, unless they've told it (_size_in_words) - and whether it came out dark or blurry. A photo that doesn't
-    serve is asked for again once; one sent after that is taken as it is, staff judge it, and so are
+    how many of those whole, and whether it came out dark or blurry. A photo of it that the frame cuts off,
+    or that shows part of it, is sent: staff judge it, and the card says so (photo_shortfall) - the client asked on
+    2026-12-08 for another "que se vea sofá completo para ver las dimensiones", then three times not to ask again for
+    the photo just sent: "solicita la foto varias veces cuando la foto la acaban de mandar" (2026-12-10), "Vuelve a pedir
+    la foto cuando ya la ha mandado" (2026-12-12, the customer: "Se ve entero en la que os envié"). One too dark or
+    blurry to see it is asked for again once; one sent after that is taken as it is, staff judge it, and so are
     those they've sent when they write something else (app/main.py _handle_intake_reply) - never a
-    third request. With several of them, a clear photo of each is enough, if one shows it whole: "¿...también una foto
+    third request. With several of them, a clear photo of each is enough: "¿...también una foto
     del otro sofá?" to three sofas and their three photos ("ya tenemos las tres fotos", staff, 2026-12-10). With one the
     AI didn't read among them (a video, or no AI), they count as showing all of it: staff look at it."""
     photo = _photo_detail(block.service)
@@ -572,15 +598,13 @@ def photo_need(conversation: Conversation, block: ServiceBlock) -> Optional[str]
     if _unread_photos(conversation):
         return None  # "Le mando un vídeo": "Quedamos a la espera de la foto" after it made no sense (2026-12-09)
     resent = block.photo_reasked and conversation.photos > block.photos_at_reask  # sent after we asked again
-    shown, seen, _ = _photo_count(conversation, block)
+    shown, seen, _ = _photo_count(conversation, block, any_part=True)
     if not shown:
         return None if resent else PHOTO_MISSING
     if not seen:
         return None if resent else PHOTO_UNCLEAR
     wanted, same = block.values.get("quantity"), block.values.get("same")
     if not isinstance(wanted, int) or seen >= wanted or same is True:
-        return None
-    if not block.photo_reasked and _photo_count(conversation, block, any_part=True)[1] >= wanted:
         return None
     if same is False:
         return None if resent else PHOTO_REST
@@ -589,8 +613,8 @@ def photo_need(conversation: Conversation, block: ServiceBlock) -> Optional[str]
 
 def _photo_again(conversation: Conversation, block: ServiceBlock, need: str) -> str:
     """The photo question for what the photos still lack: whether they're all alike ("¿Los dos
-    sofás son iguales?"), a photo of the others ("...una foto del otro sofá?"), another one that
-    shows it whole ("...donde se vea el sofá completo..."), with more light or sharper."""
+    sofás son iguales?"), a photo of the others ("...una foto del otro sofá?"), another one with more light or
+    sharper ("...otra foto del sofá con más luz...")."""
     service = services.get(block.service)
     wanted = block.values.get("quantity") if isinstance(block.values.get("quantity"), int) else 1
     article, ending = ("los", "o") if service.masculine else ("las", "a")
@@ -601,36 +625,28 @@ def _photo_again(conversation: Conversation, block: ServiceBlock, need: str) -> 
     if need == PHOTO_SAME:
         items = several(wanted)
         return SAME_QUESTION.format(items=items[0].upper() + items[1:])
-    _, seen, problem = _photo_count(conversation, block)
+    _, seen, problem = _photo_count(conversation, block, any_part=True)
     if need == PHOTO_REST:
         rest = max(wanted - seen, 1)
         if rest > 1:
             return OTHER_PHOTOS.format(others=several(rest, "otr" + ending + "s "))
         return OTHER_PHOTO.format(other=("del otro " if service.masculine else "de la otra ") + service.unit_label)
-    how = _HOW.get(problem, ("", ""))
-    if _size_in_words(block) and how[0]:  # any part of it will do, seen well
-        of = (f"de {article} {service.plural_label}" if _more_than_one(block)
-              else ("del " if service.masculine else "de la ") + service.unit_label)
-        return PHOTO_CLEARER.format(of=of, how=how[0].strip(" ,"))
-    if wanted > 1:
-        return PHOTOS_AGAIN.format(how=how[1], items=several(wanted), whole=f"complet{ending}s")
-    item = ("el " if service.masculine else "la ") + service.unit_label
-    return PHOTO_AGAIN.format(how=how[0], item=item, whole=f"complet{ending}")
+    of = (f"de {article} {service.plural_label}" if _more_than_one(block)
+          else ("del " if service.masculine else "de la ") + service.unit_label)
+    return PHOTO_CLEARER.format(of=of, how=_HOW.get(problem, ""))
 
 
 def photo_shortfall(conversation: Conversation, block: ServiceBlock) -> Optional[str]:
     """For the card: what the photos lack that staff should know - the request went on without
-    it (asked again, or they couldn't send it): "las fotos no lo muestran completo", "las
-    fotos muestran 1 de 2". None when they're enough, or show none of it (said apart)."""
+    it: "las fotos no lo muestran completo" (cut off, never asked again - photo_need), "la foto está oscura" (asked
+    again once), "las fotos muestran 1 de 2". None when they're enough, or show none of it (said apart)."""
     if _photo_detail(block.service) is None or not any(r.get("summary") is not None for r in conversation.photo_readings):
         return None
     shown, seen, problem = _photo_count(conversation, block, as_sent=True)
     if not shown:
         return None
-    if not seen and _size_in_words(block):
-        return f"la foto está {problem} - ver en el chat"
-    if not seen:
-        return "las fotos no lo muestran completo" + (f" (foto {problem})" if problem else "") + " - ver en el chat"
+    if not seen:  # dark or blurry, whole or not: that first
+        return (f"la foto está {problem}" if problem else "las fotos no lo muestran completo") + " - ver en el chat"
     wanted, same = block.values.get("quantity"), block.values.get("same")
     if isinstance(wanted, int) and seen < wanted and same is not True:
         each = _photo_count(conversation, block, as_sent=True, any_part=True)[1] >= wanted  # a photo of each, not all of them whole
@@ -869,7 +885,7 @@ def record_asked(conversation: Conversation, question: str, asking: List[List[st
         first = detail not in block.asked
         if first:
             block.asked.append(detail)
-        # asked again: their photos don't show it, or not whole, or not the others - one sent after this is taken
+        # asked again: their photos don't show it, or not clearly, or not the others - one sent after this is taken
         # as it is. The first time too, when the photo came before we asked for one: "¿...otra foto...?" is the second
         if detail == "photo" and conversation.photos > (block.photos_at_reask if block.photo_reasked else 0) \
                 and not (first and photo_need(conversation, block) == PHOTO_MISSING):
@@ -941,6 +957,24 @@ def says_dont_know(text: str) -> bool:
     return services.dont_know(_told(text) if "?" in text else text)
 
 
+def mark_in_photo(conversation: Conversation) -> List[str]:
+    """They answer what we've just asked by pointing to the photo they sent - "Se ve entero en la que os envié" to "¿Tiene
+    chaise longue?", when the AI couldn't tell from a photo that cut the sofa off: staff look at it. Not asked again, and
+    the card says so ("chaise longue: ver en la foto") - the client (2026-12-12): "Vuelve a pedir la foto cuando ya la ha
+    mandado". Only what a photo can show (services.json "from_photo"). What was marked."""
+    marked = []
+    for service_key, detail_key in conversation.last_asked_details:
+        block = conversation.block(service_key)
+        detail = services.get(service_key).details.get(detail_key) if block else None
+        if (detail is None or detail.type == "photo" or not detail.from_photo or detail_key in block.values
+                or detail_key in block.unknown):
+            continue
+        block.unknown.append(detail_key)
+        block.notes.append(f"{detail.label}: ver en la foto")
+        marked.append(detail_key)
+    return marked
+
+
 def mark_unknown(conversation: Conversation, text: str, answered: bool = False) -> List[str]:
     """What the customer says they don't know (says_dont_know) and didn't answer isn't asked again - the card
     tells staff ("el cliente no lo sabe"): what they name, asked or not ("No sé de qué material es" - the size
@@ -984,9 +1018,11 @@ _PHOTO_SENT_RE = re.compile(
     r"\bno (?:la|las|lo|los) (?:teneis|tienen|tienes|tiene)\b")
 _SENT_FOR_THEM_RE = re.compile(r"\b(?:la|las|lo|los) (?:mandó|envió|pasó)\b")  # "Mi mujer ya os la envió" - not "Ya os la envío"
 # ... or point at one sent before: "La tenéis arriba", "La de antes", "Es esa", "Este es el sofá completo", "No tengo otra",
-# "Este" alone
+# "Este" alone, "Se ve entero en la que os envié", "En la foto se ve", "Está en la foto"
 _PHOTO_POINTED_RE = re.compile(
     r"\b(?:mas |ahi |aqui |teneis |tienen |tienes |tiene |de )arriba\b|\b(?:la|las|lo|los) (?:teneis|tienen|tienes|tiene) (?:ahi|en el chat)\b|"
+    r"\bse ven? (?:\w+ ){0,3}en (?:la|las) (?:fotos?|imagen(?:es)?|que)\b|\ben (?:la|las) (?:fotos?|imagen(?:es)?) se ven?\b|"
+    r"\b(?:esta|estan|sale|salen|aparece|aparecen) en (?:la|las) (?:fotos?|imagen(?:es)?)\b|"
     r"\b(?:la|las|el|los) de (?:antes|la otra vez|el otro dia)\b|\b(?:es[ae]|est[ae])s? mism[ao]s?\b|"
     r"\b(?:es|son) (?:esa|ese|esas|esos|esta|este|estas|estos)\b|\b(?:esa|ese|esta|este) es\b|\bno tengo (?:otra|mas)\b|"
     r"^\W*(?:es[ae]s?|esos|est[ae]s?|estos|el mismo|la misma)\W*$")
@@ -1069,7 +1105,7 @@ def awaits_photo(conversation: Conversation) -> bool:
 
 
 def photo_asked_again(conversation: Conversation) -> bool:
-    """They've sent photos, we've asked for another - one that shows it whole, or better, or of another item - and
+    """They've sent photos, we've asked for another - with more light, sharper, or of another item - and
     none has come since."""
     return conversation.is_collecting() and any(
         b.photo_reasked and photo_need(conversation, b) not in (None, PHOTO_SAME) for b in conversation.open_blocks())

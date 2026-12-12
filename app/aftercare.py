@@ -30,6 +30,9 @@ THANKS_PASSED_ON = "¡Gracias! La tendremos en cuenta."  # a photo or location f
 CONTACT = "En breve un comercial se pondrá en contacto con usted."
 SORRY = "Disculpe la espera."
 CONTACT_AGAIN = f"{SORRY} {CONTACT}"
+# they ask us to phone them - the client (2026-12-12): "cuando diga algo así de si podemos llamarlo, le tendría que
+# contestar: buenos días, en breve un comercial le llamará"
+CALL_SOON = "En breve un comercial le llamará."
 CONFIRM_SOON = "Muy bien. En breve se lo confirmaremos."  # a yes to the day staff proposed, the address they asked for
 ALSO_PASSED_ON = "También lo consultaremos."  # another question, right after QUESTION_PASSED_ON
 FILE_PASSED_ON = "¡Gracias! Lo tendremos en cuenta."  # a file for staff
@@ -126,7 +129,8 @@ def courtesy(conversation: Conversation, text: str) -> Optional[Tuple[str, str]]
     if not words or conversation.last_courtesy:  # a lone emoji; or we already asked / said bye
         return "", conversation.last_courtesy
     thanks = "A usted. " if words & _THANKS else ""
-    told = CONTACT in conversation.last_reply  # someone will write to them: nothing else to offer, nor to say to an "ok"
+    # someone will write to them, or call: nothing else to offer, nor to say to an "ok"
+    told = CONTACT in conversation.last_reply or CALL_SOON in conversation.last_reply
     if told and not thanks and not words & _BYE:
         return "", conversation.last_courtesy
     if told or words & _BYE or jobs.looking(conversation):  # "Ok, gracias" from someone looking for work: they know where to write

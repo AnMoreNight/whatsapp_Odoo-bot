@@ -80,10 +80,11 @@ La fecha la dan ustedes: escríbanle desde su chat."""
 WAITING_HEADLINE = "Un cliente espera que le escriban. Contéstenle desde su chat."
 CALLED_OFF_HEADLINE = "Un cliente anula o aplaza lo que tenía acordado con ustedes. Está en su chat."
 LEFT_HEADLINE = "Un cliente ha dejado su solicitud a medias: dice que ya no la quiere. Está en su chat."
+CALL_HEADLINE = "Un cliente pide que le llamen por teléfono. Se le ha dicho que en breve le llamará un comercial."
 # why staff are told about a customer (notify_waiting): the headline, and what there is to do
-WAITING, CALLED_OFF, LEFT = "waiting", "called_off", "left"
+WAITING, CALLED_OFF, LEFT, CALL = "waiting", "called_off", "left", "call"
 _WHY = {WAITING: (WAITING_HEADLINE, "ESCRIBIRLE, ESPERA RESPUESTA"), CALLED_OFF: (CALLED_OFF_HEADLINE, "ANULA O APLAZA LO ACORDADO"),
-        LEFT: (LEFT_HEADLINE, "HA DEJADO LA SOLICITUD A MEDIAS")}
+        LEFT: (LEFT_HEADLINE, "HA DEJADO LA SOLICITUD A MEDIAS"), CALL: (CALL_HEADLINE, "LLAMARLE POR TELÉFONO")}
 
 # A template message can't run past 1024 characters, fields included (Meta's limit): what the
 # fixed text leaves is shared out between the fields. A field shorter than its share hands the
@@ -249,7 +250,8 @@ def notify_waiting(channel: Channel, request: dict, text: str, why: str = WAITIN
     """The customer has been told that someone will write to them - only staff can answer what they
     say (app/main.py _say_for_staff): staff are told, with what they wrote and what's known of their job.
     Or they don't want the appointment they had, or not yet (CALLED_OFF); or gave up half-way through
-    asking for a quote (LEFT): staff can still write to them, as the client did with one (2026-12-10)."""
+    asking for a quote (LEFT): staff can still write to them, as the client did with one (2026-12-10); or
+    they ask to be phoned (CALL)."""
     lines = dict(_date_lines(request, text))
     lines["Para cuándo"] = request.get("when_needed") or "-"
     lines["Fotos"] = next(_one_line(value, []) for label, value, _ in quote.card_fields(request) if label == "Fotos")

@@ -124,8 +124,8 @@ with patch.object(main, "send_text_message", lambda ch, to, body: sent.append(bo
     p = next(phones)
     customer(p, "Hola, busco trabajo")
     said, _ = customer(p, "[pdf:scan0012.pdf]")
-    check("the PDF on its own later: not 'no puedo abrir el archivo', nothing asked",
-          said == [f"Muchas gracias. {jobs.BY_EMAIL}"])
+    check("the PDF on its own later: not 'no puedo abrir el archivo' - nothing, they know where to send it",
+          said == [])
     said, _ = customer(next(phones), "[pdf:LauraCV.pdf]")
     check("just the CV, nothing written", said == [jobs.SEND_CV])
 
@@ -135,9 +135,9 @@ with patch.object(main, "send_text_message", lambda ch, to, body: sent.append(bo
     said, _ = customer(p, "Yo busca trabajo")
     check("where to send the CV", said == [jobs.SEND_CV])
     said, _ = customer(p, "Ah vale, como te tienes trabajar solo me dices vale")
-    check("not '¿Qué desea lavar?': by email", said == [f"Muchas gracias. {jobs.BY_EMAIL}"])
+    check("not '¿Qué desea lavar?', nor the CV line again (2026-12-12: 'Repite dos veces')", said == [])
     said, _ = customer(p, "[foto]")
-    check("a photo (a certificate): nothing to clean in it", said == [jobs.SEND_CV] and not stored(p)["services"])
+    check("a photo (a certificate): nothing to clean in it, nothing said", said == [] and not stored(p)["services"])
     said, _ = customer(p, "Hola")
     check("a greeting later: 'Dígame.'", said and said[0].endswith("Dígame.") and "lavar" not in said[0])
 
@@ -146,6 +146,19 @@ with patch.object(main, "send_text_message", lambda ch, to, body: sent.append(bo
     check("the usual questions", "¿En qué ciudad se encuentra?" in text(said) and "foto del sofá" in text(said))
     said, _ = customer(p, "[foto]")
     check("the photo is the sofa's", stored(p)["photos"] == 1 and "¡Gracias!" in text(said))
+
+    print("=== 4b. the client's 2026-12-12 screenshot: two questions about a job, then three photos - the CV line once a day")
+    p = next(phones)
+    said, _ = customer(p, "¿Puedo mandarle mi CV?", "¿Puedo mandarle mi publicidad?")
+    check("where to send the CV", said == [jobs.SEND_CV])
+    for n in range(3):
+        said, told = customer(p, "[foto]")
+        check(f"photo {n + 1}: nothing more", said == [] and not told and not stored(p)["services"])
+    said, _ = customer(p, "Buenos días, ¿lo han recibido?")
+    check("a question about it: not the line again", "CV" not in text(said) and "lavar" not in text(said))
+    store.save_conversation(p, {**stored(p), "cv_asked_at": time.time() - 25 * 3600, "job_seeker_at": time.time() - 25 * 3600})
+    said, _ = customer(p, "Hola, sigo buscando trabajo")
+    check("a day later: told again", said and said[-1].endswith(jobs.SEND_CV))
 
     print("=== 5. customers whose words look like it")
     for message in ("¿Trabajan los sábados?", "Necesito un trabajo de limpieza de un sofá", "¿Con qué productos trabajan?"):
@@ -358,7 +371,7 @@ with patch.object(main, "send_text_message", lambda ch, to, body: sent.append(bo
         said, _ = customer(p, "Soy Laura y me dedico a las tapicerías, me encantaría formar parte de SR Cleaner")
         check("where to send the CV", said == [jobs.SEND_CV])
         said, _ = customer(p, "De sofás y colchones sé bastante")
-        check("no sofa or mattress to clean", said == [f"Muchas gracias. {jobs.BY_EMAIL}"] and not stored(p)["services"])
+        check("no sofa or mattress to clean, nothing said again", said == [] and not stored(p)["services"])
         check("the AI knew they're looking for work", jobs.CONTEXT.strip() in asked[-1][1] and jobs.CONTEXT.strip() not in asked[0][1])
 
         print("=== 19. the AI's 'other': car seats aren't chairs, two entries are one job")

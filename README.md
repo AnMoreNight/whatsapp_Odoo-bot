@@ -93,8 +93,9 @@ startup and refuses to start if, say, a required detail is never asked.
   know it or not ("turquesa", "se sube por una trampilla"); a size needs a number in it
   (`services.value_read`).
 - `size: true` marks the details that say how big the item is (a rug's measurements, a
-  mattress's width, a sofa's seats and chaise longue). Once the customer has told them,
-  their photo needn't show the item whole (see "Photos: what was told counts" below).
+  mattress's width, a sofa's seats and chaise longue). Once the customer has told them, a
+  photo that cuts the item off isn't noted on the card, and a rug's photo does in place of its
+  material. No photo is asked for again for not showing the item whole (since 2026-12-12).
 - `human_review: true` (chinches) marks the request for staff review.
 - When several items need a photo, one request covers all of them ("¿Nos
   podría mandar fotos de lo que desea lavar (sofá y colchón)...?") instead of
@@ -1409,14 +1410,13 @@ The client's notes on four chats from 2026-12-08, with screenshots:
 
 | What the photos show | The bot asks |
 |---|---|
-| one sofa, cut off or covered | "¿Nos podría mandar otra foto donde se vea el sofá completo, para ver bien las dimensiones y el nivel de suciedad?" |
-| "dos sofás", the photo cuts them off | "¿Nos podría mandar fotos de los dos sofás, donde se vean completos, para ver bien…?" |
-| too dark / blurry | "¿Nos podría mandar otra foto con más luz, / más nítida, donde se vea el sofá completo…?" |
-| "dos sofás", one whole in the photos | "¿Los dos sofás son iguales?" A yes is enough (the card says "todos iguales"). A no gets "¿Nos podría mandar también una foto del otro sofá?" ("…de la otra alfombra", "…fotos de las otras cinco sillas") |
+| one sofa, cut off or covered | nothing more: since 2026-12-12 the photo is taken as it is, and the card says "las fotos no lo muestran completo" |
+| too dark / blurry | "¿Nos podría mandar otra foto del sofá con más luz, / más nítida, para ver bien el tejido y el nivel de suciedad?" |
+| "dos sofás", one in the photos (whole or not) | "¿Los dos sofás son iguales?" A yes is enough (the card says "todos iguales"). A no gets "¿Nos podría mandar también una foto del otro sofá?" ("…de la otra alfombra", "…fotos de las otras cinco sillas") |
 | something else (a mattress for the sofa) | as before: "Parece que nos ha enviado una foto de un colchón, pero…" |
 
-  Since 2026-12-10 a photo needn't show the item whole when the customer has told its size, and what
-  they say after being asked for another counts too: see "Photos: what was told counts" below.
+  Since 2026-12-12 no photo has to show the item whole (see "Told once, and phoned when asked" below), and
+  what they say after being asked for another counts too: see "Photos: what was told counts" below.
   A photo is asked for again **once**. One sent after that is taken as it is: staff judge it, and
   the card says what's lacking ("las fotos no lo muestran completo", "las fotos muestran 1 de 2;
   no son todos iguales"). "¿…son iguales?" is the yes/no detail `same` in `services.json`, and
@@ -1457,7 +1457,7 @@ The client's notes on three chats of the older number, with screenshots:
 | The customer writes | The bot |
 |---|---|
 | "Yo busca trabajo", "¿Necesitan personal?", a file named as a CV | "Por favor, remítanos su CV a info@srcleaner.com." Nothing is asked, no request is opened, and neither staff nor Odoo are told |
-| more about the job within a day ("tengo experiencia", "¿cuánto pagan?", a photo) | "Muchas gracias. Las solicitudes de empleo las atendemos por correo, en info@srcleaner.com." If they ask for a cleaning, they're a customer like any other |
+| more about the job within a day ("tengo experiencia", "¿cuánto pagan?", a photo) | Nothing: since 2026-12-12 the CV line is said once a day. If they ask for a cleaning, they're a customer like any other |
 | "¿Limpian ventanas?", "6 ventanas, el horno y la nevera", "limpieza de oficina", "tapizar un sofá" | "Disculpe, le paso con un especialista para que le comente al respecto." Staff get the usual notice and Odoo note: "otro trabajo: 6 ventanas, el horno y la nevera", with no price |
 | "un sofá y las ventanas" | The sofa's questions, then "Para lo demás, le paso con un especialista para que le comente al respecto." Staff are told of the windows at once. The sofa joins that request once it's complete, with its own suggested price |
 | "¿Y limpian ventanas?" once staff have the sofa | The specialist line, and the windows are added to the request (or get their own, if staff had closed it). A price already sent still stands, and "Vale, adelante con el sofá" is a yes to it (`main._in_question`) |
@@ -1559,9 +1559,8 @@ no es necesario pedir más fotos"*, *"con eso ya se puede decir precio"*.
 | "Déjelo" got the next question | It ends there: "Entendido, muchas gracias por consultarnos.", and staff are told, who can still write to them |
 
 Staff's own chats say the same: in the older number's history they asked for a second photo of none of 214 rugs,
-33 mattresses, 19 armchairs and 14 chairs, and of 21 of 931 sofas. A cut-off photo still gets another asked for,
-once, when the size has to be seen in it: a sofa whose seats or chaise longue they haven't told, or a rug or
-mattress whose size they don't know.
+33 mattresses, 19 armchairs and 14 chairs, and of 21 of 931 sofas. Until 2026-12-12 a cut-off photo still got another
+asked for, once, when the size had to be seen in it. Now it never does (see "Told once, and phoned when asked").
 
 **First messages.** Many customers arrive with a text the website or an advert wrote for them ("Hola SR CLEANER! He
 visto vuestra web y quería información sobre el servicio de limpieza en Madrid. ¿Cómo funcionáis?", "Hola! Vi su
@@ -1609,6 +1608,38 @@ Checked by `tests/told_once_check.py` (part 8: the first chat, rug lists, prices
 as questions, a district; part 10: a rug list as the AI reads it back; part 11: what the AI's reading left out, "No",
 "varias alfombras" and the "Sí." of "¿Me podríais limpiar un colchón?"), `tests/photo_feedback_check.py` (the
 cut-off sofa, the rugs with their material told) and `tests/earlier_chat_check.py` (part 18: the price asked again).
+
+## Told once, and phoned when asked (2026-12-12)
+
+The client's notes on four chats of the older number, with screenshots:
+
+1. *"Vuelve a pedir la foto cuando ya la ha mandado."* A sofa, nothing said of its size, and a photo the AI judged not
+   whole: "¡Gracias! / ¿Nos podría mandar otra foto donde se vea el sofá completo…?". The customer: "Se ve entero en
+   la que os envié".
+2. *"Repite el mismo texto."* After the FAQ answer on dog urine, the customer added that the stain comes off but the
+   smell stays, and got the same answer again.
+3. *"Repite dos veces."* Someone looking for work asked two questions and sent three photos: "Por favor, remítanos su
+   CV…", and four seconds later "Muchas gracias. Las solicitudes de empleo las atendemos por correo…".
+4. *"Cuando diga algo así de si podemos llamarlo, le tendría que contestar: buenos días, en breve un comercial le
+   llamará."* "Me pueden llamar?" had got "Lo consultaremos y en breve le responderemos.", and "¿Qué tienen que
+   consultar?" then got "¿Qué desea lavar?".
+
+| What went wrong | Now |
+|---|---|
+| A photo the AI judged not whole (cut off by the frame, partly covered) was asked for again whenever the size had to be seen in it | Any photo of the item is enough, whole or not: it isn't asked for again. Staff judge it, and the card says "las fotos no lo muestran completo". This replaces the client's note of 8 December ("que se vea sofá completo para ver las dimensiones"), which their notes of 10, 11 and 12 December went against. With several items, "¿Los dos sofás son iguales?" and a photo of the others are asked as before. Only a photo too dark or blurry to see the item is asked for again, once: "¿Nos podría mandar otra foto del sofá con más luz, para ver bien el tejido y el nivel de suciedad?" |
+| Found in the runs with the real AI: when a photo cut the sofa off, the AI sometimes couldn't tell the seats or the chaise longue, so the bot asked; "Se ve entero en la que os envié" then got "De acuerdo." and the request waited | Pointing to the photo they sent ("se ve en la foto", "en la que os envié") answers what we asked of it: it isn't asked again, the card says "tiene chaise longue: ver en la foto", and the request goes to staff. Only for what a photo can show (`from_photo` in `services.json`) |
+| An FAQ answer could go out twice in a row: to a question, and to what the customer added to it | An FAQ answer goes out once per occasion (6 hours). A message it would answer again is handled as one no answer covers: a question gets "Lo consultaremos y en breve le responderemos." and staff are told. With the request with staff it gets "De acuerdo, lo tendremos en cuenta."; in the middle of the questions, "De acuerdo." and what's missing; with nothing going on, "En breve un comercial se pondrá en contacto con usted." and staff are told |
+| The CV line was said again, in other words, to every further message from someone looking for work | It's said once a day. What they send after it (the CV, photos, "¿lo han recibido?") gets no reply; staff see it in the chat |
+| "¿Me pueden llamar?" got "Lo consultaremos…", or the questions | Asked to phone them ("¿Me pueden llamar?", "Llámenme", "Prefiero una llamada", "para hablarlo por teléfono"), the bot replies with their greeting and "En breve un comercial le llamará.", with nothing asked after it. Staff get "Un cliente pide que le llamen por teléfono…" and what's known of the job (`staff.CALL`). Asked again right away, nothing more is said. "No me llamen", "Me han llamado" and "Me llamo…" aren't requests (`intake.asks_for_call`) |
+
+Checked by `tests/photo_feedback_check.py` (scenes 7, 8, 9, 14 and 15; 14 also has the photo pointed to),
+`tests/job_and_other_work_check.py` (scene 4b: the screenshot), `tests/told_once_check.py` (part 12: an FAQ answer once;
+part 13: calls) and `tests/earlier_chat_check.py` (part 3: "Prefiero que me llamen"). With the real AI (gpt-6-luna for
+messages, gpt-6.1-sol for photos), invented chats like the four, with public photos, each run at least twice: the cut-off
+sofa was never asked for again (6 runs: in 2 the request went straight to staff; in 4 the AI couldn't see the seats or
+the chaise longue and the bot asked - in the first of those "se ve en la foto" left it waiting, the row above; in the 3
+since, it went on to staff), the dark photo got the one request with more light, the CV line went out once to two
+questions and three photos, and "¿Pueden llamarme?" got "En breve un comercial le llamará.".
 
 ## Known limits of this version
 

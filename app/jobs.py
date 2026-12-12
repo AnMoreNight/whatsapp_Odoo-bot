@@ -3,7 +3,7 @@ personas que entran solicitando trabajo, a esas no hay que pedirle foto ni nada"
 contestar algo como: por favor nos remite su CV a info@srcleaner.com".
 
 They get that line, whatever they send - "Yo busca trabajo", "por acá envío mi currículum", the
-CV itself as a file - and are asked nothing: no request is opened, and neither staff nor Odoo
+CV itself as a file - once a day, and are asked nothing: no request is opened, and neither staff nor Odoo
 are told. The AI says whether a message is about a job (app/ai_match.py ai_extract, "empleo");
 without it, the words below. For a day after it, what they send next is taken as about the job
 too ("tengo experiencia", "¿cuánto pagan?", a photo of a certificate) unless they ask for a
@@ -19,8 +19,6 @@ from app.services import detect_services
 
 EMAIL = "info@srcleaner.com"
 SEND_CV = f"Por favor, remítanos su CV a {EMAIL}."
-# what they write after that line - another question about the job, their experience
-BY_EMAIL = f"Las solicitudes de empleo las atendemos por correo, en {EMAIL}."
 
 _STILL_SECONDS = 24 * 3600
 
@@ -33,12 +31,14 @@ def looking(conversation: Conversation) -> bool:
     return time.time() - (conversation.job_seeker_at or 0) < _STILL_SECONDS
 
 
-def reply(conversation: Conversation, text: str = "") -> str:
-    """Where to send the CV - worded another way when that's the last thing we said to them: a
-    question gets where we answer those, anything else a thanks with it."""
-    if SEND_CV not in conversation.last_reply:
-        return SEND_CV
-    return BY_EMAIL if "?" in text else f"Muchas gracias. {BY_EMAIL}"
+def reply(conversation: Conversation) -> str:
+    """Where to send the CV - said once a day: what they send after it (the CV, photos of their work, "tengo
+    experiencia", "¿cuánto pagan?") gets nothing more, "" - the client (2026-12-12), on the line and another wording of it
+    four seconds apart, after two questions and three photos: "Repite dos veces"."""
+    if time.time() - (conversation.cv_asked_at or 0) < _STILL_SECONDS:
+        return ""
+    conversation.cv_asked_at = time.time()
+    return SEND_CV
 
 
 # without the AI: how people looking for work say it. "Trabajo" alone isn't enough - "necesito un
