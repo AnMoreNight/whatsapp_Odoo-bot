@@ -2,22 +2,29 @@
 with staff. Staff give the price and the appointment; until then the customer may
 still write, and gets an answer like a receptionist's, not silence: their question
 answered (the FAQ, app/main.py), a thanks or an "ok" with "¿Tiene alguna otra
-pregunta?" - "otra": they've already been helped, it isn't a fresh "how can I help?"
-- a "no, gracias" to that with a goodbye, a question about their price with "we'll
-confirm it shortly", and anything else - a detail, when they're free - kept in mind:
+pregunta?" - "otra": they've already been helped, it isn't a fresh "how can I help?";
+once, a thanks after that gets a goodbye - a "no, gracias" to that with a goodbye, a
+question about their price with "we'll confirm it shortly", and anything else - a detail,
+when they're free - kept in mind:
 staff see the whole chat in the WhatsApp Business App. The replies never mention a
 team ("nuestro equipo...") - they say what we'll do, in the future tense."""
 
 import re
+import time
 from typing import Optional, Tuple
 
 from app import jobs
 from app.conversation import Conversation
 from app.faq import is_acknowledgement
+from app.history import OCCASION_SECONDS
 from app.intake import lines, plain, spain_salutation
 
+# asked once - the client (2026-12-15), on a customer who was asked again two minutes later, after "No, espero su
+# presupuesto" and "En breve le confirmaremos el precio.": "ha preguntado dos veces si tiene alguna otra pregunta, creo que
+# con una sola vez sería suficiente"
 ANYTHING_ELSE = "¿Tiene alguna otra pregunta?"
 GO_AHEAD = "Sí, dígame."  # no "claro" (client feedback, 2026-11-21)
+TELL_US = "Dígame."
 # no "equipo" - what we'll do, not who does it (user feedback, 2026-11-22)
 WITH_STAFF = "En breve le confirmaremos el precio."
 PASSED_ON = "De acuerdo, lo tendremos en cuenta."
@@ -39,6 +46,9 @@ FILE_PASSED_ON = "¡Gracias! Lo tendremos en cuenta."  # a file for staff
 
 # conversation.last_courtesy
 OFFERED, SAID_GOODBYE = "offered", "goodbye"
+
+_GOODBYES = {"Buenos días": "Que tenga un buen día.", "Buenas tardes": "Que tenga una buena tarde.",
+             "Buenas noches": "Que pase una buena noche."}
 
 _THANKS = {"gracias"}
 # "hasta luego", "un saludo", "gracias, buenas noches", "que tenga un buen día"
@@ -87,9 +97,16 @@ def goodbye(words: frozenset = frozenset()) -> str:
     """"Que tenga un buen día." - or a good afternoon / night: the customer's own
     ("gracias, buenas noches"), else by Spain's clock."""
     said = {"dias": "Buenos días", "dia": "Buenos días", "tardes": "Buenas tardes", "noches": "Buenas noches"}
-    salutation = next((said[w] for w in ("noches", "tardes", "dias", "dia") if w in words), None) or spain_salutation()
-    return {"Buenos días": "Que tenga un buen día.", "Buenas tardes": "Que tenga una buena tarde."}.get(
-        salutation, "Que pase una buena noche.")
+    return _GOODBYES[next((said[w] for w in ("noches", "tardes", "dias", "dia") if w in words), None) or spain_salutation()]
+
+
+def note_said(conversation: Conversation, body: str) -> None:
+    """What we've just sent them asks if they've any other question, or says goodbye: when, as neither is for saying
+    again after every thanks (courtesy)."""
+    if ANYTHING_ELSE in body:
+        conversation.offered_at = time.time()
+    if any(bye in body for bye in _GOODBYES.values()):
+        conversation.goodbye_at = time.time()
 
 
 def announces_question(text: str) -> bool:
@@ -99,7 +116,15 @@ def announces_question(text: str) -> bool:
 
 def go_ahead(hello: str = "") -> str:
     """The reply to "Una pregunta" / "Sí, una cosa": they're about to ask."""
-    return lines(hello, "Dígame.") if hello else GO_AHEAD  # the greeting on its own line
+    return lines(hello, TELL_US) if hello else GO_AHEAD  # the greeting on its own line
+
+
+def after_greeting(conversation: Conversation) -> str:
+    """What goes with our greeting to one who greets us again while staff have their request: whether they've any other
+    question - once, "Dígame." from then on - or nothing, if that's the last thing we said."""
+    if conversation.last_courtesy == OFFERED:
+        return ""
+    return ANYTHING_ELSE if conversation.offered_at is None else TELL_US
 
 
 def answers_offer(conversation: Conversation, text: str) -> bool:
@@ -115,27 +140,39 @@ def courtesy(conversation: Conversation, text: str) -> Optional[Tuple[str, str]]
     """The reply to a thanks / ok / bye, or to a bare sí or no after we asked if they
     have any other question. None when the message is more than that (a question, a
     detail). Otherwise (reply, what conversation.last_courtesy becomes) - reply ""
-    when nothing needs saying: an emoji, or an "ok" after we already asked or said bye."""
+    when nothing needs saying: an emoji, or an "ok" after we already asked or said bye.
+    Each thing is said once, whatever came in between: the first thanks has them asked if there's
+    any other question, the next gets a goodbye, and after that one "A usted."."""
     words = _words(text)
     offered = conversation.last_courtesy == OFFERED
     bare = bool(words) and words <= _FILLER and "?" not in text
+    says_no, says_yes = bare and words & _NO and not words & _YES, bare and words & _YES and not words & _NO
     signs_off = {"nada", "mas"} <= words or "todo" in words  # "No, nada más" / "Eso es todo" - unprompted too
-    if (offered or signs_off) and bare and words & _NO and not words & _YES:
+    if says_no and conversation.last_courtesy == SAID_GOODBYE:
+        return "", SAID_GOODBYE  # we've just said goodbye to them
+    if says_no and (offered or signs_off):
         return ("A usted. " if words & _THANKS else "Muy bien. ") + goodbye(words), SAID_GOODBYE
-    if offered and bare and words & _YES and not words & _NO:
+    if says_yes and offered:
         return GO_AHEAD, OFFERED
     if not is_acknowledgement(text):
         return None
     if not words or conversation.last_courtesy:  # a lone emoji; or we already asked / said bye
         return "", conversation.last_courtesy
-    thanks = "A usted. " if words & _THANKS else ""
-    # someone will write to them, or call: nothing else to offer, nor to say to an "ok"
-    told = CONTACT in conversation.last_reply or CALL_SOON in conversation.last_reply
-    if told and not thanks and not words & _BYE:
-        return "", conversation.last_courtesy
-    if told or words & _BYE or jobs.looking(conversation):  # "Ok, gracias" from someone looking for work: they know where to write
-        return thanks + goodbye(words), SAID_GOODBYE
-    return lines(thanks, ANYTHING_ELSE), OFFERED  # the question on its own line
+    thanks, bye = "A usted. " if words & _THANKS else "", bool(words & _BYE)
+    asked = conversation.offered_at is not None
+    told = CONTACT in conversation.last_reply or CALL_SOON in conversation.last_reply  # someone will write to them, or call
+    job = jobs.looking(conversation)  # they know where to write
+    if not (asked or told or job or bye):
+        return lines(thanks, ANYTHING_ELSE), OFFERED  # the question on its own line
+    if not (thanks or job or bye):
+        return "", conversation.last_courtesy  # an "ok", with nothing else to offer
+    reply = thanks + goodbye(words) if bye or not _said_goodbye(conversation) else thanks.strip()
+    return reply, SAID_GOODBYE
+
+
+def _said_goodbye(conversation: Conversation) -> bool:
+    """We've said goodbye to them on this occasion - a question of theirs ago, or a few."""
+    return conversation.goodbye_at is not None and time.time() - conversation.goodbye_at < OCCASION_SECONDS
 
 
 def thanks_back(text: str) -> str:

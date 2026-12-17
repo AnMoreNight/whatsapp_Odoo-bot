@@ -6,7 +6,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from zoneinfo import ZoneInfo
 
 from rapidfuzz import fuzz
@@ -31,12 +31,16 @@ PROVINCE_TOWN_QUESTION = "¿En qué pueblo o ciudad se encuentra?"  # a province
 # client's own wording for "we asked for a photo and it hasn't arrived yet"
 # (config/client_reference.json: wording)
 WAITING_PHOTO = "Quedamos a la espera de la foto para poderle brindar su presupuesto."
+# ... the day after, to whoever hasn't sent what we asked for - the client's words (2026-12-15), after "Buenos días," or "Buenas
+# tardes," (app/reminder.py)
+WAITING_INFO = "Quedamos a la espera de la información solicitada para poderle brindar su presupuesto personalizado."
 PHOTOS_QUESTION = ("¿Nos podría mandar fotos de lo que desea lavar ({items}), donde se vean bien "
                    "las dimensiones y el nivel de suciedad?")
 # no "¡Perfecto!" anywhere - the client: "se usa mucho la palabra perfecto, no poner eso, que sea más natural".
 # The personalised quote comes next - the client's own line (2026-12-01): "En breve le daremos su
 # presupuesto personalizado", which replaces "Muchas gracias. En breve le confirmamos todo" ("Quitar la frase")
 METHOD_OUTRO = "En breve le daremos su presupuesto personalizado."
+APPROXIMATE_OUTRO = "En breve le daremos un presupuesto aproximado."  # an item they've no photo of (without_photo)
 INTAKE_RECEIVED_MESSAGE = f"Muchas gracias. {METHOD_OUTRO}"
 INTAKE_RECEIVED_AFTER_PHOTO = f"Gracias por la foto. {METHOD_OUTRO}"  # the photo was the last thing missing
 # when the client's message about their method follows (services.json "process_info"), the
@@ -266,7 +270,7 @@ _START_WORDS = frozenset("""
     informarme informacio presupuesto presupuestos precio precios tarifa tarifas servicio servicios hacen ofrecen
     teneis tienen un una unos unas el la los las de del sobre para por favor porfa gracias y o a darme dar mas
     sr cleaner srcleaner limpieza limpiezas limpiar lavado lavados lavar tapiceria tapicerias tapizados domicilio domiclo
-    como funciona funcionan funcionais trabajan trabajais
+    como funciona funcionan funcionais trabajan trabajais aproximado aproximada aprox orientativo orientativa estimado
 """.split())
 _START_TOPICS = frozenset({"informacion", "info", "informarme", "informacio", "presupuesto", "presupuestos", "precio",
                            "precios", "tarifa", "tarifas"})
@@ -283,14 +287,24 @@ def _without_place(text: str) -> str:
     return rest if city and _place(city) else text
 
 
+def _without_no_photo(text: str) -> str:
+    """The message without what it says of having no photo: "En este momento no tengo foto pero quiero un presupuesto
+    aproximado" asks for a quote."""
+    if not says_no_photo(text):
+        return text
+    return " ".join(part for part in re.split(r"[,;.:!?\n]|\b(?:pero|y|asi que)\b", text) if not re.search(r"\bfoto", _plain(part)))
+
+
 def asks_to_start(text: str) -> bool:
     """A request for information or a quote that names nothing yet ("Buenos días, quería
     información", "Quiero presupuesto", "¿Qué servicios hacen?"): answered as staff do,
     asking what to clean and where - not the FAQ's guess, nor "no le he entendido". Also when it says
     where: what the buttons on the client's website write for them ("Hola SR CLEANER! He visto
     vuestra web y quería información sobre el servicio de limpieza en Madrid. ¿Cómo funcionáis?",
-    "...vuestra web de Zaragoza y quería un presupuesto.") is how one in twenty chats begins."""
-    for said in (text, _without_place(text)):
+    "...vuestra web de Zaragoza y quería un presupuesto.") is how one in twenty chats begins. And when it says they've no
+    photo (_without_no_photo)."""
+    asked = _without_no_photo(text)
+    for said in (asked, _without_place(asked)):
         words = set(re.findall(r"[a-z]+", _plain(said)))
         if words and words <= _START_WORDS:
             return (bool(words & _START_TOPICS) or bool(words & _START_WORK and (words & _START_WANTS or "?" in text))) \
@@ -345,9 +359,9 @@ def area_asked(text: str) -> Optional[str]:
     return None
 
 
-# asking what we need to know for the quote: "¿Qué necesitáis saber?", "¿Qué datos os mando?"
+# asking what we need to know for the quote: "¿Qué necesitáis saber?", "¿Qué datos os mando?", "Hola, ¿cómo funciona?"
 _WHAT_NEEDED_RE = re.compile(r"\bque (?:necesit\w+|hace falta|datos|informacion|tengo que (?:mandar|enviar|decir|hacer))\b|"
-                             r"\b(?:me|nos) (?:pod\w+|puede[ns]?) ayudar\b|\bayudar(?:me|nos)\b")
+                             r"\b(?:me|nos) (?:pod\w+|puede[ns]?) ayudar\b|\bayudar(?:me|nos)\b|\bcomo funciona(?:is|n)?\W*$")
 
 
 # "...quería saber si hay posibilidad de limpiarlo", "¿La podríais lavar?", "¿Podéis limpiar mi sofá?"
@@ -383,9 +397,9 @@ def asks_for_quote(text: str) -> bool:
     return bool(set(_normalize(text).split()) & _PRICE_STEMS) or bool(_HOW_MUCH_RE.search(_plain(text)))
 
 
-def spain_salutation() -> str:
-    """Buenos días / Buenas tardes / Buenas noches by Spain's local clock."""
-    hour = datetime.now(_MADRID).hour
+def spain_salutation(at: Optional[float] = None) -> str:
+    """Buenos días / Buenas tardes / Buenas noches by Spain's local clock - now, or `at` that time."""
+    hour = datetime.fromtimestamp(time.time() if at is None else at, _MADRID).hour
     if 6 <= hour < 14:
         return "Buenos días"
     if 14 <= hour < 21:
@@ -714,15 +728,45 @@ def _more_than_one(block: ServiceBlock) -> bool:
     return quantity > 1 if told else block.several or (isinstance(quantity, int) and quantity > 1)
 
 
+def without_photo(conversation: Conversation, block: ServiceBlock) -> Optional[services.WithoutPhoto]:
+    """What they're asked about an item they've no photo of, for an approximate price (services.json "without_photo") -
+    the client (2026-12-14), on "Ahora mismo no te puedo mandar foto" / "Pero un presupuesto aprox es posible?", answered
+    "En breve le daremos su presupuesto personalizado." with nothing to price it by: "si no tiene foto, hay que preguntar de
+    qué color es, cuántos asientos tiene, y nivel de suciedad". It takes the place of the item's other questions. None for an
+    item without such a list, and once a photo shows it - or one staff have yet to look at: the photo says it."""
+    rule = services.get(block.service).without_photo
+    if rule is None or not block.no_photo or _unread_photos(conversation) or _photo_count(conversation, block, any_part=True)[0]:
+        return None
+    return rule
+
+
+def opens_list(conversation: Conversation, question: str) -> bool:
+    """`question` has the list for an item without a photo (without_photo)."""
+    return any(rule.opening in question for b in conversation.open_blocks() for rule in [services.get(b.service).without_photo] if rule)
+
+
+def _instead_of_photo(block: ServiceBlock, to_ask: List[str]) -> str:
+    """The client's list for an item without a photo, with what they haven't told; once they've answered part of it, the rest
+    in its own words ("¿De qué color es el sofá?")."""
+    service, several = services.get(block.service), _more_than_one(block)
+    rule = service.without_photo
+    if any(d in block.asked and d not in to_ask for d in rule.lines):
+        return lines(*((service.details[d].question_plural if several else None) or service.details[d].question for d in to_ask))
+    said = rule.lines_plural if several else rule.lines
+    return "\n".join([rule.opening, *(said[d] for d in to_ask), rule.closing])
+
+
 def _missing(conversation: Conversation, block: ServiceBlock) -> List[str]:
     """Required details still to ask: what neither the customer said nor their photo
     showed (the AI's reading fills block.values first - apply_photo_readings). The photo
     is missing while what they sent doesn't serve (photo_need) - asked for again once,
-    then left to staff. Nor is one missing that something else they've given will do for (_given_instead)."""
+    then left to staff. Nor is one missing that something else they've given will do for (_given_instead).
+    Of an item they've no photo of, what's on the client's list for it instead (without_photo)."""
     service = services.get(block.service)
     missing = []
+    instead = without_photo(conversation, block)
     for detail in service.details.values():
-        if not detail.required:
+        if not (detail.required if instead is None else detail.key in instead.lines):
             continue
         if detail.type == "photo":  # "No tengo foto": staff judge without it
             have = photo_need(conversation, block) is None
@@ -744,11 +788,17 @@ def handed_over(conversation: Conversation) -> List[ServiceBlock]:
     return [b for b in conversation.open_blocks() if services.get(b.service).handover]
 
 
-def next_question(conversation: Conversation) -> Optional[Tuple[str, List[List[str]]]]:
+def reminded(conversation: Conversation) -> bool:
+    """The last thing we told them is the next day's reminder (app/reminder.py): what they write now is the answer to it."""
+    return conversation.is_collecting() and WAITING_INFO in conversation.last_reply
+
+
+def next_question(conversation: Conversation, again: bool = False) -> Optional[Tuple[str, List[List[str]]]]:
     """The next thing to ask - only what's still missing, one group of details
     per service - and the [service, detail] pairs it asks for. None once
     everything needed to quote is in - or when all that's open is work the bot doesn't handle
-    (services.OTHER): a specialist takes it from there."""
+    (services.OTHER): a specialist takes it from there. `again`: a photo we're waiting for is asked for as the first time,
+    not "Quedamos a la espera de la foto" - to who answers the reminder, which has just told them that."""
     if conversation.open_blocks() and not asked_about(conversation):
         return None
     parts, asking = [], []
@@ -764,6 +814,10 @@ def next_question(conversation: Conversation) -> Optional[Tuple[str, List[List[s
     for block in conversation.open_blocks():  # what staff already have isn't asked again
         service = services.get(block.service)
         missing = set(_missing(conversation, block))
+        instead = without_photo(conversation, block)
+        if instead and missing:
+            plan.append((block, service, None, [d for d in instead.lines if d in missing]))
+            continue
         group = next((g for g in service.ask if missing & set(g.details)), None)
         if group is None:
             continue
@@ -773,8 +827,8 @@ def next_question(conversation: Conversation) -> Optional[Tuple[str, List[List[s
         # item is asked for again, once
         photos_before = block.photos_at_reask if block.photo_reasked else 0
         to_ask = [d for d in group_missing
-                  if not (service.details[d].type == "photo" and conversation.photos <= photos_before
-                          and (d in block.asked or block.service in conversation.photo_asked))]
+                  if again or not (service.details[d].type == "photo" and conversation.photos <= photos_before
+                                   and (d in block.asked or block.service in conversation.photo_asked))]
         if len(to_ask) < len(group_missing):
             waiting_for.append(service.label)
         if to_ask:
@@ -791,6 +845,10 @@ def next_question(conversation: Conversation) -> Optional[Tuple[str, List[List[s
     waiting_photo = bool(waiting_for)
     combine = len(photo_items) > 1
     for block, service, group, to_ask in plan:
+        if group is None:  # no photo of it
+            parts.append(_instead_of_photo(block, to_ask))
+            asking.extend([block.service, d] for d in to_ask)
+            continue
         need = needs[id(block)]
         own_words = need in (PHOTO_UNCLEAR, PHOTO_SAME, PHOTO_REST)
         questions = [d for d in to_ask if not ((combine or own_words) and service.details[d].type == "photo")]
@@ -934,7 +992,30 @@ def _line_details() -> Dict[str, frozenset]:
         for detail in service.details.values():
             add(detail.question, service.key, [detail.key])
             add(detail.question_plural, service.key, [detail.key])
+        for said in (service.without_photo.lines, service.without_photo.lines_plural) if service.without_photo else ():
+            for detail, line in said.items():
+                add(line, service.key, [detail])
     return found
+
+
+def _list_lines() -> Dict[str, frozenset]:
+    """A line of the list for an item without a photo -> the other ways we ask the same: in the plural, or in its own words."""
+    found: Dict[str, frozenset] = {}
+    for service in services.SERVICES.values():
+        rule = service.without_photo
+        for detail in rule.lines if rule else ():
+            listed, asked = [rule.lines[detail], rule.lines_plural[detail]], service.details[detail]
+            ways = {" ".join(_plain(line).split()) for line in filter(None, [*listed, asked.question, asked.question_plural])}
+            for line in listed:
+                key = " ".join(_plain(line).split())
+                found[key] = frozenset(ways - {key})
+    return found
+
+
+def same_asked(line: str) -> frozenset:
+    """The other lines that ask what a line of the list for an item without a photo asks: asked there, it's been asked
+    once - what they leave out of their answer is asked once more, not twice."""
+    return _LIST_LINES.get(line, frozenset())
 
 
 def asked_in_other_words(conversation: Conversation, line: str, shown: set) -> bool:
@@ -945,6 +1026,8 @@ def asked_in_other_words(conversation: Conversation, line: str, shown: set) -> b
     asks = _LINE_DETAILS.get(line)
     told = {pair for other in shown for pair in _LINE_DETAILS.get(other, ())}
     if not asks or not asks <= told:
+        return False
+    if line in shown and line in _LIST_LINES:  # goes out again with the rest of its list, or not at all: main._lines_to_send
         return False
     block = conversation.block(next(iter(asks))[0])
     missing = _missing(conversation, block) if block else []
@@ -985,7 +1068,7 @@ def mark_unknown(conversation: Conversation, text: str, answered: bool = False) 
     meant: List[Tuple[str, str]] = []
     for clause in services.unsure(_told(text) if "?" in text else text):
         named = [(b.service, d.key) for b in conversation.open_blocks() for d in services.get(b.service).details.values()
-                 if d.required and services.about(d, clause)]
+                 if (d.required or (b.service, d.key) in asked) and services.about(d, clause)]
         meant += [pair for pair in named if pair in asked] or named or ([] if answered else asked)
     marked = []
     for service_key, detail_key in dict.fromkeys(meant):
@@ -1000,12 +1083,45 @@ def mark_unknown(conversation: Conversation, text: str, answered: bool = False) 
 
 # "No tengo foto", "No puedo mandar fotos", "No puedo mandaros fotos", "Ahora mismo no os puedo hacer la foto" -
 # the AI's reading says it however it's put ("sin_foto"); this is for when there's no AI
-_NO_PHOTO_RE = re.compile(r"\b(no tengo (ninguna |la |las )?fotos?|sin fotos?|no (\w+ )?(puedo|podemos|podria|se) "
-                          r"(hacer|mandar|enviar|sacar|pasar)\w* (\w+ )?fotos?)\b")
+_NO_PHOTO_RE = re.compile(r"\b(no (tengo|tenemos|dispongo de) (ninguna |la |las )?fotos?|sin (\w+ )?fotos?|no (\w+ )?(puedo|podemos|podria|se) "
+                          r"(hacer|mandar|enviar|sacar|pasar|ensenar|mostrar)\w* (\w+ )?fotos?)\b")
 
 
 def says_no_photo(text: str) -> bool:
     return bool(_NO_PHOTO_RE.search(_plain(text)))
+
+
+_DENIED_PHOTO_RE = re.compile(r"\b(?:no|sin|tampoco|ni)\b.*\bfotos?\b|\bfotos?\b.*\b(?:no|tampoco)\b")
+
+
+def items_without_photo(text: str) -> List[str]:
+    """Of which items they say they've no photo: "De la alfombra no le puedo enseñar fotos, está enrollada. Del sofá le envío
+    fotos" - the rug. Those named where they say it ("ni de la alfombra" goes on from it), else those the message names."""
+    found, saying = [], False
+    for clause in re.split(r"[,;.:!?\n]|\bpero\b", text):
+        said = _plain(clause)
+        if _DENIED_PHOTO_RE.search(said) or (saying and re.match(r"(?:y )?(?:ni|tampoco)\b", said)):
+            saying = True
+            found += services.detect_services(clause)
+        elif said:
+            saying = False
+    return list(dict.fromkeys(found or services.detect_services(text)))
+
+
+# an approximate price: "¿Un presupuesto aprox es posible?", "¿Cuánto costaría más o menos?", "un precio orientativo", "para
+# hacerme una idea del precio" - not how big it is: "Mide aproximadamente 2 metros, ¿cuánto sería?"
+_APPROXIMATE_RE = re.compile(r"\b(?:aprox\w*|orientativ\w*|estimad[oa]s?|estimativ\w*|estimacion|mas o menos|a ojo|una idea|asi por encima)\b")
+_AN_APPROXIMATE_RE = re.compile(r"\b(?:un|uno|alguno|algo) (?:aprox\w*|orientativo|estimado)\b")
+_APPROXIMATE_ELSE_RE = re.compile(  # ... nor how long it takes: "¿Cuánto es la duración aproximada?"
+    r"\b(?:aprox\w*|mas o menos) (?:de |unos |unas )?\d|\d[\d.,x]* ?(?:\w+ ){0,2}(?:aprox\w*|mas o menos)\b|"
+    r"\b(?:duracion|tiempo|fechas?|horas?|dias?|medidas?|tamano|superficie|largo|ancho|metros) (?:aprox\w*|estimad[oa]s?|mas o menos)\b")
+
+
+def asks_approximate(text: str) -> bool:
+    """They ask for an approximate price."""
+    said = _APPROXIMATE_ELSE_RE.sub(" ", " ".join(_plain(text).split()))
+    return any(_AN_APPROXIMATE_RE.search(part) or (_APPROXIMATE_RE.search(part) and asks_for_quote(part))
+               for part in re.split(r"[;.:!]", said))
 
 
 # said when a photo is being waited for: they've sent it - "Ya te la mandé", "Ya os había mandado", "Os la pasé ayer",
@@ -1076,7 +1192,8 @@ _WILL_SEND_RE = re.compile(r"\b(?:tengo|tendria|tenemos) que (?:preguntar|mirar|
                            r"[^.?!\n]{0,60}\b(?:(?:mand|envi|pas)(?:o|are|amos|aremos)|hago|hare|haremos)\b|"
                            rf"\b(?:puedo|podria|podemos|podriamos) (?:mandar|enviar|pasar|hacer)\w*[^.?!\n]{{0,40}}\b(?:{_IN_A_WHILE}|cuando)\b|"
                            r"\b(?:se|te|os) (?:la|las|lo|los) (?:(?:mand|envi|pas)(?:o|are|amos|aremos)|hago|hare)\b")
-_LATER_RE = re.compile(rf"(?<!para )\b(?:{_IN_A_WHILE}|en cuanto|(?:un|dame un|deme un) (?:moment|segund|minut)\w+|espere?|no estoy en casa|cuando llegue)\b")
+_LATER_RE = re.compile(rf"(?<!para )\b(?:{_IN_A_WHILE}|en cuanto|(?:un|dame un|deme un) (?:moment|segund|minut)\w+|espere?|no estoy en casa|cuando llegue|"
+                       r"(?:(?<!por )ahora(?: mismo)?|todavia|aun) no|no (?:puedo|podemos) ahora|no (?:he|hemos) podido)\b")
 
 
 def says_will_send(text: str) -> bool:
@@ -1084,8 +1201,50 @@ def says_will_send(text: str) -> bool:
 
 
 def says_later(text: str) -> bool:
-    """In a few words, to what we've just asked them for: "Luego", "En un ratito", "Ahora no estoy en casa" - not "Para mañana"."""
+    """In a few words, to what we've just asked them for: "Luego", "En un ratito", "Ahora no puedo", "Todavía no" - not "Para mañana"."""
     return len(text.split()) <= 8 and bool(_LATER_RE.search(_plain(text)))
+
+
+# made only of these: "No, gracias", "Gracias, pero no", "Ya no", "Al final no", "De momento no me interesa" - not "Todavía no",
+# "Ahora no" (says_later)
+_DECLINE = frozenset("no nop nada".split())
+_DECLINE_WORDS = _DECLINE | frozenset("ya al final pero de momento gracias muchas muchisimas mil muy amable hola buenos buenas dias dia tardes noches "
+                                      "lo la me nos le siento sentimos perdon perdone perdona disculpe disculpa interesa hace falta quiero queremos "
+                                      "necesito necesitamos".split())
+# "No me escriban más", "No he solicitado nada", "Me he equivocado de número", "Era solo curiosidad"
+_LEAVE_RE = re.compile(
+    r"\bno (?:me|nos) (?:vuelv\w+ a )?(?:escrib|mand|envi|contact)\w+[^.?!\n]{0,20}\bmas\b|\bno (?:me|nos) molest\w+|"
+    r"\bdej\w+ de (?:escrib|mand|envi|molest|contact)\w*|\bno (?:he|hemos) (?:pedido|solicitado) (?:nada|ning\w+|presupuesto|informacion)|"
+    r"\b(?:se ha|se han|te has|os habeis) (?:equivocado|confundido)\b|\b(?:numero|persona|chat) equivocad[oa]\b|"
+    r"\b(?:equivocado|equivoque|confundido|confundi) de (?:numero|telefono|persona|chat|conversacion|grupo)\b|"
+    r"^\W*(?:(?:hola|uy|ay|perdon\w*|disculp\w+|lo siento)\W+)*(?:me|nos) (?:he |hemos )?(?:equivocado|equivoque|equivocamos|confundido|confundi)\W*$|"
+    r"\b(?:solo|era|fue|por) (?:\w+ ){0,2}curiosidad\b|\bsolo (?:estaba|estoy|estabamos) mirando\b|\bdar(?:me|nos)? de baja\b|^\W*(?:stop|baja)\W*$")
+
+
+def turns_down(text: str, bare: bool = False) -> bool:
+    """They don't want it (any more, or for now), it wasn't for us, or they don't want to be written to: asking again would be
+    the worst answer. `bare`: a "no" and nothing else counts too."""
+    said = re.sub(r"\bpor (?:ahora|el momento)\b", "de momento", " ".join(_plain(text).split()))
+    words = {re.sub(r"(\w)\1+", r"\1", word) for word in re.findall(r"[a-z]+", said)}  # "nooo"
+    if "?" in text or re.search(r"\d", text):
+        return False
+    if words & _DECLINE and words <= _DECLINE_WORDS:
+        return bare or len(words) > 1
+    return len(said.split()) <= 15 and bool(_LEAVE_RE.search(said))
+
+
+# "El lunes te la mando", "Este finde mido la alfombra", "Estoy de viaje, a la vuelta os la envío" - not "Mañana lunes..."
+_ANOTHER_DAY_RE = re.compile(
+    r"(?<!manana )\b(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|finde|fin(?:es)? de semana|pasado manana)\b|"
+    r"\b(?:semana|mes) que viene\b|\bproxim[oa]s? (?:semana|mes|dias?)\b|\b(?:de viaje|de vacaciones|a la vuelta)\b|"
+    r"\b(?:dentro de|en) (?:un par de|unos|unas|dos|tres|cuatro|cinco|seis|\d+) (?:dias|semanas)\b|\bcuando (?:vuelv|volv|regres)\w+")
+_GET_IT_RE = re.compile(r"\b(?:(?:mand|envi|pas|adjunt)(?:o|are|amos|aremos)|hago|hare|haremos|mido|medire|mediremos|digo|dire|diremos)\b")
+
+
+def sends_another_day(text: str, promised: bool = False) -> bool:
+    """They'll send what we asked for, but neither today nor tomorrow. `promised`: we know they say they'll send it."""
+    said = _plain(text)
+    return "?" not in text and bool(_ANOTHER_DAY_RE.search(said)) and (promised or bool(_GET_IT_RE.search(said)))
 
 
 def promises_photo(text: str) -> Optional[str]:
@@ -1115,18 +1274,25 @@ def enough_photos(conversation: Conversation, sorry: bool) -> str:
     return ENOUGH_PHOTOS[conversation.photos == 1, sorry]
 
 
-def mark_no_photo(conversation: Conversation, asked_again: bool = False) -> List[str]:
+def mark_no_photo(conversation: Conversation, asked_again: bool = False, have_none: bool = False,
+                  approximate: bool = False, items: Iterable[str] = ()) -> List[str]:
     """They can't send the photo - or have sent what there is: the items whose photos still lack
     something go to staff without it ("Quedamos a la espera de la foto" after "No puedo mandaros
     fotos" made no sense - client, 2026-12-08: some things, rugs, are priced without one).
-    `asked_again`: only those we've asked another photo of (photo_asked_again)."""
-    marked = []
+    `asked_again`: only those we've asked another photo of (photo_asked_again). `have_none`: they say they've none to send -
+    what we need to know instead is asked (without_photo). `approximate`: they ask for an approximate price while we wait
+    for the photo: the items that can have one without it; the others' is still waited for. `items`: those they
+    say it of (items_without_photo), when they name any."""
+    marked, items = [], set(items)
     for block in conversation.open_blocks():
         photo = _photo_detail(block.service)
-        if asked_again and not block.photo_reasked:
+        if (asked_again and not block.photo_reasked) or (items and block.service not in items) or (
+                approximate and services.get(block.service).without_photo is None):
             continue
-        if photo is not None and photo.key not in block.unknown and photo_need(conversation, block):
+        need = photo_need(conversation, block) if photo is not None and photo.key not in block.unknown else None
+        if need and not (approximate and need != PHOTO_MISSING):
             block.unknown.append(photo.key)
+            block.no_photo = have_none or approximate
             marked.append(block.service)
     return marked
 
@@ -1154,6 +1320,8 @@ def resume_text(question: str) -> str:
         return "Cuando pueda, envíenos la foto para poderle brindar su presupuesto."
     if question.startswith("¿"):
         question = "¿" + question[1].lower() + question[2:]
+    elif question.startswith("Para "):  # the list for an item without a photo (without_photo)
+        question = "p" + question[1:]
     return f"Por cierto, {question}"
 
 
@@ -1498,7 +1666,7 @@ def extraction_from_ai(parsed: dict, text: str) -> Extraction:
             if detail is None or detail.type == "photo":
                 continue
             if value == services.DONT_KNOW and value not in detail.choices:  # "las medidas no las sé": not asked (again)
-                if detail.required:
+                if service.may_ask(detail):
                     extraction.unknown.setdefault(service.key, []).append(key)
                 continue
             cleaned = services.value_read(detail, value)
@@ -1830,17 +1998,25 @@ def _lead(sentence: str) -> str:
     return head.strip(" ,;") if re.search(r"[,;]\s*(?:y\s+)?(?:el|la|los|las|un|una|del|de)?\s*$", head) else ""
 
 
-_YES_WORDS, _NO_WORDS = {"si", "claro"}, {"no"}
+_YES_WORDS, _NO_WORDS = {"si", "claro"}, {"no", "nada", "ninguna", "ninguno"}  # "Nada, gracias" to "¿Tiene alguna mancha?"
 
 
 def _lone_yes_no(text: str) -> Optional[bool]:
     """The one sí/no in a short reply that answers several questions at once:
     "3 y sí" to "¿Cuántas plazas tiene y tiene chaise longue?". "No sé" isn't a no."""
-    words = re.findall(r"\w+", _plain(text))
+    words = re.findall(r"\w+", re.sub(r"\bde nada\b", " ", _plain(text)))  # "De nada", to our thanks, answers nothing
     if len(words) > 6 or ("no" in words and ({"se", "sabe", "seguro"} & set(words))):
         return None
     yes, no = bool(_YES_WORDS & set(words)), bool(_NO_WORDS & set(words))
     return True if yes and not no else False if no and not yes else None
+
+
+_OPENS_WITH_YES_RE = re.compile(r"^\W*(?:(?:hola|buen[oa]s?|dias|tardes|noches|ah|pues)\W+)*(?:si|claro|vale|ok|okey|de acuerdo|perfecto)\b")
+
+
+def opens_with_yes(text: str) -> bool:
+    """"Sí, y también una alfombra", "Vale, es de 3 plazas"."""
+    return bool(_OPENS_WITH_YES_RE.search(_plain(text)))
 
 
 def answers_yes_no(conversation: Conversation, text: str) -> bool:
@@ -1872,7 +2048,8 @@ def _read_about(extraction: Extraction, service_key: str, text: str,
     values = extraction.services.setdefault(service_key, {})
     stated = services.stated_values(service_key, text)
     for clause in services.unsure(text):  # "las medidas no las sé": not asked (again)
-        named = [d for d in services.get(service_key).details.values() if d.required and d.type != "photo" and services.about(d, clause)]
+        named = [d for d in services.get(service_key).details.values()
+                 if (d.required or d in asked) and d.type != "photo" and services.about(d, clause)]
         for detail in named:
             if detail.key not in stated and services.DONT_KNOW in detail.choices:
                 values.setdefault(detail.key, services.DONT_KNOW)
@@ -2089,6 +2266,14 @@ def only_when(text: str) -> bool:
 
 
 _THEN = " / "  # between what they said of it and what they add
+
+
+_FROM_TODAY_RE = re.compile(r"\b(?:hoy|ahora|(?<!la )manana|esta (?:misma )?(?:tarde|noche)|(?:en|dentro de) (?:\w+ ){1,3}dias)\b")
+
+
+def counts_from_today(when: str) -> bool:
+    """"Mañana", "esta tarde", "en dos días" - another day by the next one. Not "el viernes" nor "el jueves por la mañana"."""
+    return bool(_FROM_TODAY_RE.search(_plain(when)))
 
 
 def when_with(before: Optional[str], when: str, text: str = "") -> str:
@@ -2335,8 +2520,10 @@ def describe_for_ai(conversation: Conversation) -> str:
     city = conversation.city or (known or {}).get("city")
     when = conversation.when_needed if conversation.stage != "idle" else None
     photos = f" Fotos que ha mandado: {conversation.photos}." if conversation.is_collecting() and conversation.photos else ""
+    reminder = f" No nos contestó, y al día siguiente le hemos escrito: {WAITING_INFO!r}" if reminded(conversation) else ""
     return (f"Servicios en curso: {services_text}. Ciudad: {city or 'desconocida'}. "
-            f"Para cuándo: {when or 'desconocido'}.{photos}")
+            f"Para cuándo: {when or 'desconocido'}.{photos}{reminder}")
 
 
 _LINE_DETAILS = _line_details()
+_LIST_LINES = _list_lines()

@@ -82,9 +82,11 @@ class Chat:
 
     def last_ours(self) -> List[Turn]:
         """The last thing we told them, staff or the bot - also when it came in several messages ("Jueves a
-        las 16.00" + "¿Le viene bien?")."""
+        las 16.00" + "¿Le viene bien?"). Not the next day's reminder (app/reminder.py): it's about what came before it."""
         said: List[Turn] = []
         for turn in reversed(self.turns):
+            if turn.who == BOT and intake.WAITING_INFO in turn.text:
+                continue
             if turn.who == CUSTOMER:
                 if said:
                     break
@@ -436,8 +438,13 @@ async def understand(chat: Chat, message: dict, request: Optional[dict] = None) 
             when, decision = read_.get("cuando"), read_.get("decide")
             owed = read_.get("pendiente")
             wants = read_["quiere"]
-            if wants == COURTESY and is_acknowledgement(text) and _understand_locally(chat, text, media).wants == DATE:
+            locally = _understand_locally(chat, text, media).wants if is_acknowledgement(text) else None
+            if wants == COURTESY and locally == DATE:
                 wants = DATE  # "Vale, perfecto" to the price: a yes
+            elif wants == PERSON and locally == COURTESY and not decision and "gracias" in plain(text):
+                # a thanks for what we told them is for nobody to answer: the AI took it as staff's one time in four after
+                # "...en un momento le indicamos." - and "Gracias" got "De acuerdo, lo tendremos en cuenta."
+                wants = COURTESY
             return _possible(chat, text, Reading(wants, when.strip()[:120] if isinstance(when, str) and when.strip() else None,
                                                  _DECISIONS.get(decision) if isinstance(decision, str) else None,
                                                  owed if isinstance(owed, bool) else None))

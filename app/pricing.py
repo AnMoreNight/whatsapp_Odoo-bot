@@ -216,8 +216,9 @@ def estimate(conversation, zone: Optional[str] = None, zone_adjustment: float = 
                 "surcharges_unpriced": [], "amount": None, "amount_max": None}
         lines.append(line)
         for detail in rules.get("check", []):
-            if detail not in values:
-                to_check.append(f"{service.label}: {service.details[detail].label} (ver foto)")
+            if detail not in values and detail not in block.unknown:  # what they don't know, the card says already
+                seen = conversation.photos or block.sent
+                to_check.append(f"{service.label}: {service.details[detail].label} " + ("(ver foto)" if seen else "sin indicar"))
 
         if rules.get("manual"):
             missing.append(f"{service.label}: se presupuesta a mano")

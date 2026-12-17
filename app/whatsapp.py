@@ -22,7 +22,8 @@ _MAX_RETRY_DELAY_SECONDS = 5
 
 def send_text_message(channel: Channel, to: str, body: str) -> Optional[str]:
     """Send a plain-text WhatsApp message to `to`, from `channel`'s number - its message id
-    (its delivery comes back as a status with that id), None if it wasn't accepted."""
+    (its delivery comes back as a status with that id), None if it wasn't accepted, "" if
+    we weren't told: it may have gone out."""
     if channel.provider == "odoo":
         return odoo_channel.post_text(channel, to, body)
     return _post(
@@ -158,7 +159,7 @@ async def download_media(channel: Channel, media: dict) -> Optional[Tuple[bytes,
 def _post(channel: Channel, payload: dict, _attempt: int = 0) -> Optional[str]:
     """Send it; the message id if 360dialog accepted it ("sent" if it gave none), None if
     not (WhatsApp may still fail to deliver it - that comes back later as a status, see
-    app/main.py _log_failed_deliveries)."""
+    app/main.py _log_failed_deliveries), "" if it got the message and didn't answer."""
     url = f"{channel.api_base_url}/messages"
     headers = {"D360-API-KEY": channel.api_key, "Content-Type": "application/json"}
     try:
@@ -180,6 +181,9 @@ def _post(channel: Channel, payload: dict, _attempt: int = 0) -> Optional[str]:
         logger.error(
             "[%s] 360dialog API error %s: %s", channel.id, exc.response.status_code, exc.response.text
         )
+    except (httpx.ReadTimeout, httpx.ReadError, httpx.RemoteProtocolError) as exc:
+        logger.error("[%s] 360dialog didn't answer - the message may have gone out: %s", channel.id, type(exc).__name__)
+        return ""
     except httpx.HTTPError as exc:
         logger.error("[%s] 360dialog API request failed: %s", channel.id, exc)
     return None

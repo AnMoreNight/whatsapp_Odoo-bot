@@ -10,7 +10,7 @@ for s in ("", "-wal", "-shm"):
     if os.path.exists(DB + s): os.remove(DB + s)
 os.environ.update(DATABASE_PATH=DB, REPLY_WAIT_SECONDS="0", PHOTO_ANALYSIS="false", OPENAI_API_KEY="",
                   STAFF_NOTIFY_NUMBERS="34600000999", STAFF_NOTIFY_TEMPLATE="", STAFF_NOTIFY_PHOTO_TEMPLATE="",
-                  STAFF_EXTRA_PHOTO_TEMPLATE="", STAFF_DATE_TEMPLATE="", ODOO_URL="", ODOO_API_KEY="")
+                  STAFF_EXTRA_PHOTO_TEMPLATE="", STAFF_DATE_TEMPLATE="", ODOO_URL="", ODOO_API_KEY="", NEXT_DAY_REMINDER="false")
 
 import logging
 from unittest.mock import patch

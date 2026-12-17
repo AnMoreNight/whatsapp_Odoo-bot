@@ -10,8 +10,10 @@ from typing import Any, Dict, List, Optional
 from app import store
 from app.config import settings
 
-_STALE_SECONDS = 24 * 3600  # an intake untouched for a day starts over
+_STALE_SECONDS = 24 * 3600  # an intake untouched for a day starts over...
+_REMINDED_STALE_SECONDS = 7 * 86400  # ... a week, once we've told them we're waiting for the rest (app/reminder.py): "Sí", "No, gracias" answer that
 _FILE_BEFORE_SECONDS = 3600  # a file sent this long before the request started is the request's ("plano.pdf", then "Quiero presupuesto...")
+_ASKED_TODAY_SECONDS = 24 * 3600  # asked "¿Tiene alguna otra pregunta?" since then, a new request doesn't have them asked again
 
 # where a place we didn't ask for came from - the card says "(de su solicitud anterior)"
 KNOWN_FROM_REQUEST = "su solicitud anterior"
@@ -52,6 +54,7 @@ class ServiceBlock:
     several: bool = False  # "varias alfombras": more than one, how many not said
     # each one's details, when they tell them one by one ("una de 2x3", "otra de 1x2") - `values` are the first one's (intake._with_pieces)
     pieces: List[Dict[str, Any]] = field(default_factory=list)
+    no_photo: bool = False  # they've none of it to send now, or want an approximate price before they do (intake.without_photo)
 
 
 @dataclass
@@ -73,7 +76,11 @@ class Conversation:
     last_asked_details: List[List[str]] = field(default_factory=list)  # [service, detail] it asked for
     last_asked_id: Optional[str] = None  # WhatsApp's id of that question's message - its delivery comes back as a status
     last_asked_delivered_at: Optional[float] = None  # when it reached their phone (that status)
-    last_message_sent_at: Optional[float] = None  # when they sent their latest message (WhatsApp's timestamp)
+    last_message_sent_at: Optional[float] = None  # when they sent their latest message (WhatsApp's timestamp) - not a reaction
+    last_channel: Optional[str] = None  # ... and the one of `channels` they sent it to
+    # this intake: when we reminded them, the next day, of what they hadn't sent us (app/reminder.py) - once
+    reminded_at: Optional[float] = None
+    another_day: bool = False  # this intake: they'll send it some other day ("El lunes te la mando") - not reminded the next one
     resumed: str = ""  # last question re-raised after an FAQ answer - re-raised once only
     line_counts: Dict[str, int] = field(default_factory=dict)  # each question line of this intake: times sent (app/main.py _lines_to_send)
     faq_interruptions: int = 0
@@ -89,6 +96,10 @@ class Conversation:
     adding_since: Optional[float] = None  # when that item started being added (a price staff give after it covers it)
     pending_price: Optional[dict] = None  # a price staff gave before the intake was complete - the request gets it once built
     last_courtesy: str = ""  # app/aftercare.py: "offered" (asked if they need anything else) or "goodbye" - cleared by any other reply
+    # ... and when they were said, whatever has been said since (app/aftercare.py note_said): "¿Tiene alguna otra pregunta?" is
+    # asked once, until another request on another day (start_intake)
+    offered_at: Optional[float] = None
+    goodbye_at: Optional[float] = None
     last_reply: str = ""  # the last message the bot sent them - "¿Para cuándo lo necesitaría?" still open (app/main.py)
     business: bool = False  # a company's request ("somos una empresa", an office) - a CRM lead in Odoo too
     odoo_partner_id: Optional[int] = None  # the customer's contact in Odoo, once found or created (app/odoo_sync.py)
@@ -102,6 +113,7 @@ class Conversation:
     waiting: Optional[dict] = None
     collecting_since: Optional[float] = None  # when this intake began - staff writing after it have taken it up by hand
     photo_claimed: bool = False  # this intake: they say they sent the photo before, and it isn't in what we have - staff look
+    no_photo_said: bool = False  # this intake: they've no photo to send, said before what it's for ("No tengo foto, pero quiero un presupuesto")
     earlier_photos: int = 0  # this intake: how many of `photos` they'd sent before it, in the chat - taken as they are
     told_before: List[str] = field(default_factory=list)  # this intake: the client's method messages they've had (services.json "process_info")
     photo_asked: List[str] = field(default_factory=list)  # this intake: the items whose photo staff had just asked them for by hand
@@ -127,6 +139,9 @@ class Conversation:
         self.adding_to = self.adding_since = None
         self.collecting_since = time.time()
         self.photo_claimed, self.earlier_photos, self.told_before, self.photo_asked = False, 0, [], []
+        self.no_photo_said = False
+        if self.offered_at is not None and time.time() - self.offered_at > _ASKED_TODAY_SECONDS:
+            self.offered_at = None
         self._clear_questions()
         self.use_known_place()
 
@@ -172,6 +187,7 @@ class Conversation:
         self.adding_to = self.requests[-1]["id"] if self.requests else None
         self.adding_since = self.collecting_since = time.time()
         self.photo_claimed, self.earlier_photos, self.told_before, self.photo_asked = False, 0, [], []
+        self.no_photo_said = False
         for block in self.services:
             block.sent = True
         self.photos = 0
@@ -204,6 +220,7 @@ class Conversation:
         self.last_asked_details = []
         self.resumed = ""
         self.line_counts = {}
+        self.reminded_at, self.another_day = None, False
 
     def is_collecting(self) -> bool:
         return self.stage == "collecting"
@@ -251,10 +268,12 @@ def load(phone: str) -> Conversation:
     known = {f.name for f in fields(Conversation)}
     conversation = Conversation(**{k: v for k, v in data.items() if k in known})
     conversation.services = [_current(ServiceBlock(**b)) for b in data.get("services", [])]
-    # an intake untouched for a day starts over; a request with staff (and an item being added
+    if "offered_at" not in data and conversation.requests:  # recorded before this was kept: they've most likely been asked
+        conversation.offered_at = conversation.updated
+    # an intake untouched for a day starts over - for a week, once reminded; a request with staff (and an item being added
     # to it) stays open until the chat - customer and staff - has been quiet for REVIEW_PAUSE_DAYS
     with_staff = conversation.is_with_staff() or conversation.adding_to
-    limit = settings.review_pause_days * 86400 if with_staff else _STALE_SECONDS
+    limit = settings.review_pause_days * 86400 if with_staff else _REMINDED_STALE_SECONDS if conversation.reminded_at else _STALE_SECONDS
     if conversation.stage != "idle" and time.time() - conversation.updated > limit:
         conversation.finish_request()  # a message now is a new request, not the old one
     return conversation

@@ -39,6 +39,7 @@ class Settings:
     enable_buttons: bool
     photo_analysis: bool
     reply_wait_seconds: float
+    next_day_reminder: bool
     database_path: str
 
 
@@ -89,5 +90,7 @@ settings = Settings(
     # they arrive one by one: what we still need is asked once none has come for this long - one
     # reply to all of them (0 = reply to each message straight away)
     reply_wait_seconds=float(os.getenv("REPLY_WAIT_SECONDS", "3")),
+    # who hasn't sent what we asked them for (the photo, the measurements...) is reminded once, the next day (app/reminder.py)
+    next_day_reminder=_bool_env("NEXT_DAY_REMINDER", True),
     database_path=os.getenv("DATABASE_PATH", "data/bot.db"),
 )

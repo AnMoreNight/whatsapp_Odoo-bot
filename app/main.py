@@ -12,7 +12,7 @@ from typing import Dict, Optional
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 
 from app import (aftercare, ai_match, budget, conversation as conversations, history, jobs, locations, odoo_channel,
-                 odoo_sync, quote, returning, services, staff)
+                 odoo_sync, quote, reminder, returning, services, staff)
 from app.background import finish, run_alongside
 from app.channels import Channel, get_channel
 from app.config import settings
@@ -22,6 +22,8 @@ from app.faq import (
     COMMON_STEMS,
     FALLBACK_MESSAGE,
     GENERAL_TOPIC,
+    asked_for,
+    asks_them,
     find_entry,
     get_candidates,
     get_entry_by_id,
@@ -32,6 +34,7 @@ from app.faq import (
     without_asking,
 )
 from app.intake import (
+    APPROXIMATE_OUTRO,
     CITY_QUESTION,
     ENOUGH_PHOTOS,
     INTAKE_RECEIVED_AFTER_PHOTO,
@@ -42,6 +45,7 @@ from app.intake import (
     METHOD_OUTRO,
     NOW,
     is_greeting,
+    items_without_photo,
     lines,
     WAITING_PHOTO,
     SEND_HERE,
@@ -53,6 +57,7 @@ from app.intake import (
     apply_photo_readings,
     area_asked,
     asked_about,
+    asks_approximate,
     asks_for_call,
     asks_for_quote,
     asks_if_enough,
@@ -63,6 +68,7 @@ from app.intake import (
     asked_in_other_words,
     awaits_photo,
     calls,
+    counts_from_today,
     describe_for_ai,
     details_asked,
     enough_photos,
@@ -82,6 +88,8 @@ from app.intake import (
     only_greets,
     only_missing,
     only_when,
+    opens_with_yes,
+    opens_list,
     opens_with_greeting,
     photo_asked_again,
     photo_mismatch,
@@ -93,18 +101,25 @@ from app.intake import (
     read_locally,
     read_town_answer,
     record_asked,
+    reminded,
     resume_text,
+    same_asked,
     says_dont_know,
+    says_later,
     says_no_photo,
     says_one_more,
     says_photo_sent,
+    says_will_send,
+    sends_another_day,
     settle_other_work,
     question_in,
     speaks_of_own,
+    turns_down,
     wants_it,
     wants_to_know,
     unanswered_details,
     without_opening,
+    without_photo,
 )
 from app.store import first_time_seen
 from app.topic import detect_topic_mention
@@ -119,9 +134,11 @@ async def _lifespan(_app: FastAPI):
     # a number answered through Odoo (the older one, in Odoo's WhatsApp app): read every few seconds
     reader = asyncio.create_task(odoo_channel.run(_handle_customer_message, _handle_agent_echo)) \
         if odoo_channel.odoo_channels() else None
+    reminders = asyncio.create_task(reminder.run(_remind)) if settings.next_day_reminder else None
     yield
-    if reader:
-        reader.cancel()
+    for task in (reader, reminders):
+        if task:
+            task.cancel()
     await finish(_FINISH_SECONDS)  # stopped to update it: the message just read still gets its reply
 
 
@@ -548,10 +565,12 @@ def _staffs(conversation: Conversation) -> bool:
 
 def _taken_up(conversation: Conversation) -> bool:
     """What they write may be about what they have with staff: the bot has nothing of its own going
-    on with them - no intake but a greeting's, with nothing in it, or one a photo has just opened,
+    on with them - no intake but a greeting's, with nothing in it (unless we've just reminded them of what we
+    asked in it: that's what they answer), or one a photo has just opened,
     nor a request it sent staff - or staff have taken that up."""
     if conversation.is_collecting():
-        return not (conversation.services or conversation.photos) or _staffs(conversation) or _opened_by_photo(conversation)
+        empty = not (conversation.services or conversation.photos) and not reminded(conversation)
+        return empty or _staffs(conversation) or _opened_by_photo(conversation)
     if conversation.is_with_staff() and conversation.requests:
         return quote.is_from_chat(conversation.requests[-1]) or _staffs(conversation)
     return True
@@ -1168,8 +1187,54 @@ def _send_reply(channel: Channel, conversation: Conversation, body: str, courtes
         message_id = send_text_message(channel, conversation.phone, body)
     conversation.last_courtesy = courtesy
     conversation.last_reply = body
+    aftercare.note_said(conversation, body)
     history.note_reply(channel, conversation.phone, body, message_id)
     return message_id
+
+
+def _to_remind(conversation: Conversation) -> bool:
+    """It's time for the next day's reminder (app/reminder.py) and it's their turn: the bot has asked them for something
+    that hasn't come - in its questions, or in the FAQ's answer ("...con las medidas y una foto te damos precio", "¿sobre
+    qué es su pregunta?"). Not with staff writing to them by hand, nor once we've told them someone will write or call -
+    it's our turn, then -, nor when they've said they'll send it some other day."""
+    if conversation.reminded_at or conversation.another_day or not reminder.is_due(conversation.last_message_sent_at, time.time()):
+        return False
+    if conversation.is_paused() or _waiting(conversation).get("said_at"):
+        return False
+    if conversation.is_collecting():
+        return bool(conversation.last_asked) and next_question(conversation) is not None and not _staffs(conversation)
+    with_person = time.time() - returning.staff_wrote_at(conversation) < settings.odoo_staff_chat_days * 86400
+    said = conversation.last_reply
+    return conversation.stage == "idle" and not with_person and (asks_them(said) or CLARIFY_SERVICE_MESSAGE in said)
+
+
+async def _remind(phone: str) -> Optional[bool]:
+    """Remind a customer, once, of what they haven't sent us, if it's time (app/reminder.py run) - on the number they last
+    wrote to. True when it's sent, False when it wasn't accepted, None when there's nothing to remind them of."""
+    if not _to_remind(conversations.load(phone)):  # a look: most have nothing pending
+        return None
+    async with conversations.lock(phone):  # they may be writing just now: judged again after that
+        conversation = conversations.load(phone)
+        channel = get_channel(conversation.last_channel or (conversation.channels[0] if len(conversation.channels) == 1 else ""))
+        if channel is None or not channel.enabled or not _to_remind(conversation):
+            return None
+        body = reminder.text()
+        message_id = send_text_message(channel, phone, body)
+        if message_id is None:  # not "", no answer: it may have gone out, and twice would be worse than not at all
+            logger.error("[%s] the next day's reminder to %s wasn't accepted", channel.id, phone)
+            return False
+        logger.info("[%s] %s hasn't sent what we asked for: reminded", channel.id, phone)
+        if not conversation.is_collecting():  # the FAQ's answer asked for it: what they send now is for a quote
+            about = services.detect_services(conversation.last_reply)
+            conversation.start_intake(about if len(about) == 1 else [])
+        conversation.reminded_at = time.time()
+        if counts_from_today(conversation.when_needed or ""):  # "mañana", said yesterday: asked again once they have the price
+            conversation.when_needed = None
+        conversation.last_reply, conversation.last_courtesy, conversation.resumed = body, "", ""
+        conversation.line_counts.setdefault(_WAITING_KEY, 1)  # "Quedamos a la espera de la foto..." would say it twice
+        history.note_reply(channel, phone, body, message_id)
+        conversations.save(conversation)
+    return True
 
 
 async def _ai_fallback_entry(text: str, topic: Optional[str], strict: bool, about: str = "",
@@ -1206,11 +1271,14 @@ async def _handle_customer_message(channel: Channel, message: dict, profile_name
     try:
         async with conversations.lock(sender):
             conversation = conversations.load(sender)
-            _current[sender] = {"message": message, "quiet": time.time() - conversation.updated}
+            # the next day's reminder doesn't break the silence: it's about what we'd asked them before it
+            quiet_since = conversation.last_asked_at if reminded(conversation) else conversation.updated
+            _current[sender] = {"message": message, "quiet": time.time() - quiet_since}
             odoo_sync.resume(conversation)  # an Odoo sync that failed earlier
             if profile_name:
                 conversation.name = profile_name
-            conversation.last_message_sent_at = _timestamp(message)
+            if message.get("type") in _SENT_TYPES:
+                conversation.last_message_sent_at, conversation.last_channel = _timestamp(message), channel.id
             if channel.id not in conversation.channels:
                 conversation.channels.append(channel.id)
             await returning.look_up(conversation)  # a client from before? (their contact in Odoo - once a week)
@@ -1282,6 +1350,9 @@ async def _process_customer_message(channel: Channel, conversation: Conversation
     if mentions_business(text):  # "somos una empresa" - its request is a CRM lead in Odoo too
         conversation.business = True
 
+    if reminded(conversation) and _answers_reminder(channel, conversation, text, hello):
+        return
+
     if only_greets(text) or calls(text):
         _greet(channel, conversation, text)
         return
@@ -1302,6 +1373,7 @@ async def _process_customer_message(channel: Channel, conversation: Conversation
         if not conversation.services:
             city, area = known_place(text)
             told = apply_extraction(conversation, Extraction(city=city, area=area), add_services=False)
+            _no_photo(conversation, text, Extraction())
             _hold(channel, conversation, hello or ("" if starts or told else _NOTED_OPENER), force=True, unanswered=not (starts or told))
             return
 
@@ -1328,20 +1400,20 @@ async def _process_customer_message(channel: Channel, conversation: Conversation
         conversation.pending_question = None
         if clarified_topic:
             conversation.topic = clarified_topic
-            if conversation.is_collecting():  # "Estoy en Coín, ¿cuánto tarda en secarse?" - "Un sofá de 3 plazas"
-                apply_extraction(conversation, await _read(conversation, text))
             entry, _ = find_entry(pending_question, topic=clarified_topic, allow_fallback=False)
             if entry is None:
                 try:
                     entry = await _ai_fallback_entry(pending_question, clarified_topic, strict=True)
                 except ai_match.Unavailable:
                     entry = None
-            answer = (without_asking(entry["answer"], given_already(conversation)) or entry["answer"]) if entry else ""
-            _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, answer) if answer else FALLBACK_MESSAGE))
-            if answer:
+            if entry:
+                if conversation.is_collecting():  # "Estoy en Coín, ¿cuánto tarda en secarse?" - "Un sofá de 3 plazas"
+                    apply_extraction(conversation, await _read(conversation, text))
+                answer = without_asking(entry["answer"], given_already(conversation)) or entry["answer"]
+                _send_reply(channel, conversation, _greeted(hello, _with_resume(conversation, answer)))
                 _remember_answer(conversation, answer)
-            return
-        # no service named - treat as a fresh message
+                return
+        # no service named, or nothing the FAQ has on it ("¿Hacen presupuestos por WhatsApp?" - "Para un sofá"): a fresh message
 
     if conversation.is_with_staff():
         await _note_place(conversation, text)
@@ -1392,6 +1464,22 @@ async def _process_customer_message(channel: Channel, conversation: Conversation
         return
 
     await _answer_question(channel, conversation, text, hello)
+
+
+def _answers_reminder(channel: Channel, conversation: Conversation, text: str, hello: str) -> bool:
+    """The next day's reminder doesn't say what we're waiting for: asked which information, or told to go on ("¿Qué
+    información?", "Sí"), everything that's missing is asked again - after who we are, to "¿Quién es?". "No, gracias" ends it
+    there. Anything else - "Vale", "Luego te la mando", where they are, a question - is taken as always: False."""
+    if _staffs(conversation) or answers_yes_no(conversation, text):  # "Sí" to "¿Tiene chaise longue?"
+        return False
+    if turns_down(text, bare=True):
+        _give_up(channel, conversation, text)
+        return True
+    who = reminder.asks_who(text)
+    if who or (reminder.asks_which(text) and not says_photo_sent(text)):
+        _hold(channel, conversation, lines(hello, reminder.WHO_WE_ARE if who else ""), force=True, full=True)
+        return True
+    return False
 
 
 def _by_content(message: dict) -> dict:
@@ -1656,7 +1744,8 @@ async def _answer_question(channel: Channel, conversation: Conversation, text: s
     way staff do, by collecting what's needed to quote it ("¿Hacen limpieza de colchones
     a domicilio?" -> "¿En qué ciudad...?"); asked the price while it's being collected: "En cuanto nos lo diga, le daremos
     el precio." with what's missing; a clear question no answer covers goes to staff ("Lo consultaremos y en breve le
-    responderemos."), and so does the rest while they have the request; only what fits nothing is asked again in other words.
+    responderemos."), and so does the rest while they have the request. What fits nothing gets what to clean and where, if it's
+    the first thing they write, as staff ask it; otherwise it's asked again in other words.
     An answer during the questions is followed by them (_with_resume): "Necesito limpiar varias alfombras y quisiera saber si
     la limpieza se hace en el hogar o en sus instalaciones" gets where, then the city, the measurements and the material
     (the client, 2026-12-11: "No sé por qué le ha dicho cómo se lava").
@@ -1677,6 +1766,11 @@ async def _answer_question(channel: Channel, conversation: Conversation, text: s
         entry = None  # "¿ya tienen el presupuesto?" asks for the price, not about payment terms
     if entry and entry["topic"] != GENERAL_TOPIC and _about_specialists_work(conversation, text):
         entry = None  # "Es un local de 80 metros": theirs to answer - the FAQ has how moquetas are priced
+    # "No dispongo de fotos ahora, ¿me dais un precio orientativo?", naming nothing: what to clean and where, as any request
+    wants_quote = asks_approximate(text) or (says_no_photo(text) and asks_for_quote(text))
+    if entry and wants_quote and entry["topic"] != GENERAL_TOPIC and (entry.get("ambiguous") or not current_topic) \
+            and conversation.stage == "idle" and not services.detect_services(text) and not _talked_before(conversation):
+        entry = None  # how one of them is priced isn't it: "...en cuanto nos envíes una foto"
     # ambiguous match from a different topic than expected - ask, don't guess
     if entry and entry.get("ambiguous") and entry["topic"] != current_topic:
         await _keep_what_it_tells(conversation, text)
@@ -1713,13 +1807,15 @@ async def _answer_question(channel: Channel, conversation: Conversation, text: s
         _hold(channel, conversation, hello, force=True, price=True)
         return
     if not conversation.has_request_with_staff() and not _talked_before(conversation) \
-            and (budget.asks_for_date(text) or await _asks_to_start(text)):  # "¿Tienen hueco mañana?" as a first message too
+            and (wants_quote or budget.asks_for_date(text) or await _asks_to_start(text)):  # "¿Tienen hueco mañana?" as a first message too
         # "Me gustaría tener un presupuesto", "¿Qué necesitáis saber?": not "no le he entendido" nor "lo
         # consultaremos" - what to clean and where (client, 2026-12-08: "debería decir en qué ciudad está,
         # qué desea lavar"); asked for, it's said again even if it was just asked
         logger.info("[%s] %s asks how to get a quote: %s", channel.id, conversation.phone, text)
+        said = await _first_look(conversation, text)
         if not conversation.is_collecting():
             conversation.start_intake()
+        _no_photo(conversation, text, said)
         _hold(channel, conversation, hello, force=True, full=True)
         return
     if _looking_for_work(conversation):  # nothing we know of, from someone looking for work: about that
@@ -1741,6 +1837,10 @@ async def _answer_question(channel: Channel, conversation: Conversation, text: s
         _for_staff(channel, conversation, _current[conversation.phone]["chat"])
     elif repeat:  # what they say to the answer they've had - "no se va el olor": staff's, not "no le he entendido"
         _for_staff(channel, conversation)
+    elif not conversation.last_reply:  # the first thing they write: "Vengo de la web", "Hola, me interesa"
+        logger.info("[%s] %s writes for the first time, naming nothing: %s", channel.id, conversation.phone, text)
+        conversation.start_intake()
+        _hold(channel, conversation, hello, force=True, full=True)
     else:
         _send_reply(channel, conversation, _greeted(hello, FALLBACK_MESSAGE))
 
@@ -1859,11 +1959,13 @@ def _with_resume(conversation: Conversation, answer: str) -> str:
     """An answer mid-intake, followed by what we were still waiting for -
     once per pending question, so a run of questions doesn't nag. Nothing asked yet - the message answered is the one
     that asks for the cleaning ("Necesito limpiar varias alfombras y quisiera saber si..."): the questions as they are, the
-    way staff go on. Not once staff have taken the intake up by hand."""
-    if not conversation.is_collecting() or _staffs(conversation):
+    way staff go on. Not once staff have taken the intake up by hand, nor when, reminded of it, they say they'll send it
+    ("Luego te la mando. ¿Trabajáis los sábados?"). What the questions ask for isn't asked in the answer too ("...con las
+    medidas y una foto te damos precio"): the questions alone, if the answer says nothing else."""
+    if not conversation.is_collecting() or _staffs(conversation) or (_current.get(conversation.phone) or {}).get("will_send"):
         return answer
     conversation.faq_interruptions += 1
-    pending = next_question(conversation)
+    pending = next_question(conversation, again=reminded(conversation))
     if pending is None:
         return answer
     question, asking = pending
@@ -1875,6 +1977,9 @@ def _with_resume(conversation: Conversation, answer: str) -> str:
     _count_sent(conversation, to_send)
     record_asked(conversation, question, asking)
     conversation.last_asked_id = conversation.last_asked_delivered_at = None  # crossed: judged by when it was sent
+    answer = without_asking(answer, asked_for(conversation.resumed))
+    if not answer:
+        return conversation.resumed
     return f"{answer}\n\n{conversation.resumed if starts else resume_text(conversation.resumed)}"
 
 
@@ -1895,7 +2000,7 @@ def _held_for(channel: Channel, conversation: Conversation) -> dict:
         held = {"opener": "", "force": False, "photo": False, "fallback": None, "courtesy": None, "date_step": None,
                 "reply": False, "reminder": False, "unanswered": None, "go_ahead": None, "full": False, "job": None,
                 "file": False, "for_staff": None, "answer": None, "by_photo": False, "waits": None, "price": False,
-                "back": quiet >= _BACK_AFTER_SECONDS}
+                "will_send": False, "back": quiet >= _BACK_AFTER_SECONDS}
         if settings.reply_wait_seconds > 0:
             _held[conversation.phone] = held
     held["channel"] = channel.id
@@ -1906,7 +2011,7 @@ def _hold(channel: Channel, conversation: Conversation, opener: str = "", force:
           photo: bool = False, fallback: Optional[tuple] = None, courtesy: Optional[str] = None,
           reminder: bool = False, unanswered: Optional[bool] = None, go_ahead: Optional[str] = None,
           full: bool = False, job: Optional[str] = None, file: bool = False, answer: Optional[tuple] = None,
-          waits: Optional[dict] = None, price: bool = False) -> None:
+          waits: Optional[dict] = None, price: bool = False, will_send: bool = False) -> None:
     """Hold the reply until the customer stops writing (_held), adding what this message
     brings to it: the opener (a greeting wins over any other, else the first one stays -
     "Un sofá" + "En Córdoba" is "Muy bien. ¿Nos podría mandar una foto...?"), whether the
@@ -1920,7 +2025,8 @@ def _hold(channel: Channel, conversation: Conversation, opener: str = "", force:
     `go_ahead`: what they wrote before saying what they want ("Una consulta"): "Dígame.", if they
     don't go on - or, with `waits`, that someone will write to them (_left_waiting). `answer`: (text, courtesy) for a "lo pienso", a no or a thanks to staff - if they
     say nothing else that needs a reply; the first two win over a thanks. `price`: they ask what the job being
-    collected will cost (_ask_now). REPLY_WAIT_SECONDS=0: said straight away."""
+    collected will cost (_ask_now). `will_send`: reminded of what's missing, they say they'll send it (_ask_now).
+    REPLY_WAIT_SECONDS=0: said straight away."""
     held = _held_for(channel, conversation)
     held["reply"] = True
     if opener and (not held["opener"] or (_greeting_in(opener) and not _greeting_in(held["opener"]))):
@@ -1930,6 +2036,7 @@ def _hold(channel: Channel, conversation: Conversation, opener: str = "", force:
     held["photo"] |= photo
     held["file"] = held.get("file", False) or file
     held["price"] = held.get("price", False) or price
+    held["will_send"] = held.get("will_send", False) or will_send
     if job is not None:
         held["job"] = (held.get("job") or []) + [job]
     held["reminder"] = held.get("reminder", False) or reminder
@@ -2030,7 +2137,8 @@ def _say_held(channel: Channel, conversation: Conversation, held: dict) -> None:
         return
     if held.get("answer") and not held["force"]:
         said, courtesy = held["answer"]
-        if said not in conversation.last_reply:
+        # "Lo pienso" said again gets nothing more - a thanks does: it's for what staff have written since our last reply
+        if said not in budget.REPLIES.values() or said not in conversation.last_reply:
             _send_reply(channel, conversation, _greeted(greeting, said), courtesy)
         return
     if conversation.is_with_staff():
@@ -2056,7 +2164,7 @@ def _say_held(channel: Channel, conversation: Conversation, held: dict) -> None:
     full = bool(mismatch) or (held.get("full", False) and not _crossed(conversation))
     _ask_now(channel, conversation, opener, force=held["force"] or bool(mismatch), after_photo=held["photo"],
              full=full, reminder=held.get("reminder", False), unanswered=bool(held.get("unanswered")), price=held.get("price", False),
-             back=held.get("back", False))
+             back=held.get("back", False), will_send=held.get("will_send", False) and not held["photo"])
 
 
 def _send_on_if_ready(channel: Channel, conversation: Conversation) -> None:
@@ -2092,7 +2200,7 @@ def _say_courtesy(channel: Channel, conversation: Conversation, held: dict, gree
 
 def _ask_now(channel: Channel, conversation: Conversation, opener: str, force: bool = False,
              after_photo: bool = False, full: bool = False, reminder: bool = False,
-             unanswered: bool = False, price: bool = False, back: bool = False) -> None:
+             unanswered: bool = False, price: bool = False, back: bool = False, will_send: bool = False) -> None:
     """Ask for whatever's still missing, or close the intake once nothing is - never what
     the customer has just read (_lines_to_send): with nothing new to ask, the opener alone
     ("¡Gracias!" for a photo, "Buenas tardes" for a greeting) or, when they told us
@@ -2108,11 +2216,12 @@ def _ask_now(channel: Channel, conversation: Conversation, opener: str, force: b
     what's missing that they haven't just read, else that they'll have the price as soon as they tell us; asked enough
     already, it goes to staff too. `back` after a while (_BACK_AFTER_SECONDS), what's still open is asked again, all of it: what we
     asked is far up the chat - "En cuanto nos lo diga..." to "sigo interesada en el presupuesto" nine days on said nothing.
+    `will_send`: to the next day's reminder, "Luego te la mando" or "Ya os diré" - "De acuerdo.", and nothing is asked.
     Work for a specialist asked for along with something the bot does handle ("un sofá y las
     ventanas") goes to staff now (_hand_over): the reply says so after the question."""
     if _declined_area(channel, conversation, _greeting_in(opener)):
         return
-    pending = next_question(conversation)
+    pending = next_question(conversation, again=reminded(conversation))
     if pending is None:  # "Buenas noches" + "Mañana": the closing message is greeted too
         _complete_intake(channel, conversation, after_photo=after_photo, greeting=_greeting_in(opener), enough=_enough_in(opener))
         return
@@ -2122,7 +2231,7 @@ def _ask_now(channel: Channel, conversation: Conversation, opener: str, force: b
     question, asking = pending
     crossed = _crossed(conversation) and not after_photo
     back = back and (force or after_photo)
-    to_send = question.split("\n") if full or back else _lines_to_send(
+    to_send = [] if will_send else question.split("\n") if full or back else _lines_to_send(
         conversation, question, crossed, (force or reminder) and not to_specialist, reminder=reminder and not force,
         after_photo=after_photo)
     record_asked(conversation, question, asking, sent=bool(to_send))
@@ -2132,7 +2241,7 @@ def _ask_now(channel: Channel, conversation: Conversation, opener: str, force: b
             return
         if crossed or not (force or opener):
             return
-        if (unanswered or price or question == TOWN_QUESTION or (force and not reminder and not awaits_photo(conversation))) and all(
+        if not will_send and (unanswered or price or question == TOWN_QUESTION or (force and not reminder and not awaits_photo(conversation))) and all(
                 conversation.line_counts.get(_line_key(line), 0) >= (1 if price and _line_key(line) == _WAITING_KEY else 2)
                 for line in question.split("\n")):
             logger.info("[%s] %s: asked twice, still not answered - to staff as it is", channel.id, conversation.phone)
@@ -2140,7 +2249,7 @@ def _ask_now(channel: Channel, conversation: Conversation, opener: str, force: b
                              unanswered=unanswered_details(conversation))
             return
         # not said again: it counts - and, asked for the price, all of it: they've been told it depends on that
-        _count_sent(conversation, [line for line in question.split("\n") if price or _line_key(line) == _WAITING_KEY])
+        _count_sent(conversation, [line for line in question.split("\n") if price or _line_key(line) == _WAITING_KEY], said=False)
         said = lines(opener, _PRICE_ONCE_TOLD) if price else lines(opener) if opener else _NOTED_OPENER
         _send_reply(channel, conversation, said.rstrip(",") if is_greeting(said) and "\n" not in said else said)
         return
@@ -2187,10 +2296,13 @@ def _lines_to_send(conversation: Conversation, question: str, crossed: bool = Fa
     return [line for line in pending if _line_key(line) not in shown and counts.get(_line_key(line), 0) < 2]
 
 
-def _count_sent(conversation: Conversation, sent_lines: list) -> None:
+def _count_sent(conversation: Conversation, sent_lines: list, said: bool = True) -> None:
+    """`said`: it went out to them - what a line of the list for an item without a photo asks is then asked once, however
+    it's worded next (intake.same_asked)."""
     for line in sent_lines:
         key = _line_key(line)
-        conversation.line_counts[key] = conversation.line_counts.get(key, 0) + 1
+        for asked in (key, *(same_asked(key) if said else ())):
+            conversation.line_counts[asked] = conversation.line_counts.get(asked, 0) + 1
 
 
 def _enough_in(opener: str) -> str:
@@ -2250,6 +2362,8 @@ def _complete_intake(channel: Channel, conversation: Conversation, after_photo: 
     closing opens with, for one who asks whether more photos are needed. Work the bot
     doesn't handle closes in the client's words for it: a specialist will talk to them."""
     to_specialist, only_that = bool(handed_over(conversation)), not asked_about(conversation)
+    # of an item they've no photo of, an approximate price is what we've told them they'll get
+    outro = APPROXIMATE_OUTRO if any(without_photo(conversation, b) for b in conversation.open_blocks()) else METHOD_OUTRO
     record = quote.build(conversation, unanswered)
     previous = conversation.requests[-1] if conversation.requests else None
     if conversation.adding_to and previous and previous["id"] == conversation.adding_to:
@@ -2277,11 +2391,11 @@ def _complete_intake(channel: Channel, conversation: Conversation, after_photo: 
         elif priced:  # staff gave the price already: no "en breve le daremos su presupuesto"
             closing = "Gracias por la foto." if after_photo else "Muchas gracias."
         else:
-            closing = INTAKE_RECEIVED_AFTER_PHOTO if after_photo else INTAKE_RECEIVED_MESSAGE
+            closing = (INTAKE_RECEIVED_AFTER_PHOTO if after_photo else INTAKE_RECEIVED_MESSAGE).replace(METHOD_OUTRO, outro)
         if enough:
-            closing = lines(enough, METHOD_INTRO if _process_info_due(record) else "" if priced else METHOD_OUTRO)
+            closing = lines(enough, METHOD_INTRO if _process_info_due(record) else "" if priced else outro)
         _send_reply(channel, conversation, _greeted(greeting, closing))
-        _send_process_info(channel, conversation, record)
+        _send_process_info(channel, conversation, record, outro)
         if to_specialist:
             _send_reply(channel, conversation, _SPECIALIST_FOR_THE_REST)
     else:  # staff are talking to the customer: their method text, if any, is theirs to send - not later
@@ -2293,7 +2407,7 @@ def _complete_intake(channel: Channel, conversation: Conversation, after_photo: 
         conversation.pending_price = None
 
 
-def _send_process_info(channel: Channel, conversation: Conversation, record: dict) -> None:
+def _send_process_info(channel: Channel, conversation: Conversation, record: dict, outro: str = METHOD_OUTRO) -> None:
     """The client's message about the cleaning process for what's in the request
     (services.json "process_info") - what they send once the photo is in, before they give
     the price: "Después de mandar la foto yo mando esta información genérica del proceso de
@@ -2305,7 +2419,7 @@ def _send_process_info(channel: Channel, conversation: Conversation, record: dic
         _send_reply(channel, conversation, text)
         sent.append(key)
     if due:  # then the client's own last line (2026-12-01): "En breve le daremos su presupuesto personalizado."
-        _send_reply(channel, conversation, METHOD_OUTRO)
+        _send_reply(channel, conversation, outro)
 
 
 def _process_info_due(record: dict) -> list:
@@ -2340,9 +2454,7 @@ def _greet(channel: Channel, conversation: Conversation, text: str = "") -> None
         _for_staff(channel, conversation, line=aftercare.WITH_STAFF if unpriced else aftercare.CONTACT)
         return
     if conversation.is_with_staff():
-        offered = conversation.last_courtesy == aftercare.OFFERED  # asked already: the greeting only
-        _hold(channel, conversation, greeting_opener(text),
-              fallback=("" if offered else aftercare.ANYTHING_ELSE, aftercare.OFFERED))
+        _hold(channel, conversation, greeting_opener(text), fallback=(aftercare.after_greeting(conversation), aftercare.OFFERED))
         return
     if not conversation.is_collecting():
         conversation.start_intake()
@@ -2493,6 +2605,7 @@ async def _start_intake(channel: Channel, conversation: Conversation, text: str,
         conversation.__dict__.update(before.__dict__)
         return False
     apply_extraction(conversation, extraction)
+    _no_photo(conversation, text, extraction)  # "No tengo foto, pero quiero un presupuesto para un sofá": not asked for it
     _remember_topic(conversation)
     problem = any(services.get(b.service).human_review for b in conversation.open_blocks())
     opener = _opener(text, problem=problem)
@@ -2532,8 +2645,16 @@ async def _handle_intake_reply(channel: Channel, conversation: Conversation, tex
     if extraction.gives_up and not quote and not asks:
         _give_up(channel, conversation, text)
         return True
-    # about the photo: "No tengo foto, ¿me podéis dar precio igual?", "¿Se la puedo mandar esta noche?"
-    about_photo = sent_before or where_to_send or (awaited and (
+    # "Luego te la mando", "Esta tarde lo mido y os digo" - not "Sí, es de 3 plazas" to the reminder, which the AI reads as a yes
+    # to the photo
+    later = says_will_send(text) or (bool(extraction.photo_promised) and not (reminded(conversation) and opens_with_yes(text)))
+    _current[conversation.phone]["will_send"] = later and reminded(conversation)
+    conversation.another_day = conversation.another_day or sends_another_day(text, later)
+    # about the photo: "No tengo foto, ¿me podéis dar precio igual?", "¿Se la puedo mandar esta noche?", "¿Un presupuesto
+    # aproximado es posible?" - without it, that is, or with what we've asked for instead
+    approximate = asks_approximate(text) and not new_services and any(
+        services.get(b.service).without_photo and (awaited or b.no_photo) for b in conversation.open_blocks())
+    about_photo = sent_before or where_to_send or approximate or (awaited and (
         extraction.no_photo or says_no_photo(text) or (bool(extraction.photo_promised) and only_asks(text))))
     question = (asks or extraction.question) and not quote and not about_photo
     services_before = len(conversation.services)
@@ -2550,11 +2671,14 @@ async def _handle_intake_reply(channel: Channel, conversation: Conversation, tex
         if awaited and extraction.photo_promised == NOW:  # "Ahora se la mando. ¿Cuánto tarda en secarse?"
             conversation.line_counts.setdefault(_WAITING_KEY, 1)
         return False
+    if not changed and not asked_again and turns_down(text):  # to another photo, "No, gracias" is about the photo
+        _give_up(channel, conversation, text)
+        return True
     if not awaited and conversation.photos and not changed and (says_photo_sent(text) or extraction.photo_sent):
         changed = bool(mark_in_photo(conversation))  # "Se ve entero en la que os envié" to "¿Tiene chaise longue?": staff look
     # "No puedo mandaros fotos": to staff without it - "De acuerdo." and what's still needed, else that
     # the quote follows (client, 2026-12-08: "Tendría que contestar que en breve se le dará su presupuesto")
-    no_photo = _no_photo(conversation, text, extraction)
+    no_photo = _no_photo(conversation, text, extraction, approximate)
     promised = extraction.photo_promised if awaited and not (sent_before or no_photo or where_to_send) else None
     if sent_before and not no_photo:
         if awaited:
@@ -2583,9 +2707,17 @@ async def _handle_intake_reply(channel: Channel, conversation: Conversation, tex
     # "De acuerdo." and what we still need. Never the FAQ's "no le he entendido"
     still = next_question(conversation)
     unanswered = bool(waiting_for and still and waiting_for[0] == still[0]) and not promised  # none of what we asked
-    price = unanswered and asks_for_quote(text)  # "Solo quiero saber el precio"
+    price = unanswered and (asks_for_quote(text) or approximate)  # "Solo quiero saber el precio"
+    # the list for an item without a photo is the client's whole reply to it: "Para darle un presupuesto aproximado..."
+    listed = no_photo and bool(still) and opens_list(conversation, still[0])
     opener = _opener(text, item_answer=item_answer, problem=problem) or (
-        _NOTED_OPENER if (unanswered and not price) or no_photo or promised else "")
+        _NOTED_OPENER if ((unanswered and not price) or no_photo or promised) and not listed else "")
+    # reminded the next day, they say they'll send it, or tell us: nothing is asked for again (_ask_now) - unless they want
+    # something more cleaned
+    will_send = reminded(conversation) and not (no_photo or where_to_send or enough or if_we_do or price or added) and (
+        later or (not changed and (says_later(text) or budget.read_answer_locally(text) == budget.POSTPONED)))
+    if will_send:
+        opener = lines(hello_back(text), _NOTED_OPENER)
     if if_we_do:  # "¿También limpiáis las sillas?"
         opener, unanswered = lines(hello_back(text), _YES), False
     elif enough:  # "¿Más fotos?"
@@ -2593,14 +2725,15 @@ async def _handle_intake_reply(channel: Channel, conversation: Conversation, tex
     elif where_to_send:  # "¿La mando por aquí?"
         opener, unanswered = lines(hello_back(text), SEND_HERE), False
         conversation.line_counts.setdefault(_WAITING_KEY, 1)
-    _hold(channel, conversation, opener, force=True, unanswered=unanswered, price=price)
+    _hold(channel, conversation, opener, force=True, unanswered=unanswered, price=price, will_send=will_send)
     return True
 
 
 def _give_up(channel: Channel, conversation: Conversation, text: str) -> None:
     """They don't want the quote any more, half-way through asking for it ("Ok, déjelo", "Ya he encontrado a
-    otro"): "Entendido, muchas gracias por consultarnos.", nothing else is asked, and staff are told - they may
-    still win them back. What they were adding to a request staff have is dropped; that one is staff's."""
+    otro", "No, gracias"), or it wasn't for us ("Me he equivocado de número"): "Entendido, muchas gracias por
+    consultarnos.", nothing else is asked, nor reminded of the next day, and staff are told - they may still win
+    them back. What they were adding to a request staff have is dropped; that one is staff's."""
     logger.info("[%s] %s gives up half-way through: %s", channel.id, conversation.phone, text)
     if conversation.adding_to:
         conversation.services = [block for block in conversation.services if block.sent]
@@ -2613,10 +2746,23 @@ def _give_up(channel: Channel, conversation: Conversation, text: str) -> None:
         _hold(channel, conversation, hello_back(text), answer=_answer_to(budget.REJECTED))
 
 
-def _no_photo(conversation: Conversation, text: str, extraction: Extraction) -> bool:
+def _no_photo(conversation: Conversation, text: str, extraction: Extraction, approximate: bool = False) -> bool:
     """They say they can't send the photo - the AI's reading, however it's put, or the local
-    words: the items still lacking one go to staff without it. True when that changed any."""
-    return (extraction.no_photo or says_no_photo(text)) and bool(mark_no_photo(conversation))
+    words: the items still lacking one go to staff without it, or with what's asked instead
+    (intake.without_photo). Said before what it's for ("No tengo foto, pero quiero un presupuesto
+    aproximado"), it counts for what they then name. `approximate`: they ask for an approximate price,
+    with the photo still to come ("Cuando pueda lo hago"). Of several items, it's about those they
+    say it of. True when that changed any."""
+    items = [key for key in items_without_photo(text) if conversation.block(key)]
+    if extraction.no_photo or says_no_photo(text):
+        conversation.no_photo_said = True
+    marked = []
+    if conversation.no_photo_said:
+        marked = mark_no_photo(conversation, have_none=True, items=items)
+        conversation.no_photo_said = not asked_about(conversation)
+    elif approximate:
+        marked = mark_no_photo(conversation, approximate=True, items=items)
+    return bool(marked)
 
 
 async def _quotes_photo(channel: Channel, conversation: Conversation, text: str) -> bool:

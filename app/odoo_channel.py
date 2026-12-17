@@ -20,7 +20,8 @@ read: a customer who has talked with staff before is answered knowing that conve
 
 Through Odoo's external API (app/odoo.py), as the API key's user: its replies show under
 that user in Odoo. On Odoo's 24 hours rule: Odoo refuses free text once 24 h have passed
-since the customer's last message - the bot only replies to what they just wrote."""
+since the customer's last message - the bot replies to what they just wrote, and the next
+day's reminder (app/reminder.py) goes out before that."""
 
 import asyncio
 import base64

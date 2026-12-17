@@ -21,7 +21,7 @@ WAIT = 0.3
 os.environ.update(DATABASE_PATH=DB, REPLY_WAIT_SECONDS=str(WAIT), PHOTO_ANALYSIS="true", OPENAI_API_KEY="",
                   STAFF_NOTIFY_NUMBERS="34600000999", STAFF_NOTIFY_TEMPLATE="", STAFF_NOTIFY_PHOTO_TEMPLATE="",
                   STAFF_EXTRA_PHOTO_TEMPLATE="", STAFF_DATE_TEMPLATE="", ODOO_URL="", ODOO_API_KEY="",
-                  HUMAN_PAUSE_MINUTES="60", REVIEW_PAUSE_DAYS="1")
+                  HUMAN_PAUSE_MINUTES="60", REVIEW_PAUSE_DAYS="1", NEXT_DAY_REMINDER="false")
 
 import logging
 from unittest.mock import patch
@@ -361,6 +361,8 @@ with patch.object(main, "send_text_message", lambda ch, to, body: sent.append(bo
           ("Más fotos?", done(f"Con esa foto es suficiente, disculpe.\n{METHOD}", "la foto está oscura")))
     scene("they can't take a better one", A_SOFA, ("[foto:sofa_dark]", SOFA_LIGHT),
           ("No tengo más luz aquí", done(METHOD, "la foto está oscura")))
+    scene("they don't want to send another: the request goes on with the one there is", A_SOFA, ("[foto:sofa_dark]", SOFA_LIGHT),
+          ("No, gracias", done(METHOD, "la foto está oscura")))
     scene("they'll send another: awaited without insisting", A_SOFA, ("[foto:sofa_dark]", SOFA_LIGHT), ("Luego le mando otra", "De acuerdo."),
           ("[foto:sofa_dark]", done(f"Gracias por la foto. {METHOD}", "la foto está oscura")))
     scene("they give up: staff are told, who can still write to them", A_SOFA, ("[foto:sofa_dark]", SOFA_LIGHT),

@@ -49,7 +49,10 @@ def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
             review.append(f"{service.label}: {limit} - confirmar")
         read = [r for r in conversation.photo_readings if r.get("summary") is not None]
         needs_photo = any(d.type == "photo" and d.required for d in service.details.values())
-        if needs_photo and read and not block.sent and not any(
+        approximate = not block.sent and intake.without_photo(conversation, block) is not None
+        if approximate:  # they've none to send: asked the client's list instead
+            review.append(f"{service.label}: sin foto - presupuesto aproximado, con lo que dice el cliente")
+        elif needs_photo and read and not block.sent and not any(
                 item["service"] == block.service for r in read for item in r["items"]):
             # asked again after a photo of something else, and still not sent: staff judge it
             review.append(f"{service.label}: ninguna foto lo muestra - ver las fotos en el chat")
@@ -58,7 +61,7 @@ def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
                    and not any(note.startswith(service.details[k].label + ":") for note in block.notes)]  # "de matrimonio": noted
         if unknown:  # "No lo sé": staff judge it from the photo or the visit
             review.append(f"{service.label}: {', '.join(unknown)} - el cliente no lo sabe")
-        if photo_keys & set(block.unknown) and not conversation.photos:
+        if photo_keys & set(block.unknown) and not conversation.photos and not approximate:
             review.append(f"{service.label}: sin foto - " + ("dice que ya la envió: buscarla en el chat" if conversation.photo_claimed
                                                              else "el cliente no puede enviarla"))
         if block.several and not isinstance(block.values.get("quantity"), int):

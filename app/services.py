@@ -54,6 +54,16 @@ class AskGroup:
 
 
 @dataclass(frozen=True)
+class WithoutPhoto:
+    """What's asked about an item they've no photo of, for an approximate price: the client's list (services.json
+    "without_photo"), one line per detail."""
+    opening: str
+    closing: str
+    lines: Dict[str, str]  # detail -> its line
+    lines_plural: Dict[str, str]  # ... when they have more than one
+
+
+@dataclass(frozen=True)
 class Service:
     key: str
     label: str
@@ -69,11 +79,32 @@ class Service:
     plural_label: str = ""  # several, no article: "sofás", "sillas" - "¿Los dos sofás son iguales?"
     handover: bool = False  # work the bot doesn't handle itself ("otro trabajo": windows, an oven...) - staff take it (OTHER)
     whole_place: bool = False  # the job takes in the whole place: windows or curtains named with it are part of it, not OTHER
+    without_photo: Optional[WithoutPhoto] = None
+
+    def may_ask(self, detail: Detail) -> bool:
+        """It's one of the questions about this item: what its quote needs, or an approximate one without a photo."""
+        return detail.required or (self.without_photo is not None and detail.key in self.without_photo.lines)
 
     @property
     def masculine(self) -> bool:
         """"el sofá", "los sillones" - the article the_label opens with says it ("la alfombra", "las sillas": no)."""
         return self.the_label.split(" ")[0] in ("el", "los")
+
+
+def _without_photo(key: str, spec: Optional[dict], details: Dict[str, Detail]) -> Optional[WithoutPhoto]:
+    if spec is None:
+        return None
+    rule = WithoutPhoto(opening=spec["opening"], closing=spec["closing"], lines=dict(spec["lines"]), lines_plural=dict(spec["lines_plural"]))
+    if not any(d.type == "photo" and d.required for d in details.values()):
+        raise RuntimeError(f"services.json: {key} 'without_photo' is for an item quoted from a photo")
+    if not rule.lines or set(rule.lines) != set(rule.lines_plural):
+        raise RuntimeError(f"services.json: {key} 'without_photo' needs the same details in 'lines' and 'lines_plural'")
+    for detail in rule.lines:
+        if detail not in details or details[detail].type == "photo" or not details[detail].question:
+            raise RuntimeError(f"services.json: {key} 'without_photo' asks for {detail!r}: it must be a detail with its own 'question'")
+        if details[detail].type == "text" and details[detail].answer is None:
+            raise RuntimeError(f"services.json: {key}.{detail} is asked together with others - it needs an 'answer'")
+    return rule
 
 
 def _load() -> Dict[str, Service]:
@@ -146,6 +177,7 @@ def _load() -> Dict[str, Service]:
             photo_label=entry.get("photo_label") or entry["a_label"],
             unit_label=entry.get("unit_label") or entry["label"], plural_label=entry.get("plural_label", ""),
             handover=entry.get("handover", False), whole_place=entry.get("whole_place", False),
+            without_photo=_without_photo(key, entry.get("without_photo"), details),
         )
         if catalog[key].the_label.split(" ")[0] not in ("el", "la", "los", "las"):
             raise RuntimeError(f"services.json: {key}.the_label must open with el/la/los/las - replies agree with it")
@@ -278,7 +310,7 @@ def _each_size(service_key: str, text: str) -> List[Dict[str, Any]]:
         found = [(m.start(), m.end(), choice) for choice in detail.choices if choice.isdigit()
                  for m in re.finditer(rf"(?<![\d.,'x]){choice}(?!\s*x\s*{choice}|\d)", plain)]
     else:
-        found = [(m.start(1), m.end(), clean_value(detail, m.group(1))) for m in re.finditer(r"\b(\w+) plazas?\b", plain)
+        found = [(m.start(1), m.end(), clean_value(detail, m.group(1))) for m in re.finditer(r"\b(\w+) (?:plaza|asiento)s?\b", plain)
                  if clean_value(detail, m.group(1)) is not None]
     found.sort()
     between = [plain[a[1]:b[0]] for a, b in zip(found, found[1:])]
@@ -311,6 +343,8 @@ def quantity_before(text: str, service_key: str) -> Optional[int]:
 
 
 _plain = sizes.plain
+# "Beige, lo compramos hace 5 años": not how many there are, nor its seats
+_TIME_SAID_RE = re.compile(r"\b\w+ (?:anos?|mes(?:es)?|semanas?|dias?|horas?)\b")
 
 
 def clean_value(detail: Detail, value: Any) -> Any:
@@ -323,7 +357,7 @@ def clean_value(detail: Detail, value: Any) -> Any:
         if isinstance(value, (int, float)) and value == int(value) and value > 0:
             return int(value)
         if isinstance(value, str):
-            words = re.findall(r"\w+", _plain(value))  # "son seis", "6 sillas"
+            words = re.findall(r"\w+", _TIME_SAID_RE.sub(" ", _plain(value)))  # "son seis", "6 sillas"
             # the first number said, digits or words ("Dos, uno de 135 y otro de 150" -> 2) - "un"/"una"
             # only when there's no other: it's usually the article ("es un sofá de 3 plazas" -> 3)
             said = [int(w) if w.isdigit() else _NUMBER_WORDS[w] for w in words
@@ -684,14 +718,23 @@ def pest_places(text: str) -> List[str]:
     return places
 
 
+# "El sofá no", "el sofá no, gracias", "el sofá al final no", "el colchón no hace falta", "el sofá no lo quiero": they don't want it -
+# not whatever else is denied of it: "Del sofá no tengo foto" took the sofa out of the request, and so did "no sé cuánto mide"
+_DECLINED_AFTER_RE = re.compile(
+    r"^\w+ (?:al final |por ahora |de momento )?(?:no|tampoco)(?=\W*$|[,.;:!)\n]| *(?:gracias|por ahora|de momento|al final|solo|que|y|pero)\b"
+    r"| (?:(?:me|nos|lo|la|los|las) )*(?:hacen? falta|interesan?|quiero|queremos|quiere|necesito|necesitamos|hay que|es necesari|son necesari"
+    r"|necesitan? (?:limp|lav)|(?:voy|vamos) a (?:limp|lav)|limpio|limpiamos))")
+
+
 def declined(text: str) -> List[str]:
     """Services the customer says they don't want: "no quiero limpiar el colchón", "el sofá no"."""
     plain = _plain(text)
     out = []
     for start, key in mentions(text):
-        before, after = plain[max(0, start - 40):start], plain[start:start + 30]
-        if re.search(r"\bno (?:quiero|queremos|necesito|necesitamos|hace falta|hay que)\b[^,.;]*$", before) or re.search(
-                r"^\w+ (?:no|tampoco)\b(?! (?:tiene|lleva|esta|es)\b)", after):
+        before, after = plain[max(0, start - 40):start], plain[start:start + 50]
+        of_it = re.search(r"\b(?:del|de (?:el|la|los|las|mi|mis))\s+$", before)  # "De la alfombra sí, del sofá no": its photo
+        if re.search(r"\bno (?:quiero|queremos|necesito|necesitamos|hace falta|hay que)\b[^,.;]*$", before) or (
+                not of_it and _DECLINED_AFTER_RE.search(after)):
             out.append(key)
     return out
 

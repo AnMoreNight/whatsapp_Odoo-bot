@@ -29,7 +29,7 @@ Human reply from the Business App ───────┘ (arrives as a separat
 - `app/staff.py` — tells staff by WhatsApp that a request is waiting for their price (see "Staff are told" below).
 - `app/odoo.py` + `app/odoo_sync.py` + `config/odoo.json` — the client's Odoo: each request goes to the customer's contact (found by phone, or created, tagged with the client's own service/province tags) as a note with the card and photos, plus a "Revisar presupuesto" to-do; a company's request also as a CRM opportunity (see "Odoo" below). Off while `ODOO_URL` / `ODOO_API_KEY` are empty.
 - `app/background.py` — runs work alongside the conversation (forwarding photos to staff, the Odoo sync) so the customer's reply never waits for it.
-- `app/aftercare.py` — what the bot says when it isn't collecting a request, above all while staff have it: "¿Tiene alguna otra pregunta?" after a thanks, a goodbye after a "no", "Dígame." to "una consulta", "En breve le confirmaremos el precio." to a price question, "De acuerdo, lo tendremos en cuenta." for anything else (see "While staff have the request" below).
+- `app/aftercare.py` — what the bot says when it isn't collecting a request, above all while staff have it: "¿Tiene alguna otra pregunta?" after a thanks (asked once), a goodbye after a "no" or the next thanks, "Dígame." to "una consulta", "En breve le confirmaremos el precio." to a price question, "De acuerdo, lo tendremos en cuenta." for anything else (see "While staff have the request" below).
 - `app/history.py` — a customer who has talked with us before: what they said, sent and were quoted then, and what they want now (see "What was said and sent before counts" below). The older number's chats are read from Odoo; a 360dialog number's, from the messages the bot logs as they pass (`chat_log` in `bot.db`, kept 400 days).
 - `app/whatsapp.py` — sends replies via 360dialog's API. Base URL is per-channel (`channel.api_base_url`), since Sandbox and production use different hosts.
 - `app/faq.py` / `faq_data/*.json` — matches text to an answer (one JSON file per service: chinches, colchones, alfombras/moquetas, sofás; `general.json` for company-wide questions).
@@ -66,6 +66,9 @@ startup and refuses to start if, say, a required detail is never asked.
   the group's `text` when all of it is missing, otherwise just the missing
   details' own questions - so a customer who already said "tres plazas" is
   only asked about the chaise longue.
+- `without_photo` (the sofa has it): what's asked when the customer has no photo to
+  send, for an approximate price - the client's list, one line per detail, with the
+  line that opens it and the one that closes it. Its details needn't be `required`.
 - Several services in one conversation each get their own block ("un sofá,
   seis sillas y dos colchones" → sofa, chairs ×6, mattresses ×2), each asked
   only for what it's missing.
@@ -204,7 +207,8 @@ cliente: ...") - not asked a third time, and not left waiting; that goes for "¿
 encuentra en la ciudad o en algún pueblo?" too. "No lo sé" to a detail leaves it to staff
 ("el cliente no lo sabe" on the card, `intake.mark_unknown`) - the detail it names only:
 after "No sé de qué material es" the size is still asked. "No
-tengo foto" sends the request without it ("sin foto"). An acknowledgement ("vale",
+tengo foto" sends the request without it ("sin foto") - of a sofa, once its seats, colour and
+dirt are told ("A sofa and no photo of it" below). An acknowledgement ("vale",
 "ok") right after our question goes unanswered; later, it gets at most the photo
 reminder. A message that crossed our question (below) gets only what's new because of
 it. A photo of something else than what was asked for gets the right photo asked for,
@@ -744,12 +748,13 @@ feedback, 2026-11-22): they say what we'll do, in the future tense:
 
 | the customer writes | the bot |
 |---|---|
-| "Muchas gracias", "ok, gracias" | "A usted. ¿Tiene alguna otra pregunta?" (once - a further "ok" gets nothing). *Otra*: they've been helped already - not a fresh "¿En qué le podemos ayudar?" |
+| "Muchas gracias", "ok, gracias" | "A usted. ¿Tiene alguna otra pregunta?" - asked once (see below). *Otra*: they've been helped already - not a fresh "¿En qué le podemos ayudar?" |
 | "No, nada más" (to that) | "Muy bien. Que tenga una buena tarde." (buen día / buena tarde / buena noche by Spain's clock) |
 | "Sí, una cosa" (to that), "Una consulta" | "Sí, dígame." ("Buenas tardes, / Dígame." when it opens with a greeting) |
 | "No, quería saber si hacen factura" | the answer - only a bare sí or no answers our question |
+| "Gracias" again, later in the chat | "A usted. Que tenga una buena tarde." - and "A usted." once that's been said too; a further "ok" gets nothing |
 | "Gracias, hasta luego" | "A usted. Que tenga una buena tarde." |
-| "Hola", "Hola, buenos días" | "Buenas tardes, / Dígame." when they come back an hour later or more, or staff have talked to them; before that, "Buenas tardes, / ¿Tiene alguna otra pregunta?" - the request isn't started over; right after we asked it, the greeting alone |
+| "Hola", "Hola, buenos días" | "Buenas tardes, / Dígame." when they come back an hour later or more, or staff have talked to them; before that, "Buenas tardes, / ¿Tiene alguna otra pregunta?" - the request isn't started over; "Buenas tardes, / Dígame." if they've been asked already, and the greeting alone right after we asked it |
 | something only the person dealing with them can answer (their appointment, their job, "prefiero que me llamen") | "En breve un comercial se pondrá en contacto con usted.", and staff are told. Written again with nobody having answered: "Disculpe la espera. En breve un comercial..." (see "What was said and sent before counts") |
 | an FAQ question ("¿Cuánto tarda en secarse?"), or something about their case an FAQ answer resolves ("vivo en un tercero sin ascensor") | its answer |
 | "¿Cuánto me costaría?", "¿Ya tienen el presupuesto?", "¿Cuánto era?" | "En breve le confirmaremos el precio." - until staff have sent it (also after the request closed unpriced, and while an item is being added); after that, "El precio que le indicamos es de 90 €." - and a question about it ("¿El precio incluye IVA?") gets the FAQ's general answer, never a service's "el precio varía... envíenos una foto" |
@@ -760,7 +765,34 @@ feedback, 2026-11-22): they say what we'll do, in the future tense:
 | a 👍 or a reaction | nothing |
 
 The same thanks / "¿otra pregunta?" / goodbye replies follow an FAQ answer when
-no request is open. The bot only goes quiet while staff write by hand: each
+no request is open.
+
+**Asked once** (the client, 2026-12-15, on a customer asked twice in two minutes:
+"ha preguntado dos veces si tiene alguna otra pregunta, creo que con una sola vez
+sería suficiente"). The bot only remembered having asked until its next reply, so
+"Gracias" - "No, espero su presupuesto" - "En breve le confirmaremos el precio." -
+"Gracias" had them asked again; it was 5 of the 13 chats where it had asked at all. Now
+the record keeps when it asked and when it last said goodbye (`offered_at`,
+`goodbye_at`, noted wherever a reply goes out), whatever is said in between:
+
+- the question comes once for a request, also with items added to it, and not again the
+  same day for another one; another request on another day can have it again;
+- the next thanks gets a goodbye, and the one after that "A usted." - the goodbye isn't
+  repeated either, until hours later (`history.OCCASION_SECONDS`) or when they say
+  goodbye themselves;
+- a request from before this was kept counts as asked: nobody in the middle of a chat
+  is asked a second time because of the update.
+
+Found on the way: one "Gracias" in four after "Vamos a revisar disponibilidad y en un
+momento le indicamos." was read by the AI as something for staff to answer, and got "De
+acuerdo, lo tendremos en cuenta."; a thanks with nothing else in it never is
+(`history.understand`). And a thanks for the price staff sent got no answer if the
+bot's last reply had been that same goodbye. Checked by `tests/told_once_check.py` (14),
+`tests/earlier_chat_check.py` (19), the older number's 166 chats replayed before and
+after (2 to 4 times in 12 of them before, never more than once now), and invented chats
+with the real AI.
+
+The bot only goes quiet while staff write by hand: each
 message they send from the Business App pauses it for that customer for
 `HUMAN_PAUSE_MINUTES` (default 60), so it never talks over them - e.g. while they
 give the price. Quiet isn't deaf: if staff step in mid-intake, what the customer
@@ -1001,7 +1033,8 @@ escribir?" after every album, which made no sense to the customer (client feedba
 instead of starting over. Each customer's messages are processed one at a
 time (per-customer lock), so a photo sent while the AI is still reading the
 previous text can't overtake it. An unfinished intake untouched for 24h is
-dropped - a message after that starts a new one.
+dropped - a message after that starts a new one. Since 2026-12-15 it's kept for a week once
+the customer has been reminded of it (see "The next day's reminder").
 
 **Messages sent at once.** Customers often send several messages in a row - "Un
 sofá", "En córdoba"; "Buenas noches", "Deseo limpiar un colchón"; an album of photos
@@ -1251,7 +1284,7 @@ Make `id` long and unguessable (it's part of the webhook URL and your main defen
 
 **Leave `send_read_receipts` set to `false` for a newly connected number.** Learned the hard way: a brand-new WABA (no messaging quality history yet with Meta) hit `429 Too many requests for one number` the first time it tried to both mark a message read *and* send the reply back to back — two calls fired in immediate succession tripped its (very low, for new numbers) throughput limit, and the customer's reply silently failed to send. Revisit this once the number has some real send history and Meta's raised its limits — for now it's not worth the risk for a purely cosmetic feature (the blue double-check mark).
 
-Edit `.env` if you want to change `HUMAN_PAUSE_MINUTES` (default 60), `REVIEW_PAUSE_DAYS` (default 14 - how long a completed request stays open with staff when the chat goes quiet), set who's told about new requests (`STAFF_NOTIFY_NUMBERS`, `STAFF_NOTIFY_TEMPLATE` - see "Staff are told"), turn off photo reading (`PHOTO_ANALYSIS=false`), or set `WEBHOOK_SHARED_SECRET` (only useful if the Hub lets you attach a custom header per webhook — check when you get there).
+Edit `.env` if you want to change `HUMAN_PAUSE_MINUTES` (default 60), `REVIEW_PAUSE_DAYS` (default 14 - how long a completed request stays open with staff when the chat goes quiet), set who's told about new requests (`STAFF_NOTIFY_NUMBERS`, `STAFF_NOTIFY_TEMPLATE` - see "Staff are told"), turn off photo reading (`PHOTO_ANALYSIS=false`) or the next day's reminder to who hasn't sent what we asked for (`NEXT_DAY_REMINDER=false`), or set `WEBHOOK_SHARED_SECRET` (only useful if the Hub lets you attach a custom header per webhook — check when you get there).
 
 ## 3. Run the server
 
@@ -1286,7 +1319,7 @@ i.e. the Madrid channel points at `/webhook/a7f3c9-store-madrid`, Valencia at `/
 - Message either number from an external phone → should get the FAQ reply, logged in the terminal as `[channel-id] message from ... matched ...`.
 - Reply manually to that same customer from the WhatsApp Business App → terminal logs `human agent messaged ... pausing bot for 60 min`.
 - Message again from that customer within the pause window → terminal logs `staff replied to ... by hand recently - bot quiet`, and the bot stays silent so the human can keep handling it.
-- Finish a quote request (city, photo, details) → after the closing ("A continuación le dejo la información de nuestro método de trabajo." / "Muchas gracias. En breve le daremos su presupuesto personalizado.") each `STAFF_NOTIFY_NUMBERS` phone gets "Solicitud de presupuesto para revisar..." with the card (terminal: `staff told about request ...`). Then write "gracias" (→ "¿Tiene alguna otra pregunta?"), an FAQ question (→ its answer), "¿cuánto me costaría?" (→ "En breve le confirmaremos el precio."), the price from the Business App ("Serían 95 €" → terminal `staff sent ... the price (95 €)`), then "Sí, adelante" from the customer (→ `answered the price: accepted`), "también quiero limpiar un colchón" (→ its questions, then the same request updated and staff told again). Type `/bot` in that chat from the Business App to close the request.
+- Finish a quote request (city, photo, details) → after the closing ("A continuación le dejo la información de nuestro método de trabajo." / "Muchas gracias. En breve le daremos su presupuesto personalizado.") each `STAFF_NOTIFY_NUMBERS` phone gets "Solicitud de presupuesto para revisar..." with the card (terminal: `staff told about request ...`). Then write "gracias" (→ "¿Tiene alguna otra pregunta?"), an FAQ question (→ its answer), "gracias" again (→ a goodbye, not the question), "¿cuánto me costaría?" (→ "En breve le confirmaremos el precio."), the price from the Business App ("Serían 95 €" → terminal `staff sent ... the price (95 €)`), then "Sí, adelante" from the customer (→ `answered the price: accepted`), "también quiero limpiar un colchón" (→ its questions, then the same request updated and staff told again). Type `/bot` in that chat from the Business App to close the request.
 - The pause is per customer, not per number: both numbers share one customer record, so pausing a customer on one number pauses them on the other too; other customers aren't affected.
 
 ## Customizing the FAQ
@@ -1641,6 +1674,122 @@ the chaise longue and the bot asked - in the first of those "se ve en la foto" l
 since, it went on to staff), the dark photo got the one request with more light, the CV line went out once to two
 questions and three photos, and "¿Pueden llamarme?" got "En breve un comercial le llamará.".
 
+## A sofa and no photo of it (2026-12-15)
+
+The client's note on a chat of 14 December, and their text for it: a customer with a sofa couldn't send a photo just then
+and asked whether an approximate quote was possible. The bot answered with the method text and "En breve le daremos su
+presupuesto personalizado.", with nothing to price it by, and staff had to ask by hand. *"Si no tiene foto, hay que
+preguntar de qué color es, cuántos asientos tiene, y nivel de suciedad."* For sofas only, word for word:
+
+> Para darle un presupuesto aproximado nos indica por favor:
+> - Número de asientos del sofá
+> - De qué color es
+> - Nivel de suciedad que presenta
+>
+> Con dicha información le daremos un presupuesto aproximado.
+
+| The customer | The bot |
+|---|---|
+| Says they've no photo of the sofa, or can't send it now, with or without asking for an approximate quote | The list, instead of the photo question and of "¿Cuántas plazas tiene el sofá y tiene chaise longue?". Only what they haven't told: after "un sofá de 3 plazas", the colour and the dirt |
+| Says so in the first message, or before naming the sofa ("No tengo foto pero quiero un presupuesto aproximado") | The same, once they've said it's a sofa: the photo isn't asked for. This goes for every item: "no tengo foto" in the first message used to be missed |
+| Asks for an approximate price when the photo was asked for and hasn't come, also if they'd said it would ("Luego te la mando") | The list. "Luego te la mando" alone is still waited for, and so is the photo of any other item |
+| Answers part of it | The rest, in its own words ("¿De qué color es el sofá?"), once. What they say they don't know isn't asked again. Still not answered, the request goes to staff with that noted |
+| Sends the photo after all | What it shows counts as always, and the closing is the usual one |
+| Has a sofa and something else, and no photo of one of them ("Del sofá no tengo foto") | Only that one goes without its photo; the other's is still waited for |
+
+The request then closes with the method text and "En breve le daremos un presupuesto aproximado.". The card says "sin foto -
+presupuesto aproximado, con lo que dice el cliente". The chaise longue isn't on the client's list, so it isn't asked; if
+the customer doesn't mention it, the card says it's missing, as the price table has one price with it and one without.
+
+The list is data (`without_photo` on the sofa in `services.json`, checked when the bot starts), so another item can get its
+own without code. `intake.without_photo` says when it applies, `intake.asks_approximate` what counts as asking for an
+approximate price ("aprox", "orientativo", "más o menos cuánto…", not "mide aproximadamente 2 metros"). Without the AI, the
+sofa's colour and dirt are read from their answer by the words for them in `services.json` (`answer`, `said_as`), and "hace 5
+años" is no longer taken for a number of seats.
+
+**Found on the way, and fixed:**
+
+- "De la alfombra no le puedo enseñar fotos" took the rug out of the request. Any "no" after an item was read as not wanting
+  it, with the AI on too, so "el sofá no sé cuánto mide" did the same. `services.declined` now knows what declining looks like
+  ("el sofá no", "no hace falta", "no lo quiero"). Over the older number's 1,403 customer messages, only that one is read
+  differently now.
+- "No dispongo de fotos ahora pero me gustaría un precio orientativo" as a first message got "¿sobre qué es su pregunta:
+  sofás y sillas, colchones…?", and then an FAQ answer ending in "…en cuanto nos envíes una foto". It now gets "¿Qué desea
+  lavar? / ¿En qué ciudad se encuentra?", like any request (`intake.asks_to_start`).
+- The card said "nivel de suciedad (ver foto)" with no photo to see. It now says "sin indicar".
+
+Checked by `tests/no_photo_check.py` (78 checks, local rules, the photo readings faked); its scenes on the new behaviour
+fail on the code before this change. With the real AI (gpt-6-luna for messages, gpt-6.1-sol for photos), 20 invented chats,
+two of them with public photos of a sofa and one of a mattress, were run twice each, and the bot's replies were the same in
+both runs.
+
+## The next day's reminder (2026-12-15)
+
+The client: *"A personas que solicitan información, pero luego no te mandan la información completa: no te mandan las
+medidas, la foto, o simplemente clican y ya no te dicen nada más... se le podría poner un recordatorio al día siguiente
+que le diga: Buenos días / Buenas tardes, quedamos a la espera de la información solicitada para poderle brindar su
+presupuesto personalizado."* It now goes out once per request, from the number the customer wrote to:
+
+> Buenos días,
+> Quedamos a la espera de la información solicitada para poderle brindar su presupuesto personalizado.
+
+**When.** The next day, 23 hours after their last message and between 8:00 and 20:00 in Spain: who wrote at 17:00 gets it at
+16:00, who wrote at 8:30 gets it at 8:00, who wrote at 22:00 gets it at 20:00. It can't be later: WhatsApp delivers what a
+business writes in its own words only within 24 hours of the customer's last message. After that it takes an approved
+template, and the bot can't send those through Odoo. So who writes between midnight and 8:10 is reminded at 20:00 that same
+day, and who writes on a Saturday, on Sunday. And it isn't earlier (first thing in the morning, say) because of those who
+answer "mañana se la mando, con luz del día": they're given the time to.
+
+| The customer | Reminded? |
+|---|---|
+| Only clicked (the ad's "Hola! Vi su anuncio. Me gustaría tener mayor información sobre su servicio"), or wrote "Hola, me interesa", and nothing more | Yes |
+| Told us part of it: the photo, the measurements, the city... are missing | Yes, also for something they're adding to a request staff already have |
+| Got an FAQ answer that asks for a photo or the measurements, or "¿sobre qué es su pregunta…?" | Yes. What they send then is taken as a request for a quote |
+| Has sent everything, was told someone will write or call, or has staff writing to them by hand | No: it's our turn |
+| Told us no ("No, gracias", "Ya he encontrado a otro", "Me he equivocado de número", "Era solo curiosidad"), is looking for work, or lives where we don't go | No |
+| Asked something and got the answer, and nothing was asked of them | No |
+| Says they'll send it some other day ("El lunes te mando la foto", "Cuando vuelva de viaje…") | No |
+
+What they write to it is read knowing what it answers, for a week (an unfinished request otherwise closes after a day with no
+messages):
+
+| They write | The bot |
+|---|---|
+| What was missing | Goes on from what they'd told, as always |
+| "¿Qué información?", "¿De qué presupuesto?", "Sí", "Dígame" | Asks for everything that's missing - the photo as the first time, not "Quedamos a la espera de la foto…" again |
+| "¿Quién es?" | "Somos SR Cleaner.", and the same |
+| "Luego te la mando", "Ahora no puedo", "Lo estoy pensando" | "De acuerdo.", and asks for nothing |
+| "No, gracias", "De momento no", "No me escriban más", "Se ha equivocado de número" | "Entendido, muchas gracias por consultarnos.", and staff are told if there was a request |
+
+"Lo necesito para mañana", said the day before, isn't passed on as the date any more: it's asked again once they have the price.
+
+How it works (`app/reminder.py`): every minute the bot looks at who has written in the last 24 hours, and `_to_remind` in
+`app/main.py` decides whether it's their turn. A reminder that isn't accepted is tried again ten minutes later, while there's
+time - not one that got no answer, which may have gone out. If the bot was stopped when it was due, it goes out once it's
+running, up to ten minutes before the 24 hours are over and never at night. A reaction (👍) doesn't count as their last
+message. `NEXT_DAY_REMINDER=false` in `.env` turns it off. On the 360dialog number a reminder is one more service message,
+charged as any other reply of the bot ([360dialog's prices](https://docs.360dialog.com/docs/get-started/pricing): the first
+1,000 of each number are free every month).
+
+**Found on the way, and fixed:**
+
+- A first message that names nothing to clean could miss the two questions, and so there was nothing to remind them of:
+  "Hola, he visto su anuncio y me interesa" and "Vengo de la web" got "Disculpe, no le he entendido bien.", "Quiero contratar
+  sus servicios" got "¿Para cuándo lo necesitaría?" and "Hola, ¿cómo funciona?" got "Lo consultaremos…". They all get "¿Qué
+  desea lavar? / ¿En qué ciudad se encuentra?" now.
+- "No, gracias", "Me he equivocado de número" and "Era solo curiosidad" to our questions got "Quedamos a la espera de la
+  foto…". They now get "Entendido, muchas gracias por consultarnos." (`intake.turns_down`). "No, gracias" to "¿Tiene algún tipo
+  de mancha…?" is still the answer to that.
+- "¿Hacen presupuestos enviando fotos por WhatsApp?" gets "¿sobre qué es su pregunta: sofás y sillas, colchones…?", and "Para
+  un sofá" then got "Disculpe, no le he entendido bien." when the FAQ had nothing on it. It now starts the request, with the
+  city and the photo.
+- An FAQ answer could ask for the photo ("Con las medidas aproximadas y una foto… te damos precio cerrado al momento.") and the
+  questions after it ask for it again. It's asked for once now, in the questions (`_with_resume`).
+
+Checked by `tests/reminder_check.py` (167 checks on both numbers, local rules, Odoo and 360dialog faked). With the real AI
+(gpt-6-luna for messages, gpt-6.1-sol for photos), some 130 invented chats were run twice, three of them with public photos.
+What they showed to be wrong was fixed and run again.
+
 ## Known limits of this version
 
 - Conversation state and seen-message ids live in a local SQLite file, which assumes one server process. Running several workers would need a shared database (e.g. PostgreSQL) and a shared per-customer lock.
@@ -1652,11 +1801,11 @@ questions and three photos, and "¿Pueden llamarme?" got "En breve un comercial 
 - The price is read from staff's text message: a price sent as a photo, PDF or voice note isn't read (the request stays in price review). The customer's yes to it still counts once they come back to it (see "Customers who come back"). The appointment isn't recorded yet (next steps).
 - On a 360dialog number, what the customer and staff said before 2026-12-10 isn't available to the bot (WhatsApp gives no past messages). A customer who comes back to that is recognised by what they write, and staff are told to look at the chat. On the number in Odoo, the whole chat is read.
 - On a 360dialog number, a photo from long ago can't be downloaded any more (WhatsApp keeps files for a limited time). It counts as sent, and staff see it in the chat.
-- A customer who simply stops answering half-way isn't reported to staff (only one who says they give up).
+- A customer who simply stops answering half-way isn't reported to staff (only one who says they give up). They get one reminder the next day; after that, nothing more is sent.
 - The AI reads "¿Hacéis limpieza de alfombras a domicilio?" as "¿limpiáis alfombras?": it gets "Sí." and the questions, not where
   rugs are washed (which "¿Laváis las alfombras a domicilio?" gets).
 - Two photos of the same sofa from different angles, both whole, count as two sofas shown: each photo is read on its own. Staff see every photo.
-- Tests: `python tests/smoke_360dialog_check.py`, `python tests/returning_customer_check.py`, `python tests/photo_feedback_check.py`, `python tests/job_and_other_work_check.py`, `python tests/odoo_number_check.py`, `python tests/earlier_chat_check.py`, `python tests/told_once_check.py` (local rules, Odoo faked, nothing sent). They aren't needed on the server.
+- Tests: `python tests/smoke_360dialog_check.py`, `python tests/returning_customer_check.py`, `python tests/photo_feedback_check.py`, `python tests/job_and_other_work_check.py`, `python tests/odoo_number_check.py`, `python tests/earlier_chat_check.py`, `python tests/told_once_check.py`, `python tests/no_photo_check.py`, `python tests/reminder_check.py` (local rules, Odoo faked, nothing sent). They aren't needed on the server.
 
 ## Odoo
 
@@ -1716,7 +1865,7 @@ It's channels.json's entry with `"provider": "odoo"` and `odoo_account_id` (4: t
 "sr cleaner" WhatsApp account in Odoo), live since 2026-12-08; `"enabled": false` and a
 restart turn it off. No change in Meta, and no 360dialog for this number. Limits: replies go as
 text (no buttons), only within WhatsApp's 24 h since the customer's last message (the
-bot only answers what they just wrote), a few seconds later than on the 360dialog
+bot answers what they just wrote, and its next-day reminder goes out before they're over), a few seconds later than on the 360dialog
 number; it depends on Odoo's external API (see above) and on Odoo's WhatsApp models, so
 re-test it after an Odoo upgrade (`python tests/odoo_number_check.py`, against a fake
 Odoo).

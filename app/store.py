@@ -22,6 +22,7 @@ _path.parent.mkdir(parents=True, exist_ok=True)
 _db = sqlite3.connect(_path, check_same_thread=False, isolation_level=None)
 _db.execute("PRAGMA journal_mode=WAL")
 _db.execute("CREATE TABLE IF NOT EXISTS conversations (phone TEXT PRIMARY KEY, data TEXT NOT NULL, updated REAL NOT NULL)")
+_db.execute("CREATE INDEX IF NOT EXISTS conversations_updated ON conversations (updated)")  # active_since
 _db.execute("CREATE TABLE IF NOT EXISTS seen_messages (id TEXT PRIMARY KEY, seen REAL NOT NULL)")
 # app/odoo_channel.py: how far it has read each Odoo number, and the messages the bot itself posted there
 _db.execute("CREATE TABLE IF NOT EXISTS bot_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
@@ -52,6 +53,11 @@ def save_conversation(phone: str, data: dict) -> None:
 def phones() -> list:
     """Every customer with a stored conversation (app/odoo_sync.py looks for unsynced requests at startup)."""
     return [row[0] for row in _db.execute("SELECT phone FROM conversations").fetchall()]
+
+
+def active_since(at: float) -> list:
+    """Those whose conversation has changed since `at` (app/reminder.py looks at them every minute)."""
+    return [row[0] for row in _db.execute("SELECT phone FROM conversations WHERE updated >= ?", (at,)).fetchall()]
 
 
 def get_state(key: str) -> Optional[str]:

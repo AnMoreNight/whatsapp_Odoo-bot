@@ -394,6 +394,7 @@ _NO_RE = re.compile(r"\bno\b(?! (?:hay|tengo|tenemos|pasa|te|se) (?:ningun )?(?:
 _NOT_PRICEY_RE = re.compile(r"\bno (es|esta) (tan |muy )?car")
 _POSTPONE_RE = re.compile(r"\b(lo (pienso|consulto|hablo|miro|valoro|estudio|reviso|(pens|consult|habl|mir|valor|estudi|revis)(amos|are|aremos)|"
                           r"vere|veremos)|pensarlo|"
+                          r"lo (?:estoy|estamos|sigo|seguimos) (?:pensando|consultando|hablando|mirando|valorando|estudiando|revisando)|"
                           r"lo (voy|vamos) a (pensar|hablar|consultar|mirar|ver|valorar|revisar)|"
                           r"(le|te|les|os) (contacto|escribo)(?= *([.,;!\n]|$))|"  # "lo voy a revisar y os contacto" - not "Os contacto para..."
                           r"(le|te|les|os) (escribir|contactar)(e|emos)|"

@@ -63,11 +63,14 @@ _STOPWORDS = frozenset({
 _SALUTATION_RE = re.compile(r"\b(?:buen[oa]s?\s+(?:dias?|tardes?|noches?)|buen\s+dia)\b")
 
 
+def _flat(text: str) -> str:
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
+
+
 def _normalize(text: str) -> str:
     """Lowercase, strip accents, drop salutations and stopwords, stem, then apply
     _STEM_ALIASES for the few known noun/verb pairs Snowball splits apart."""
-    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
-    words = [w for w in re.findall(r"[a-z]+", _SALUTATION_RE.sub(" ", text)) if w not in _STOPWORDS]
+    words = [w for w in re.findall(r"[a-z]+", _SALUTATION_RE.sub(" ", _flat(text))) if w not in _STOPWORDS]
     stems = (_stemmer.stem(w) for w in words)
     return " ".join(_STEM_ALIASES.get(stem, stem) for stem in stems)
 
@@ -344,19 +347,30 @@ COMMON_STEMS = frozenset(stem for stem, idf in _PHRASE_IDF.items() if math.exp(-
 # what some answers ask the customer for: "Nos pasas las medidas (ancho por largo) y te damos presupuesto", "...en cuanto nos
 # envíes una foto", "Con las medidas aproximadas y una foto..."
 PHOTO, SIZE = "photo", "size"
-_ASKED_FOR_RE = {PHOTO: re.compile(r"\bfotos?\b"), SIZE: re.compile(r"\bmedidas\b")}
+_ASKED_FOR_RE = {PHOTO: re.compile(r"\bfotos?\b"), SIZE: re.compile(r"\bmedidas?\b")}
 _ASKS_THEM_RE = re.compile(
     r"\b(?:(?:nos|me) (?:pas|mand|envi|indi|dig|facilit|confirm)\w*|(?:pas|mand|envi|indic|facilit|confirm)\w*(?:nos|me)|"
     r"con (?:las|tus|sus|una|unas) (?:medidas|fotos?))\b")
 
 
+def asked_for(text: str) -> Set[str]:
+    """Which of PHOTO and SIZE a question of ours, or a sentence that asks for something, is about."""
+    said = _flat(text)
+    return {what for what, words in _ASKED_FOR_RE.items() if words.search(said)}
+
+
 def without_asking(answer: str, given: Set[str]) -> str:
     """An answer without the sentences that ask for what the customer has given us already (`given`: PHOTO, SIZE) - the
-    client, 2026-12-10, on a rug whose size was asked again: "las medidas ya están arriba". "" when it says nothing else."""
+    client, 2026-12-10, on a rug whose size was asked again: "las medidas ya están arriba" -, or is asked for right after it.
+    "" when it says nothing else."""
     def asks_again(sentence: str) -> bool:
-        said = unicodedata.normalize("NFKD", sentence).encode("ascii", "ignore").decode("ascii").lower()
-        return bool(_ASKS_THEM_RE.search(said)) and any(_ASKED_FOR_RE[what].search(said) for what in given)
+        return bool(_ASKS_THEM_RE.search(_flat(sentence)) and asked_for(sentence) & given)
     return "".join(s for s in re.split(r"(?<=[.!?])(?=\s)", answer) if not asks_again(s)).strip()
+
+
+def asks_them(answer: str) -> bool:
+    """The answer asks the customer for a photo or the measurements."""
+    return without_asking(answer, {PHOTO, SIZE}) != answer.strip()
 
 
 def find_answer(user_text: str, topic: Optional[str] = None) -> Optional[str]:
