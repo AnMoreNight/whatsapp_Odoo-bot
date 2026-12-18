@@ -17,7 +17,7 @@ from app import jobs
 from app.conversation import Conversation
 from app.faq import is_acknowledgement
 from app.history import OCCASION_SECONDS
-from app.intake import lines, plain, spain_salutation
+from app.intake import lines, plain, spain_salutation, without_us
 
 # asked once - the client (2026-12-15), on a customer who was asked again two minutes later, after "No, espero su
 # presupuesto" and "En breve le confirmaremos el precio.": "ha preguntado dos veces si tiene alguna otra pregunta, creo que
@@ -27,6 +27,8 @@ GO_AHEAD = "Sí, dígame."  # no "claro" (client feedback, 2026-11-21)
 TELL_US = "Dígame."
 # no "equipo" - what we'll do, not who does it (user feedback, 2026-11-22)
 WITH_STAFF = "En breve le confirmaremos el precio."
+# they ask for what staff already have to price, as if for the first time - on our other number, or with an advert's text (2026-12-17)
+ALREADY_HAVE = "Ya tenemos su solicitud. En breve le daremos su presupuesto personalizado."
 PASSED_ON = "De acuerdo, lo tendremos en cuenta."
 QUESTION_PASSED_ON = "Lo consultaremos y en breve le responderemos."
 PRICE_GIVEN = "El precio que le indicamos es de {price}."  # "¿Cuánto era?" once staff sent it
@@ -89,6 +91,19 @@ def says_waiting(text: str) -> bool:
     return bool(_STILL_WAITING_RE.search(plain(text)))
 
 
+# "No, espero su presupuesto", "Quedo a la espera": what they wait for they've asked us for already
+_AWAITING_RE = re.compile(r"\b(?:(?:quedo|quedamos|estoy|estamos|sigo|seguimos) )?(?:espero|esperamos|esperando|a la espera|pendientes?)\b"
+                          r"(?: del?)?(?: (?:su|sus|vuestr[oa]s?|tu|tus|el|la))?(?: (?:presupuesto|precio|respuesta|contestacion|noticias|"
+                          r"confirmacion)\b)?")
+
+
+def only_awaits(text: str) -> bool:
+    """All they tell us is that they're waiting for it."""
+    said = plain(text)
+    rest = _AWAITING_RE.sub(" ", said)
+    return rest != said and _words(rest) <= _FILLER
+
+
 def _words(text: str) -> set:
     return {re.sub(r"(\w)\1+", r"\1", w) for w in re.findall(r"\w+", plain(text))}  # "noo", "siii" -> "no", "si"
 
@@ -110,8 +125,9 @@ def note_said(conversation: Conversation, body: str) -> None:
 
 
 def announces_question(text: str) -> bool:
-    words = _words(text)
-    return bool(words & _ASKING) and words <= _ANNOUNCING
+    """Only that they're about to ask us something - or whether it's us they're writing to."""
+    words = _words(without_us(text))
+    return words <= _ANNOUNCING and (bool(words & _ASKING) or ("?" in text and without_us(text) != text))
 
 
 def go_ahead(hello: str = "") -> str:

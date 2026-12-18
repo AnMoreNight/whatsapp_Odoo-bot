@@ -43,7 +43,8 @@ _LOOKUP_SECONDS = 4  # the customer's reply doesn't wait longer for Odoo
 _RECHECK_SECONDS = 7 * 86400  # a contact staff add meanwhile is found within a week
 _RETRY_SECONDS = 600  # Odoo didn't answer: asked again at a message 10 minutes on
 # a contact Odoo made at the customer's first message (the old number's WhatsApp app makes one
-# for everyone who writes) isn't a client from before: it has to be older than this
+# for everyone who writes) isn't a client from before: it has to be older than this. One the bot made at their first message
+# (app/odoo_sync.py) says nothing of before however old it is - until staff have put in it where they live
 _KNOWN_AFTER = timedelta(days=1)
 # what staff wrote by hand last is what a customer coming back may be answering - for a month
 _STAFF_SAID_SECONDS = 30 * 86400
@@ -108,19 +109,25 @@ def situation(conversation: Conversation) -> str:
     return " ".join(parts)
 
 
-# a message that refers back to an earlier conversation: "lo del sofá que le comenté", "le escribí la
-# semana pasada", "ya me decidí", "al final..." - read for it even with something named or asked
-_BACK_RE = re.compile(
-    r"\b(lo del|lo de la|lo de los|lo que (hablamos|me (dijo|dijeron|comento|comentaron|paso|pasaron|mando|mandaron|"
-    r"envio|enviaron))|(le|les|te|os) (escribi|comente|dije|pregunte|consulte|hable)|la otra vez|la semana pasada|"
+# a message that refers back to an earlier conversation - read for it even with something named or asked. It speaks of one: "lo del
+# sofá que le comenté", "le escribí la semana pasada", "la limpieza que hablamos"...
+_TALKED_RE = re.compile(
+    r"\b(lo del|lo de la|lo de los|(?:lo|(?:la|el|las|los) \w+) que (hablamos|me (dijo|dijeron|comento|comentaron|paso|pasaron|mando|"
+    r"mandaron|envio|enviaron))|(le|les|te|os) (escribi|comente|dije|pregunte|consulte|hable)|la otra vez|la semana pasada|"
     r"el otro dia|hace (unos|un par de|dos|tres|cuatro|varios|pocos) dias|el presupuesto que|el precio que|"
-    r"como (le|les|te|os) (dije|comente)|ya me (he )?decidi|ya nos (hemos )?decidi|al final|"
-    r"(me|nos) lo (he|hemos) pensado|lo (he|hemos) pensado|sigo queriendo|seguimos queriendo|"
-    r"sigo interesad[oa]|seguimos interesad[oa]s|(soy|somos) (el|la|los|las) del|(decir|decirle|decirles|deciros) que si)\b")
+    r"como (le|les|te|os) (dije|comente)|(soy|somos) (el|la|los|las) del)\b")
+# ... or they've made up their mind, of that or of what we asked them a moment ago: "ya me decidí", "al final sí"
+_DECIDED_RE = re.compile(
+    r"\b(ya me (he )?decidi|ya nos (hemos )?decidi|al final|(me|nos) lo (he|hemos) pensado|lo (he|hemos) pensado|sigo queriendo|"
+    r"seguimos queriendo|sigo interesad[oa]|seguimos interesad[oa]s|(decir|decirle|decirles|deciros) que si)\b")
+
+
+def speaks_of_before(text: str) -> bool:
+    return bool(_TALKED_RE.search(plain(text)))
 
 
 def refers_back(text: str) -> bool:
-    return bool(_BACK_RE.search(plain(text)))
+    return speaks_of_before(text) or bool(_DECIDED_RE.search(plain(text)))
 
 
 async def look_up(conversation: Conversation) -> None:
@@ -163,9 +170,11 @@ async def _contact(conversation: Conversation) -> dict:
     if not rows:
         return {"id": None, "known": False, "place": None, "since": None, "checked_at": now}
     row = rows[0]
-    created = _utc(row.get("create_date"))
-    return {"id": row["id"], "known": bool(created and datetime.now(timezone.utc) - created > _KNOWN_AFTER),
-            "place": _place(row), "since": created.strftime("%Y-%m-%d") if created else None, "checked_at": now}
+    created, ours = _utc(row.get("create_date")), bool((conversation.odoo_contact or {}).get("ours"))
+    known = any(_text(row.get(field)) for field in ("street", "city", "zip")) if ours else \
+        bool(created and datetime.now(timezone.utc) - created > _KNOWN_AFTER)
+    return {"id": row["id"], "known": known, "place": _place(row), "since": created.strftime("%Y-%m-%d") if created else None,
+            "checked_at": now, "ours": ours}
 
 
 def _utc(value) -> Optional[datetime]:

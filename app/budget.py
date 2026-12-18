@@ -29,7 +29,7 @@ from typing import Dict, Optional
 
 from app import ai_match, services
 from app.faq import is_acknowledgement
-from app.intake import lines, mentions_time, only_when, plain, when_with
+from app.intake import lines, mentions_time, month_to_come, only_when, plain, when_with, without_questions
 
 # the statuses (app/quote.py STATUSES) in which a price from staff is read: before they've
 # sent one, and while the customer hasn't agreed to it - a new or lowered price replaces it.
@@ -120,13 +120,19 @@ def record_when(request: dict, when: str, text: str, created_at: float) -> None:
 
 
 def _when_stands(request: dict, created_at: float) -> bool:
-    return bool(request.get("when_needed")) and time.time() - (request.get("when_at") or created_at) <= _WHEN_STANDS_SECONDS
+    when, said_at = request.get("when_needed"), request.get("when_at") or created_at
+    return bool(when) and (time.time() - said_at <= _WHEN_STANDS_SECONDS or month_to_come(when, said_at))
 
 
 def forget_old_when(request: dict, created_at: float) -> None:
-    """They come back to it after a week or more: "mañana" or "el viernes" was another one - asked again."""
+    """They come back to it after a week or more: "mañana" or "el viernes" was another one - asked again. "Para finales de enero", said
+    in December, isn't."""
     if request.get("when_needed") and not _when_stands(request, created_at):
-        request["when_needed"] = request["when_asked"] = None
+        forget_when(request)
+
+
+def forget_when(request: dict) -> None:
+    request["when_needed"] = request["when_asked"] = None
 
 
 def price_given(request: dict) -> bool:
@@ -147,6 +153,12 @@ def asks_amount(text: str) -> bool:
 def price_stands(request: dict) -> bool:
     """The price staff sent is recent enough to say it again: months later, it's theirs to confirm."""
     return price_given(request) and time.time() - (request["price"].get("approved_ts") or 0) < 30 * 86400
+
+
+def is_recent(request: dict) -> bool:
+    """Asked for, or priced, in the last month: what staff write of a price now may be its."""
+    created = time.mktime(time.strptime(request["created_at"], "%Y-%m-%d %H:%M:%S")) if request.get("created_at") else 0
+    return time.time() - max(created, (request.get("price") or {}).get("approved_ts") or 0) < 30 * 86400
 
 
 def price_label(request: dict) -> str:
@@ -412,7 +424,7 @@ _ACCEPT_RE = re.compile(r"(?<!\bno )(?<!\btampoco )\b(adelante|me interesa|nos i
                         r"(quiero|queremos|queria|queriamos|quisiera|quisieramos) (el|este|ese) servicio|"
                         r"(quiero|queremos|queria|queriamos|quisiera) (hacerlo|hacerla|contratarlo|contratarla|"
                         r"que (vengan|venga|vengais))|(lo|la) (quiero|queremos) hacer|(?<!no )lo haremos|lo vamos a hacer|vamos a hacerlo|"
-                        r"contratar(lo|la|los)?|contratamos|(me|nos) (he |hemos )?decidi(do)?|al final si|"
+                        r"contratar(lo|la|los)?(?! un(a|os|as)?\b)|contratamos|(me|nos) (he |hemos )?decidi(do)?|al final si|"
                         r"sigo queriendo|seguimos queriendo|sigo interesad[oa]|seguimos interesad[oa]s|"
                         r"si (que )?(estoy|estamos|estaria|estariamos) interesad[oa]s?)\b")
 # a comment on the price that decides nothing: "¿hay descuento?", "¿me lo dejan en 80?"
@@ -447,7 +459,8 @@ def asks_for_date(text: str) -> bool:
 
 
 def says_yes_in_words(text: str) -> bool:
-    return _yes_in_words(plain(text))
+    """In what they state: "¿Cómo lo hacemos?" asks."""
+    return _yes_in_words(plain(without_questions(text)))
 
 
 def _words(text: str) -> list:

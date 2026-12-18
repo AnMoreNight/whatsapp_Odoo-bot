@@ -79,6 +79,7 @@ class Service:
     plural_label: str = ""  # several, no article: "sofás", "sillas" - "¿Los dos sofás son iguales?"
     handover: bool = False  # work the bot doesn't handle itself ("otro trabajo": windows, an oven...) - staff take it (OTHER)
     whole_place: bool = False  # the job takes in the whole place: windows or curtains named with it are part of it, not OTHER
+    picked_up: bool = False  # washed at ours and brought back, not where it is
     without_photo: Optional[WithoutPhoto] = None
 
     def may_ask(self, detail: Detail) -> bool:
@@ -177,7 +178,7 @@ def _load() -> Dict[str, Service]:
             photo_label=entry.get("photo_label") or entry["a_label"],
             unit_label=entry.get("unit_label") or entry["label"], plural_label=entry.get("plural_label", ""),
             handover=entry.get("handover", False), whole_place=entry.get("whole_place", False),
-            without_photo=_without_photo(key, entry.get("without_photo"), details),
+            without_photo=_without_photo(key, entry.get("without_photo"), details), picked_up=entry.get("picked_up", False),
         )
         if catalog[key].the_label.split(" ")[0] not in ("el", "la", "los", "las"):
             raise RuntimeError(f"services.json: {key}.the_label must open with el/la/los/las - replies agree with it")
@@ -225,15 +226,36 @@ def get(key: str) -> Service:
     return SERVICES[key]
 
 
+_ACUTE = str.maketrans("àèìòù", "áéíóú")  # "sofà", in Catalan and Valencian
+
+
+def _lowered(text: str) -> str:
+    return text.lower().translate(_ACUTE)
+
+
 def detect_services(text: str) -> List[str]:
     """Service keys named in `text`, in catalog order."""
-    lowered = text.lower()
+    lowered = _lowered(text)
     return [s.key for s in SERVICES.values() if any(p.search(lowered) for p in s.patterns)]
+
+
+def without_names(text: str) -> str:
+    """What `text` says besides the items it names."""
+    said = _lowered(text)
+    for service in SERVICES.values():
+        for pattern in service.patterns:
+            said = pattern.sub(" ", said)
+    return said
+
+
+def done_alike(some: List[str], others: List[str]) -> bool:
+    """What's said of `some` can be so of `others`: what we wash at ours and what we clean where it is aren't done alike."""
+    return not some or not others or bool({get(key).picked_up for key in some} & {get(key).picked_up for key in others})
 
 
 def mentions(text: str) -> List[Tuple[int, str]]:
     """(position, service key) of the first mention of each service in `text`, in text order."""
-    lowered = text.lower()
+    lowered = _lowered(text)
     found = []
     for service in SERVICES.values():
         starts = [m.start() for p in service.patterns for m in [p.search(lowered)] if m]

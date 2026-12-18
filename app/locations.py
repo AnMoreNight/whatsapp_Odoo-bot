@@ -202,6 +202,14 @@ def resolve(city: Optional[str], postal_code: Optional[str], ai_province: Option
     return Location(municipality=city)
 
 
+def elsewhere(had: Location, says: Location) -> bool:
+    """`says` is another place than `had`: another town, if we know them both - "Los Pinos" after a postal code may be a part of its
+    town -, or another province."""
+    if had.municipality and says.municipality and {had.source, says.source} <= _RELIABLE:
+        return _plain(had.municipality) != _plain(says.municipality)
+    return bool(had.province and says.province and had.province != says.province)
+
+
 def not_served(location: Location) -> Optional[str]:
     """Where we don't go - the price sheet's "por ahora no damos servicio" - when the
     place is certain enough to tell the customer (a postal code, a known town); a

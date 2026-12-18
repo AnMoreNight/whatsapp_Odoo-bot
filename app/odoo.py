@@ -192,27 +192,9 @@ async def country_id(code: str) -> Optional[int]:
 async def find_or_create_partner(phone: str, name: Optional[str], city: Optional[str] = None,
                                  zip_code: Optional[str] = None, note: str = "", tags: Sequence[str] = (),
                                  country_code: Optional[str] = None) -> Tuple[int, bool]:
-    """The customer's contact (id, created?), with `tags` added. An existing contact only
-    gets what it lacks - the city, the postal code, the country, tags it doesn't have yet:
-    what staff typed in Odoo is never overwritten, and no tag is ever removed."""
+    """The customer's contact (id, created?) - one there is already is left as it is (fill_in)."""
     partner_id = await find_partner(phone)
     if partner_id:
-        current = (await call("res.partner", "read", ids=[partner_id],
-                              fields=["city", "zip", "country_id", "category_id"]) or [{}])[0]
-        missing: Dict[str, Any] = {}
-        if city and not current.get("city"):
-            missing["city"] = city
-        if zip_code and not current.get("zip"):
-            missing["zip"] = zip_code
-        if country_code and not current.get("country_id"):
-            country = await country_id(country_code)
-            if country:
-                missing["country_id"] = country
-        new_tags = [t for t in await tag_ids(tags) if t not in (current.get("category_id") or [])]
-        if new_tags:
-            missing["category_id"] = [[4, t] for t in new_tags]
-        if missing:
-            await write("res.partner", partner_id, missing)
         return partner_id, False
     values: Dict[str, Any] = {"name": name or e164(phone), "phone": e164(phone)}
     if city:
@@ -231,15 +213,25 @@ async def find_or_create_partner(phone: str, name: Optional[str], city: Optional
     return await create("res.partner", values), True
 
 
-async def add_tags(partner_id: int, names: Sequence[str]) -> None:
-    """Add the tags the contact doesn't have yet (an item added to the request: its service's tag)."""
-    wanted = await tag_ids(names)
-    if not wanted:
-        return
-    current = (await call("res.partner", "read", ids=[partner_id], fields=["category_id"]) or [{}])[0]
-    new_tags = [t for t in wanted if t not in (current.get("category_id") or [])]
+async def fill_in(partner_id: int, city: Optional[str] = None, zip_code: Optional[str] = None, tags: Sequence[str] = (),
+                  country_code: Optional[str] = None) -> None:
+    """Give the contact what it lacks: where they live, if it says nothing of it - half of one address and half of another is no
+    address -, the country, the tags it doesn't have yet (an item added to the request: its service's tag). What staff typed in
+    Odoo is never overwritten, and no tag is ever removed."""
+    current = (await call("res.partner", "read", ids=[partner_id],
+                          fields=["street", "city", "zip", "country_id", "category_id"]) or [{}])[0]
+    missing: Dict[str, Any] = {}
+    if not any(current.get(field) for field in ("street", "city", "zip")):
+        missing = {field: value for field, value in (("city", city), ("zip", zip_code)) if value}
+    if country_code and not current.get("country_id"):
+        country = await country_id(country_code)
+        if country:
+            missing["country_id"] = country
+    new_tags = [t for t in await tag_ids(tags) if t not in (current.get("category_id") or [])]
     if new_tags:
-        await write("res.partner", partner_id, {"category_id": [[4, t] for t in new_tags]})
+        missing["category_id"] = [[4, t] for t in new_tags]
+    if missing:
+        await write("res.partner", partner_id, missing)
 
 
 async def post_note(partner_id: int, html: str, files: Sequence[Tuple[str, bytes, str]] = ()) -> int:

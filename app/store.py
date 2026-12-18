@@ -42,16 +42,17 @@ def load_conversation(phone: str) -> Optional[dict]:
     return json.loads(row[0]) if row else None
 
 
-def save_conversation(phone: str, data: dict) -> None:
+def save_conversation(phone: str, data: dict, updated: Optional[float] = None) -> None:
+    """`updated`: when something was last said in it, if it isn't now."""
     _db.execute(
         "INSERT INTO conversations (phone, data, updated) VALUES (?, ?, ?) "
         "ON CONFLICT(phone) DO UPDATE SET data = excluded.data, updated = excluded.updated",
-        (phone, json.dumps(data, ensure_ascii=False), time.time()),
+        (phone, json.dumps(data, ensure_ascii=False), updated or time.time()),
     )
 
 
 def phones() -> list:
-    """Every customer with a stored conversation (app/odoo_sync.py looks for unsynced requests at startup)."""
+    """Every customer with a stored conversation (app/odoo_sync.py looks for what isn't in Odoo yet at startup)."""
     return [row[0] for row in _db.execute("SELECT phone FROM conversations").fetchall()]
 
 

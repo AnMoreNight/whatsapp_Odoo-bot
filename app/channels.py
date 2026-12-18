@@ -29,8 +29,18 @@ class Channel:
     send_read_receipts: bool    # off for sandbox to save its 200-message quota
     provider: str = "360dialog"  # "odoo": a number connected to Odoo's WhatsApp app, answered through Odoo
     odoo_account_id: Optional[int] = None  # that number's WhatsApp account in Odoo (whatsapp.account id)
-    notify_via: Optional[str] = None  # the channel staff notices go out from (Odoo can't send them for the bot)
+    notify_via: Optional[str] = None  # the channel staff are told from while Odoo can't do it from this number (app/staff.py)
     enabled: bool = True  # an Odoo channel is only read and answered when on
+
+    @property
+    def is_sandbox(self) -> bool:
+        """360dialog's test number: who writes to it is trying the bot out."""
+        return "sandbox" in self.api_base_url
+
+    @property
+    def number(self) -> str:
+        """Its phone number as staff say it: "644 30 79 35"."""
+        return re.sub(r"^\+?34(\d{3})(\d{2})(\d{2})(\d{2})$", r"\1 \2 \3 \4", self.phone_number)
 
 
 def _load_channels() -> dict:
@@ -81,6 +91,12 @@ _CHANNELS = _load_channels()
 
 def get_channel(channel_id: str) -> Optional[Channel]:
     return _CHANNELS.get(channel_id)
+
+
+def media_channel(channel: Channel, media: dict) -> Channel:
+    """The number a photo was sent to, which is the one that has it: they may have gone on writing to the other, `channel`."""
+    sent_to = media.get("channel") or (channel.notify_via if channel.provider == "odoo" else None)
+    return get_channel(sent_to or "") or channel
 
 
 def all_channels() -> list:

@@ -1,7 +1,8 @@
 """Tells staff a quote request is theirs to price. When the intake is complete
 (app/main.py _complete_intake) - or the customer adds an item to it - each
 STAFF_NOTIFY_NUMBERS gets a WhatsApp message from the business number the customer
-wrote to, with the summary card. The bot keeps answering the customer's other
+wrote to, with the summary card: the client wants those of each number from that number,
+in a chat of their own (2026-12-17). The bot keeps answering the customer's other
 questions; the price and the appointment are staff's.
 
 WhatsApp only delivers free text within 24 h of the recipient last writing to the
@@ -9,6 +10,11 @@ business number. Outside that it takes an approved template: with
 STAFF_NOTIFY_TEMPLATE set, the card goes as that template (TEMPLATE_BODY below,
 registered in the 360dialog Hub as a Utility template in Spanish); without it, as
 plain text - fine for testing, not for production.
+
+The number answered through Odoo sends its own templates, with the same names and bodies, registered
+in Odoo (app/odoo_channel.py send_template). While Meta hasn't approved one, or when Odoo can't send it,
+staff are told from the number in its "notify_via" (channels.json), and the notice says which number the
+customer wrote to: "Ana (+34611222333) - escribió al 644 30 79 35".
 
 The customer's photos go with it (the client's wish): with STAFF_NOTIFY_PHOTO_TEMPLATE
 set - the same body under an image header - the notice carries the first photo, and
@@ -28,9 +34,10 @@ their appointment, or gives up on the quote half-way."""
 import logging
 import re
 import time
-from typing import List, Optional, Sequence, Tuple
+from functools import partial
+from typing import Any, Awaitable, Callable, List, Optional, Sequence, Tuple
 
-from app import budget, quote
+from app import budget, odoo_channel, quote
 from app.background import run_alongside
 from app.channels import Channel, business_numbers, get_channel
 from app.config import settings
@@ -81,17 +88,22 @@ WAITING_HEADLINE = "Un cliente espera que le escriban. Contéstenle desde su cha
 CALLED_OFF_HEADLINE = "Un cliente anula o aplaza lo que tenía acordado con ustedes. Está en su chat."
 LEFT_HEADLINE = "Un cliente ha dejado su solicitud a medias: dice que ya no la quiere. Está en su chat."
 CALL_HEADLINE = "Un cliente pide que le llamen por teléfono. Se le ha dicho que en breve le llamará un comercial."
+DETAIL_HEADLINE = "Un cliente ha dado otro dato de la solicitud que ya tienen ustedes."
+SAME_HEADLINE = ("Un cliente que ya les ha mandado su solicitud les ha escrito también al otro número de WhatsApp. Es la misma "
+                 "persona: no hace falta otro presupuesto.")
 # why staff are told about a customer (notify_waiting): the headline, and what there is to do
-WAITING, CALLED_OFF, LEFT, CALL = "waiting", "called_off", "left", "call"
+WAITING, CALLED_OFF, LEFT, CALL, DETAIL, SAME = "waiting", "called_off", "left", "call", "detail", "same"
 _WHY = {WAITING: (WAITING_HEADLINE, "ESCRIBIRLE, ESPERA RESPUESTA"), CALLED_OFF: (CALLED_OFF_HEADLINE, "ANULA O APLAZA LO ACORDADO"),
-        LEFT: (LEFT_HEADLINE, "HA DEJADO LA SOLICITUD A MEDIAS"), CALL: (CALL_HEADLINE, "LLAMARLE POR TELÉFONO")}
+        LEFT: (LEFT_HEADLINE, "HA DEJADO LA SOLICITUD A MEDIAS"), CALL: (CALL_HEADLINE, "LLAMARLE POR TELÉFONO"),
+        DETAIL: (DETAIL_HEADLINE, "OTRO DATO DEL CLIENTE"),
+        SAME: (SAME_HEADLINE, "YA TIENEN SU SOLICITUD, HA ESCRITO AL OTRO NÚMERO")}
 
 # A template message can't run past 1024 characters, fields included (Meta's limit): what the
 # fixed text leaves is shared out between the fields. A field shorter than its share hands the
 # rest to the others - "Para cuándo: Mañana" leaves room for the item list - and only when the
 # whole card can't fit are the longest fields cut, each to its share; the rest is in the chat
 _TEMPLATE_LIMIT = 1024
-_SHARES = {"Cliente": 6, "Ciudad": 7, "Qué desea lavar": 20, "Para cuándo": 5, "Fotos": 10,
+_SHARES = {"Cliente": 8, "Ciudad": 7, "Qué desea lavar": 20, "Para cuándo": 5, "Fotos": 10,
            "Precio sugerido": 10, "Revisar": 11}
 _ROOM = _TEMPLATE_LIMIT - len(re.sub(r"\{\{\d+\}\}", "", TEMPLATE_BODY))
 
@@ -126,8 +138,8 @@ def _parameters(fields: List[Tuple[str, str, List[str]]]) -> List[str]:
 
 
 def _sender(channel: Channel) -> Optional[Channel]:
-    """The number staff notices go out from: the customer's own - or, for a number the bot
-    answers through Odoo (it can't send templates there), the one in its "notify_via"."""
+    """The number on 360dialog staff are told from: the customer's own - or, for one the bot answers through Odoo, when Odoo can't do it
+    from there, the one in its "notify_via"."""
     if channel.provider != "odoo":
         return channel
     sender = get_channel(channel.notify_via) if channel.notify_via else None
@@ -152,30 +164,64 @@ def _staff_numbers(channel: Channel, request: dict) -> List[str]:
     return numbers
 
 
+# what a notice says of a request: the template it goes as and its fields - or None and the plain text
+Notice = Callable[[dict], Tuple[Optional[str], Any]]
+
+
+def _send(channel: Channel, number: str, request: dict, notice: Notice) -> None:
+    """Tell one of staff, from the number the customer wrote to."""
+    if channel.provider == "odoo" and settings.staff_notify_template:
+        run_alongside(_send_from_odoo(channel, number, request, notice))
+    else:
+        _send_from_360dialog(channel, number, request, notice)
+
+
+async def _send_from_odoo(channel: Channel, number: str, request: dict, notice: Notice) -> None:
+    template, said = notice(request)
+    if not await odoo_channel.send_template(channel, number, template, said):
+        _send_from_360dialog(channel, number, request, notice)
+
+
+def _send_from_360dialog(channel: Channel, number: str, request: dict, notice: Notice) -> None:
+    sender = _sender(channel)
+    if sender is None:
+        return
+    template, said = notice(_from(sender, channel, request))
+    if template:
+        send_template_message(sender, number, template, TEMPLATE_LANGUAGE, said)
+    else:
+        send_text_message(sender, number, said)
+
+
+def _from(sender: Channel, channel: Channel, request: dict) -> dict:
+    """The request, as a notice from `sender` tells it: which number they wrote to, if it's another."""
+    return request if sender.id == channel.id else {**request, "customer": {**request["customer"], "wrote_to": channel.number}}
+
+
+def _request_notice(request: dict) -> Tuple[Optional[str], Any]:
+    if settings.staff_notify_template:
+        return settings.staff_notify_template, _parameters(quote.card_fields(request))
+    return None, f"{HEADLINE}\n\n{quote.card(request)}\n\n{FOOTER}"
+
+
 def notify(channel: Channel, request: dict, photos: Sequence[dict] = ()) -> None:
     """Tell staff this request (new, or with an item added) is waiting for their price -
     with the customer's `photos` of it ({"id", "mime_type"} from the webhook) when the
     photo templates are set."""
-    numbers, sender = _staff_numbers(channel, request), _sender(channel)
-    if not numbers or sender is None:
+    numbers = _staff_numbers(channel, request)
+    if not numbers:
         return
     if photos and settings.staff_notify_template and settings.staff_notify_photo_template:
-        run_alongside(_notify_with_photos(channel, sender, numbers, request, list(photos)[:MAX_PHOTOS]))
+        run_alongside(_notify_with_photos(channel, numbers, request, list(photos)[:MAX_PHOTOS]))
         return
     for number in numbers:
-        if settings.staff_notify_template:
-            parameters = _parameters(quote.card_fields(request))
-            send_template_message(sender, number, settings.staff_notify_template, TEMPLATE_LANGUAGE, parameters)
-        else:
-            send_text_message(sender, number, f"{HEADLINE}\n\n{quote.card(request)}\n\n{FOOTER}")
+        _send(channel, number, request, _request_notice)
     logger.info("[%s] staff told about request %s (%s)", channel.id, request["id"],
                 "template " + settings.staff_notify_template if settings.staff_notify_template else "plain text")
 
 
-async def _sendable(channel: Channel, media: dict, sender: Optional[Channel] = None) -> Optional[str]:
-    """The customer's photo, fetched (from the number they sent it to) and uploaded again so
-    a message to staff from `sender` can carry it (a media id) - None if it can't be: not a
-    JPEG/PNG, over 5 MB, or 360dialog refused."""
+async def _image(channel: Channel, media: dict) -> Optional[Tuple[bytes, str]]:
+    """The customer's photo, fetched from the number they sent it to, if a message to staff can carry it: a JPEG/PNG of up to 5 MB."""
     downloaded = await download_media(channel, media)
     if downloaded is None:
         return None
@@ -185,31 +231,40 @@ async def _sendable(channel: Channel, media: dict, sender: Optional[Channel] = N
         logger.info("[%s] photo %s not forwarded to staff (%s, %d bytes) - it's in the chat",
                     channel.id, media.get("id"), mime_type, len(data))
         return None
-    return await upload_media(sender or channel, data, mime_type)
+    return data, mime_type
 
 
-def _customer(request: dict) -> str:
-    customer = request["customer"]
-    return f"{customer['name'] or '-'} (+{customer['phone']})"
+async def _send_photo(sender: Channel, number: str, template: str, parameters: List[str], media_id: str) -> bool:
+    return send_template_message(sender, number, template, TEMPLATE_LANGUAGE, parameters, header_image_id=media_id)
 
 
-async def _notify_with_photos(channel: Channel, sender: Channel, numbers: List[str], request: dict,
-                              photos: List[dict]) -> None:
-    uploaded = [media_id for media_id in [await _sendable(channel, media, sender) for media in photos] if media_id]
-    parameters = _parameters(quote.card_fields(request))
+async def _with_photos(request: dict, photos: list, send: Callable[[str, List[str], Any], Awaitable[bool]]) -> bool:
+    """The notice with the first of `photos`, and the others after it, each with `send(template, parameters, photo)`. False when the
+    first one didn't go: they haven't been told."""
+    if not photos or not await send(settings.staff_notify_photo_template, _parameters(quote.card_fields(request)), photos[0]):
+        return False
+    if settings.staff_extra_photo_template:
+        for index, photo in enumerate(photos[1:], start=2):
+            await send(settings.staff_extra_photo_template, [quote.customer_label(request), str(index), str(len(photos))], photo)
+    return True
+
+
+async def _notify_with_photos(channel: Channel, numbers: List[str], request: dict, photos: List[dict]) -> None:
+    images = [image for image in [await _image(channel, media) for media in photos] if image]
+    sender, uploaded, attached = _sender(channel), None, 0
     for number in numbers:
-        if not (uploaded and send_template_message(sender, number, settings.staff_notify_photo_template,
-                                                   TEMPLATE_LANGUAGE, parameters, header_image_id=uploaded[0])):
-            # no photo could be sent (or the photo template isn't approved): the notice without it
-            send_template_message(sender, number, settings.staff_notify_template, TEMPLATE_LANGUAGE, parameters)
+        if channel.provider == "odoo" and await _with_photos(request, images, partial(odoo_channel.send_template, channel, number)):
+            attached = len(images)
             continue
-        if settings.staff_extra_photo_template:
-            for index, media_id in enumerate(uploaded[1:], start=2):
-                send_template_message(sender, number, settings.staff_extra_photo_template, TEMPLATE_LANGUAGE,
-                                      [_customer(request), str(index), str(len(uploaded))], header_image_id=media_id)
+        if uploaded is None:
+            uploaded = [media_id for media_id in [await upload_media(sender, *image) for image in images if sender] if media_id]
+        if uploaded and await _with_photos(_from(sender, channel, request), uploaded, partial(_send_photo, sender, number)):
+            attached = len(uploaded)
+            continue
+        _send(channel, number, request, _request_notice)  # no photo could be sent (or the photo template isn't approved)
     logger.info("[%s] staff told about request %s (template %s, %d of %d photo(s) attached)", channel.id,
-                request["id"], settings.staff_notify_photo_template if uploaded else settings.staff_notify_template,
-                len(uploaded), len(photos))
+                request["id"], settings.staff_notify_photo_template if attached else settings.staff_notify_template,
+                attached, len(photos))
 
 
 def _price_line(request: dict, suggested: str) -> str:
@@ -233,16 +288,23 @@ def _price_line(request: dict, suggested: str) -> str:
 def _date_lines(request: dict, text: str) -> List[Tuple[str, str]]:
     """What staff need to give a date: who, what they wrote, the job, the price, when."""
     fields = {label: _one_line(value, items) for label, value, items in quote.card_fields(request)}
-    return [("Cliente", _customer(request)), ("Su mensaje", f"«{text.strip()}»"),
+    return [("Cliente", quote.customer_label(request)), ("Su mensaje", f"«{text.strip()}»"),
             ("Qué desea lavar", fields["Qué desea lavar"]), ("Ciudad", fields["Ciudad"]),
             ("Precio", _price_line(request, fields["Precio sugerido"])),
             ("Para cuándo", request.get("when_needed") or "aún no lo ha dicho - el bot se lo pregunta")]
 
 
+def _waiting_lines(request: dict, text: str) -> List[Tuple[str, str]]:
+    lines = dict(_date_lines(request, text))
+    lines["Para cuándo"] = request.get("when_needed") or "-"
+    lines["Fotos"] = next(_one_line(value, []) for label, value, _ in quote.card_fields(request) if label == "Fotos")
+    return list(lines.items())
+
+
 def notify_date_request(channel: Channel, request: dict, text: str) -> None:
     """The customer asks for a date for the cleaning (or, having accepted, said when they
     need it): staff are told, to give it - as STAFF_DATE_TEMPLATE once that's approved."""
-    _tell(channel, request, _date_lines(request, text), DATE_HEADLINE, "DARLE FECHA PARA LA LIMPIEZA",
+    _tell(channel, request, partial(_date_lines, text=text), DATE_HEADLINE, "DARLE FECHA PARA LA LIMPIEZA",
           settings.staff_date_template)
 
 
@@ -251,40 +313,38 @@ def notify_waiting(channel: Channel, request: dict, text: str, why: str = WAITIN
     say (app/main.py _say_for_staff): staff are told, with what they wrote and what's known of their job.
     Or they don't want the appointment they had, or not yet (CALLED_OFF); or gave up half-way through
     asking for a quote (LEFT): staff can still write to them, as the client did with one (2026-12-10); or
-    they ask to be phoned (CALL)."""
-    lines = dict(_date_lines(request, text))
-    lines["Para cuándo"] = request.get("when_needed") or "-"
-    lines["Fotos"] = next(_one_line(value, []) for label, value, _ in quote.card_fields(request) if label == "Fotos")
-    _tell(channel, request, list(lines.items()), *_WHY[why])
+    they ask to be phoned (CALL); or they tell something else of the request staff are pricing - "Es de 4 plazas" (DETAIL); or they ask
+    for it again on our other number (SAME): staff had given one 220 € in one chat and 240 € in the other."""
+    _tell(channel, request, partial(_waiting_lines, text=text), *_WHY[why])
 
 
-def _tell(channel: Channel, request: dict, lines: List[Tuple[str, str]], headline: str, todo: str,
+def _tell(channel: Channel, request: dict, lines_of: Callable[[dict], List[Tuple[str, str]]], headline: str, todo: str,
           template: Optional[str] = None) -> None:
     """A notice about a customer staff have to write to: as its own `template`; without one, as the
     request notice (STAFF_NOTIFY_TEMPLATE) with what there is to do first under "Revisar" and the
     price they were sent in the price field; without either, as plain text."""
-    numbers, sender = _staff_numbers(channel, request), _sender(channel)
-    if not numbers or sender is None:
-        return
-    values = dict(lines)
-    for number in numbers:
+    def notice(request: dict) -> Tuple[Optional[str], Any]:
+        lines = lines_of(request)
         if template:
-            parameters = [re.sub(r"\s+", " ", value).strip()[:250] or "-" for _, value in lines]
-            send_template_message(sender, number, template, TEMPLATE_LANGUAGE, parameters)
-        elif settings.staff_notify_template:
-            card = []
-            for label, value, items in quote.card_fields(request):
-                if label == "Revisar":  # its value is "nada" when there's nothing else to check
-                    value = f"{todo} - su mensaje: {values['Su mensaje']}"
-                elif label == "Precio sugerido":
-                    value, items = values["Precio"], []
-                elif label == "Para cuándo":
-                    value, items = values["Para cuándo"], []
-                card.append((label, value, items))
-            send_template_message(sender, number, settings.staff_notify_template, TEMPLATE_LANGUAGE, _parameters(card))
-        else:
-            body = "\n".join(f"{label}: {value}" for label, value in lines)
-            send_text_message(sender, number, f"{headline}\n\n{body}")
+            return template, [re.sub(r"\s+", " ", value).strip()[:250] or "-" for _, value in lines]
+        if not settings.staff_notify_template:
+            return None, f"{headline}\n\n" + "\n".join(f"{label}: {value}" for label, value in lines)
+        values, card = dict(lines), []
+        for label, value, items in quote.card_fields(request):
+            if label == "Revisar":  # its value is "nada" when there's nothing else to check
+                value = f"{todo} - su mensaje: {values['Su mensaje']}"
+            elif label == "Precio sugerido":
+                value, items = values["Precio"], []
+            elif label == "Para cuándo":
+                value, items = values["Para cuándo"], []
+            card.append((label, value, items))
+        return settings.staff_notify_template, _parameters(card)
+
+    numbers = _staff_numbers(channel, request)
+    if not numbers:
+        return
+    for number in numbers:
+        _send(channel, number, request, notice)
     used = template or settings.staff_notify_template
     logger.info("[%s] staff told about %s: %s (request %s, %s)", channel.id, request["customer"]["phone"], todo.lower(),
                 request["id"], f"template {used}" if used else "plain text")
@@ -293,19 +353,22 @@ def _tell(channel: Channel, request: dict, lines: List[Tuple[str, str]], headlin
 def forward_photo(channel: Channel, request: dict, media: dict) -> None:
     """Another photo of what staff already have, sent while they have the request:
     forwarded on its own (STAFF_EXTRA_PHOTO_TEMPLATE) - it's in the chat either way."""
-    if not settings.staff_extra_photo_template:
-        return
-    numbers, sender = _staff_numbers(channel, request), _sender(channel)
-    if numbers and sender is not None:
-        run_alongside(_forward_photo(channel, sender, numbers, request, media))
+    template = settings.staff_extra_photo_template
+    numbers = _staff_numbers(channel, request) if template else []
+    if numbers:
+        run_alongside(_forward_photo(channel, numbers, request, media, template))
 
 
-async def _forward_photo(channel: Channel, sender: Channel, numbers: List[str], request: dict, media: dict) -> None:
-    media_id = await _sendable(channel, media, sender)
-    if media_id is None:
+async def _forward_photo(channel: Channel, numbers: List[str], request: dict, media: dict, template: str) -> None:
+    image = await _image(channel, media)
+    if image is None:
         return
-    count = str(request["photos"])  # it's the latest of the request's photos
+    count, sender, media_id = str(request["photos"]), _sender(channel), None  # it's the latest of the request's photos
     for number in numbers:
-        send_template_message(sender, number, settings.staff_extra_photo_template, TEMPLATE_LANGUAGE,
-                              [_customer(request), count, count], header_image_id=media_id)
+        if channel.provider == "odoo" and await odoo_channel.send_template(
+                channel, number, template, [quote.customer_label(request), count, count], image):
+            continue
+        media_id = media_id or (await upload_media(sender, *image) if sender else None)
+        if media_id:
+            await _send_photo(sender, number, template, [quote.customer_label(_from(sender, channel, request)), count, count], media_id)
     logger.info("[%s] another photo of request %s forwarded to staff", channel.id, request["id"])

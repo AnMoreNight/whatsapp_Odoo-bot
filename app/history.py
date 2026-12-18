@@ -124,7 +124,19 @@ class Chat:
         """There's something in it to come back to: staff have written to them, or they've told us or shown us something of
         what they want - not only a greeting, "Vi su anuncio, quería información" or that they look for work."""
         return any(t.who == STAFF or (t.who == CUSTOMER and (t.media or not (
-            intake.only_greets(t.text) or intake.calls(t.text) or intake.asks_to_start(t.text) or jobs.says_so(t.text)))) for t in self.turns)
+            intake.only_greets(t.text) or intake.calls(t.text) or _asks_for_nothing_named(t.text) or jobs.says_so(t.text)))) for t in self.turns)
+
+    def long_ago(self) -> bool:
+        """What they talked about with us has ended: nothing has been said for over a month, but for what they're writing now."""
+        since = time.time() - OCCASION_SECONDS
+        before = max((t.at for t in self.turns if t.at < since), default=None)
+        return (before is not None and time.time() - before > _APART_SECONDS
+                and not any(t.who == STAFF for t in self.turns if t.at >= since))
+
+    def said_now(self) -> List[str]:
+        """What they've written in the conversation going on."""
+        since = time.time() - OCCASION_SECONDS
+        return [t.text for t in self.turns if t.who == CUSTOMER and t.at >= since and t.text]
 
     def with_person(self) -> bool:
         """Staff have written to them by hand within ODOO_STAFF_CHAT_DAYS: a conversation going on."""
@@ -188,9 +200,9 @@ class Chat:
         return {"when": _on(max(talked)), "photos": len(photos) if photos or self.complete else None,
                 "photos_when": _on(max(sent)) if sent else None}
 
-    def items(self, since: float = 0) -> Set[str]:
-        """What that job was about (services.json keys): what they named - else what staff did."""
-        for who in (CUSTOMER, STAFF):
+    def items(self, since: float = 0, by_staff: bool = False) -> Set[str]:
+        """What that job was about (services.json keys): what they named - else what staff did. `by_staff`: only that."""
+        for who in (STAFF,) if by_staff else (CUSTOMER, STAFF):
             named = {key for t in self.latest() if t.who == who and t.at >= since for key in _named(t.text)}
             if named:
                 return named
@@ -222,6 +234,10 @@ class Chat:
         """What we asked them last, for their message to be read as the answer to it."""
         return _asked_in(self.last_ours())
 
+    def owes_photo(self) -> bool:
+        """We asked them for a photo, and none has come since."""
+        return _waiting_for_photo(self)
+
     def photo_just_asked(self) -> bool:
         """Staff asked them for a photo in the last thing they told them."""
         return self.with_person() and any(t.who == STAFF and _ASKED_PHOTO_RE.search(_flat_text(t)) for t in self.last_ours())
@@ -250,6 +266,12 @@ def _goes_with(job: List[Turn], before: List[Turn]) -> bool:
     """`job` is about what they'd talked about `before`: it names nothing else to clean."""
     now, then = ({key for t in turns for key in _named(t.text)} for turns in (job, before))
     return now <= then or not then
+
+
+def _asks_for_nothing_named(text: str) -> bool:
+    """A quote, an appointment or information, with nothing of what it's for (intake.Opening)."""
+    opening = intake.opening_from_words(text, budget.asks_for_date)
+    return opening.starts or opening.maybe
 
 
 def _photos(turns: List[Turn]) -> List[dict]:
@@ -290,7 +312,7 @@ def note(channel: Channel, phone: str, who: str, message: dict) -> None:
         return
     text, media = content(message)
     if text or media:
-        store.log_message(phone, message.get("id"), _at(message), who, text[:2000], media)
+        store.log_message(phone, message.get("id"), _at(message), who, text[:2000], [{**m, "channel": channel.id} for m in media])
 
 
 def note_reply(channel: Channel, phone: str, body: str, message_id: Optional[str]) -> None:
@@ -456,7 +478,7 @@ def _possible(chat: Chat, text: str, read_: Reading) -> Reading:
     left half-way needs one to go on from: not when they have the price, nor when that conversation isn't here
     ("hace un año me hicisteis un tratamiento", from another phone)."""
     if read_.wants == NEW and chat.opened() and intake.asks_for_quote(text) and intake.asks_to_start(text):
-        read_.wants = QUOTE if _half_way(chat) else PERSON
+        read_.wants = QUOTE if half_way(chat) else PERSON
     if read_.wants == QUOTE and (chat.prices() or not chat.turns):
         read_.wants = PERSON
     if read_.decision == budget.ACCEPTED and read_.wants != PERSON:
@@ -596,7 +618,7 @@ def _had_appointment(chat: Chat, days: float) -> bool:
     return False
 
 
-def _half_way(chat: Chat) -> bool:
+def half_way(chat: Chat) -> bool:
     """Their quote stopped at something we still needed of them: no price given - nor a voice note, a photo
     or a file of staff's it may be in - and they owe us the photo, or an answer to what we asked last; or only the
     bot had it - or nobody, and it's something the bot asks about. Not once they've sent it: "Tenía pendiente de
@@ -619,7 +641,7 @@ def _understand_locally(chat: Chat, text: str, media: List[dict]) -> Reading:
     if not text:
         # one more, once they've sent some and staff are asking them about those, is for staff
         by_hand = any(t.who == STAFF for t in chat.latest())
-        if any(m["kind"] in ("image", "video") for m in media) and _half_way(chat) \
+        if any(m["kind"] in ("image", "video") for m in media) and half_way(chat) \
                 and (not by_hand or _waiting_for_photo(chat) or not _photos(chat.latest())):
             return Reading(QUOTE)
         return Reading(PERSON if chat.with_person() else NEW)
@@ -643,7 +665,7 @@ def _understand_locally(chat: Chat, text: str, media: List[dict]) -> Reading:
         return Reading(PERSON, decision=budget.ACCEPTED if outright and "?" not in text else None)
     if _says_see_you(text):
         return Reading(COURTESY)
-    if not media and "?" not in text and _half_way(chat) and (
+    if not media and "?" not in text and half_way(chat) and (
             intake.says_will_send(text) or (chat.photo_just_asked() and intake.says_later(text))):
         return Reading(COURTESY, decision=budget.POSTPONED)
     if to_staff and "?" not in text and re.search(r"\d", text) and any(_ASKED_ADDRESS_RE.search(_flat_text(t)) for t in ours):
@@ -657,7 +679,7 @@ def _understand_locally(chat: Chat, text: str, media: List[dict]) -> Reading:
             return Reading(DATE)  # "Serían 90 €" + "¿Le parece bien?" - "Sí"
         return Reading(PERSON if "?" in last else COURTESY)
     if _only_courteous(text) and not (to_staff and any("?" in _flat_text(t) for t in ours)) \
-            and not (_half_way(chat) and _tells_something(chat, text)):
+            and not (half_way(chat) and _tells_something(chat, text)):
         return Reading(COURTESY)  # "Vale, gracias por tu rápida respuesta"
     asks_when = "?" in text or "cuándo" in text.lower() or bool(_SAY_WHEN_RE.search(said))
     about_theirs = _THEIR_JOB_RE.search(said) if asks_when and (priced or chat.photos() or chat.with_person()) else None
@@ -669,18 +691,18 @@ def _understand_locally(chat: Chat, text: str, media: List[dict]) -> Reading:
     if wants_date or (outright and when and not wants_quote and _DO_IT_RE.search(said) and (priced or chat.photos())):
         return Reading(PERSON if chat.day_given() else DATE, when)  # "¿A qué hora venís mañana?": the day staff gave
     says_yes = outright and (budget.says_yes_in_words(text) or (bool(priced) and (agrees or bool(_INTERESTED_RE.search(said)))))
-    if says_yes and not _half_way(chat):
+    if says_yes and not half_way(chat):
         if chat.day_given() and not wants_quote:  # the one staff proposed - not "Aceptamos el presupuesto"
             return Reading(PERSON, decision=None if "?" in text else budget.ACCEPTED)
         return Reading(DATE, when)
     if wants_quote or intake.asks_to_start(text) or says_yes:
-        if _half_way(chat):
+        if half_way(chat):
             return Reading(QUOTE)
         return Reading(PERSON if chat.opened() else NEW)  # "Vi su anuncio...", from one nobody has talked to
     entry, _ = find_entry(text)
     if entry is not None and (matches_both_ways(text, entry) or ("?" in text and fits(text, entry))):
         return Reading(INFO)
-    return Reading(QUOTE if _half_way(chat) and _tells_something(chat, text) else PERSON)
+    return Reading(QUOTE if half_way(chat) and _tells_something(chat, text) else PERSON)
 
 
 def _tells_something(chat: Chat, text: str) -> bool:
@@ -722,9 +744,10 @@ async def _facts_of(job: List[Turn]) -> Extraction:
         if parsed is not None:  # what's said in it: "¿Es en Vigo?" - "Sí" too
             in_city, found = found.in_main_city, intake.extraction_from_ai(parsed, "\n".join(t.text for t in job))
             found.in_main_city = in_city
+    no_photo = found.no_photo or any(t.who == CUSTOMER and intake.says_no_photo(t.text) for t in job)
     return Extraction(city=found.city, province=found.province, postal_code=found.postal_code, in_main_city=found.in_main_city,
                       area=found.area, services=found.services, notes=found.notes, vague=found.vague, pieces=found.pieces,
-                      several=found.several,
+                      several=found.several, no_photo=no_photo,
                       unknown={key: list(dict.fromkeys(unknown.get(key, []) + found.unknown.get(key, []))) for key in {*unknown, *found.unknown}})
 
 

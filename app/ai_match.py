@@ -1,8 +1,8 @@
 """OpenAI as a classifier, never a writer: it picks an FAQ id from a given
 list when local fuzzy matching finds nothing or isn't sure (ai_select_entry_id), reads
 what a customer's message tells us for the intake - and whether it's someone looking for
-work, or asking for work we don't handle (ai_extract) -, whether it starts a request
-without naming the item (ai_asks_to_start), what their photo shows and whether it serves
+work, or asking for work we don't handle (ai_extract) -, what one that names nothing to
+clean asks us for (ai_read_opening), what their photo shows and whether it serves
 (ai_read_photo), the price staff send and what the customer says next
 (ai_read_staff_price, ai_read_follow_up - app/budget.py), and, for a customer who has talked with us
 before, what their message wants given that conversation and what they told us in it
@@ -12,9 +12,12 @@ faq_data/ or app/intake.py, never from the model, and it never sets a price -
 importe" (config/client_reference.json: process)."""
 
 import base64
+import itertools
 import json
 import logging
-from typing import Dict, List, Optional
+import re
+import unicodedata
+from typing import Dict, List, Optional, Tuple
 
 from openai import AsyncOpenAI
 
@@ -37,7 +40,8 @@ _SYSTEM_PROMPT = (
     "Eres un clasificador de intenciones para el bot de WhatsApp de una "
     "empresa de limpieza en España (servicios: eliminación de chinches, "
     "limpieza de colchones, limpieza de alfombras/moquetas, limpieza de "
-    "sofás). Se te da una lista de preguntas frecuentes (con su id) y el "
+    "sofás). Se te da una lista de preguntas frecuentes (con su id), por "
+    "servicios - las de 'general' valen para todos -, y el "
     "mensaje real de un cliente. Elige el id de la pregunta que mejor "
     "coincide con la INTENCIÓN del cliente, incluso si usa palabras muy "
     "distintas a las de la pregunta guardada. Si el cliente ya estaba "
@@ -50,17 +54,19 @@ _SYSTEM_PROMPT = (
     "dirección: 'el miércoles me viene bien', 'a partir de las cinco'), ninguna "
     "pregunta le responde: id null. Tampoco si pregunta por limpiar otra cosa que "
     "la de la pregunta, aunque las dos nombren el mismo sitio ('¿hacen limpieza "
-    "de oficinas?' no es la de la moqueta de una oficina). Si ninguna pregunta coincide "
-    "razonablemente, o no está claro a qué servicio se refiere, responde con "
-    "id null - nunca fuerces una "
+    "de oficinas?' no es la de la moqueta de una oficina). Si pregunta algo sin decir "
+    "de qué servicio ('¿cuánto tarda en secarse?'), elige la que trate justo de lo que "
+    "pregunta, sea del servicio que sea, que ya le preguntaremos de cuál; si en 'general' "
+    "hay una que trate de lo mismo, esa. Si ninguna pregunta coincide "
+    "razonablemente, responde con id null - nunca fuerces una "
     'coincidencia dudosa. Responde SOLO en JSON: {"id": "<id>"} o {"id": null}.'
 )
 
 
 # with a question about work that isn't one of our services (ai_select_entry_id `about`)
 _ABOUT_PROMPT = (
-    "Lo que pregunta si hacemos: «{about}». Solo le responde una pregunta sobre limpiar eso mismo; una sobre los sofás, "
-    "colchones, alfombras o moquetas que haya en ese sitio, no: entonces, id null.\n\n"
+    "Lo que pregunta si hacemos: «{about}». Le responde una pregunta de la lista que diga si limpiamos eso mismo, aunque sea "
+    "junto con otra cosa; una que solo lo nombra como el sitio donde está lo que se limpia, no: entonces, id null.\n\n"
 )
 
 
@@ -81,27 +87,42 @@ class Unavailable(Exception):
     as it finding nothing: the caller does what it would do without the AI."""
 
 
+def _as_said(text: str, within: str) -> str:
+    """The customer's message - or, of one that says more (`within`), the question to be answered: "¿disponen de él?" needs what
+    comes before it."""
+    return f"Mensaje del cliente: {within!r}\nDe ese mensaje, lo que quiere saber es: {text!r}" if within \
+        else f"Mensaje del cliente: {text!r}"
+
+
 async def ai_select_entry_id(
     user_text: str, candidates: List[Dict], current_topic: Optional[str] = None, about: str = "", quoting: bool = False,
+    within: str = "", items: str = "",
 ) -> Optional[str]:
     """Id OpenAI picked from `candidates`, or None if none fits. `about`: what they ask us to do,
     when it isn't one of our services ("locales comerciales") - only a question about that same
     thing answers it ("los cojines"), not one about the sofas of such a place. `quoting`: something of
-    theirs is being quoted - "¿cuánto sería?" asks for that price, not how prices are worked out. Raises Unavailable
+    theirs is being quoted - "¿cuánto sería?" asks for that price, not how prices are worked out. `within`: the whole
+    message, when `user_text` is only the question in it; `items`: what they want cleaned, if we know it. Raises Unavailable
     when the call fails (no credit, network): the caller keeps its local match -
     treating a failure as "none fits" threw away answers the local matcher had right."""
     if _client is None or not candidates:
         return None
 
-    catalog = "\n".join(f"- id={c['id']} | {c['questions'][0]}" for c in candidates)
+    # by service: "¿Emiten algún tipo de garantía por escrito del servicio?" doesn't say it's the bedbug treatment's - and by
+    # number: an id of words was written from the question now and then, not copied, and the pick was lost
+    ids = {str(number): c["id"] for number, c in enumerate(candidates, 1)}
+    catalog = "\n\n".join(f"{topic}:\n" + "\n".join(f"- id={number} | {c['questions'][0]}" for number, c in entries)
+                          for topic, entries in itertools.groupby(enumerate(candidates, 1), key=lambda c: c[1]["topic"]))
     context = f"El cliente ya estaba hablando sobre: {current_topic}.\n\n" if current_topic else ""
+    if items:
+        context = f"Lo que el cliente quiere limpiar: {items}.\n\n"
     if about:
         context += _ABOUT_PROMPT.format(about=about)
     if quoting:
         context += _QUOTING_PROMPT
     user_content = (
         f"{context}Preguntas frecuentes disponibles:\n{catalog}\n\n"
-        f"Mensaje del cliente: {user_text!r}"
+        f"{_as_said(user_text, within)}"
     )
 
     try:
@@ -116,17 +137,17 @@ async def ai_select_entry_id(
             **_EFFORT,
         )
         parsed = json.loads(response.choices[0].message.content)
-        picked_id = parsed.get("id")
+        picked = parsed.get("id")
     except Exception as exc:  # noqa: BLE001 - any failure is Unavailable, never a crash of the webhook
         logger.error("OpenAI FAQ matching failed, using the local match instead: %s", exc)
         raise Unavailable(str(exc)) from exc
 
-    if not picked_id:
+    if not picked:
         return None
 
-    valid_ids = {c["id"] for c in candidates}
-    if picked_id not in valid_ids:
-        logger.warning("OpenAI returned an id outside the candidate list (%r) - ignoring", picked_id)
+    picked_id = ids.get(str(picked).strip())
+    if picked_id is None:
+        logger.warning("OpenAI returned an id outside the candidate list (%r) - ignoring", picked)
         return None
 
     logger.info("OpenAI picked %r for %r", picked_id, user_text)
@@ -141,16 +162,50 @@ Responde SOLO en JSON: {"responde": true o false}
 - false: la respuesta habla de otra cosa, aunque sea del mismo artículo: pregunta dónde se limpia y la respuesta explica cómo se limpia; pregunta qué día pueden venir y la respuesta dice cuánto dura el trabajo; pregunta si sale una mancha y la respuesta habla del precio."""
 
 
-async def ai_answers(text: str, question: str, answer: str) -> bool:
+# ... when it's the answer of a service they haven't named (ai_answers `service`)
+_OF_A_SERVICE_PROMPT = """La respuesta es la de uno de nuestros servicios, y puede que no sea el suyo: juzga "responde" como si lo fuera. Responde en JSON con estas cuatro claves, en este orden: {"responde": true o false, "lo_nombra": string o null, "servicio": "chinches" | "colchones" | "alfombras_moquetas" | "sofas" | null, "solo_de_ese": string o null}
+- lo_nombra: las palabras de su mensaje, copiadas, que dicen qué quiere limpiar: su artículo o una parte de él, su plaga o su producto, con el nombre o en el idioma que sea ("los cojines del sofá", "unos bichos en la cama", "die Matratze"). null si su mensaje no lo dice ("¿cuánto tarda en secarse?", "¿os lo puedo llevar yo?"), aunque la respuesta sí lo diga.
+- servicio: el de nuestros servicios del que es eso que nombra. null si no nombra nada, o si alguien con otro de los servicios podría escribir lo mismo ("¿hay que quitar las sábanas?": un colchón o chinches).
+- solo_de_ese: las palabras de la respuesta, copiadas, que no serían verdad para lo que quiere limpiar (te lo decimos si lo sabemos; si no, para alguno de los otros servicios): cuánto tarda, una temperatura, una medida, un producto, una garantía, un sitio o una visita que son los de ese artículo o de esa plaga ("45 minutos por colchón", "a 60 grados", "a los 15 días del primer tratamiento", "en nuestra nave"), o un material o una parte que lo suyo no tiene. null si lo que dice es cómo trabajamos, se limpie lo que se limpie: cuántas personas van, si hace falta un enchufe, cuánto ruido hacen las máquinas y a qué horas, si hay que dejar una señal, si subimos sin ascensor, si se puede regalar."""
+
+
+# ... when they ask whether we clean something that isn't one of our services (ai_answers `about`)
+_OF_THAT_PROMPT = """El cliente pregunta si hacemos esto: «{about}». "responde" es true solo si la respuesta dice si limpiamos eso mismo, aunque sea junto con otra cosa; false si solo lo nombra como el sitio donde está lo que se limpia, o si habla de horarios, precios u otra cosa."""
+
+
+def _quoted_from(quote: object, text: str) -> bool:
+    """The words the AI gives as copied from a text are in it - most of them, accents aside: an answer's "colchones" isn't in the
+    "¿Cuánto tarda en secarse?" it was read from half the time, told or not to leave the answer out of it."""
+    def words(said: str) -> set:
+        flat = unicodedata.normalize("NFKD", said.lower())
+        return set(re.findall(r"\w+", "".join(c for c in flat if not unicodedata.combining(c))))
+    said = words(str(quote or ""))
+    return 2 * len(said & words(text)) > len(said)
+
+
+async def ai_answers(text: str, question: str, answer: str, within: str = "", service: str = "", items: str = "",
+                     about: str = "") -> Tuple[bool, bool, str]:
     """Whether the FAQ's `answer` - picked by its question (ai_select_entry_id), which is all the AI sees of it then - tells
     them what they ask. The client (2026-12-10), on a customer who asked where rugs are washed and was told how: "no sé por
-    qué le ha dicho cómo se lava". When it can't be asked, the pick stands."""
+    qué le ha dicho cómo se lava". And, of an answer of one `service`, which isn't known to be theirs: whether it's true as well of
+    what they want cleaned (`items`; if we don't know it, of all we clean: "¿Cuántas personas vienen?") - "¿Dais garantía?" has no
+    answer until they say of what -, and which service their message names, "" if none. `about`: the work outside the
+    catalogue they ask for ("locales comerciales"): only an answer that says whether we do that. When it can't be asked, the pick
+    stands."""
+    prompt = "\n\n".join(filter(None, [_ANSWERS_PROMPT, _OF_A_SERVICE_PROMPT if service else "",
+                                        _OF_THAT_PROMPT.format(about=about) if about else ""]))
     try:
-        said = await _ask(_ANSWERS_PROMPT, f"Mensaje del cliente: {text!r}\n\nPregunta frecuente elegida: {question}\n"
-                                           f"Su respuesta: {answer}", "FAQ answer check")
+        said = await _ask(prompt, f"{_as_said(text, within)}\n\nPregunta frecuente elegida: {question}\nSu respuesta: {answer}"
+                                  + (f"\nServicio de esa respuesta: {service}" if service else "")
+                                  + (f"\nLo que quiere limpiar: {items}" if service and items else ""), "FAQ answer check")
     except Unavailable:
-        return True
-    return said.get("responde") is not False
+        return True, True, service
+    logger.info("OpenAI read the answer to %r as one to %r: %s", question, text[:200], json.dumps(said, ensure_ascii=False))
+    # what's only true of that service is said there, in the answer or in what it answers ("...para eliminar las chinches sin usar
+    # químicos tóxicos?") - "colchones", of one that names them in neither, is the AI's own word for it
+    holds = not (service and _quoted_from(said.get("solo_de_ese"), f"{question} {answer}"))
+    named = _quoted_from(said.get("lo_nombra"), f"{within} {text}")
+    return said.get("responde") is not False, holds, str(said.get("servicio") or "") if named else ""
 
 
 _EXTRACT_PROMPT = f"""Lees mensajes de WhatsApp de clientes de una empresa de limpieza en España y anotas los datos que dan para preparar un presupuesto. Nunca escribes al cliente.
@@ -159,11 +214,11 @@ Servicios (clave: nombre — datos que nos interesan, como clave (tipo): descrip
 {services.catalog_for_prompt()}
 
 Te damos lo que ya sabemos, lo último que le preguntamos y el mensaje del cliente. Responde SOLO en JSON:
-{{"lugar": string o null, "ciudad": string o null, "zona": string o null, "provincia": string o null, "codigo_postal": string o null, "cuando": string o null, "servicios": [{{"servicio": "<clave>", "datos": {{"<clave del dato>": valor}}, "notas": string o null}}], "pregunta": true o false, "pregunta_zona": true o false, "pregunta_servicio": true o false, "sin_foto": true o false, "foto_enviada": true o false, "foto_prometida": "ahora" | "luego" | null, "desiste": true o false, "cliente_anterior": true o false, "empleo": true o false}}
+{{"lugar": string o null, "ciudad": string o null, "zona": string o null, "provincia": string o null, "codigo_postal": string o null, "cuando": string o null, "servicios": [{{"servicio": "<clave>", "datos": {{"<clave del dato>": valor}}, "notas": string o null}}], "pregunta": true o false, "pregunta_zona": true o false, "pregunta_servicio": true o false, "sin_foto": true o false, "foto_enviada": true o false, "foto_prometida": "ahora" | "luego" | null, "corrige": string o null, "quita": ["<clave>"], "desiste": true o false, "cliente_anterior": true o false, "ya_tiene": true o false, "empleo": true o false}}
 
 Reglas:
 - servicios: los que el cliente pide o describe en este mensaje, y los ya en curso de los que da datos. Si contesta a lo que le preguntamos sin nombrar el servicio, los datos son de ese servicio. Solo claves de la lista; si describe algo sin nombrarlo ("tengo bichos en la cama" -> bedbugs), usa el servicio que corresponda.
-- other: un trabajo que no es limpieza de tapicería ni ninguno de los demás servicios, que el cliente pide o pregunta si hacemos: limpiar un sitio entero (una casa, un piso, una oficina, un local, un hotel), a fondo o por horas ("la casa entera", "busco a alguien que me limpie el piso"); ventanas, la cocina, el horno, un coche o sus asientos, cortinas, toldos; otras plagas; tapizar o reparar un mueble. En what, lo que pide, breve y con sus palabras, todo en una sola entrada ("6 ventanas, el horno y la nevera"); lo que sí es de otro servicio va en el suyo ("un sofá y las ventanas" -> sofa, y other con what "las ventanas"). No es other: un artículo de la lista, de la clase que sea y esté donde esté (una rinconera o un tresillo es sofa, una butaca es armchair, una cama es mattress; la moqueta de una casa, un hotel o unas escaleras es office_carpet); otra pieza tapizada o de descanso que pide junto a uno de ellos (los cojines, un cabecero, un puf, un canapé, una almohada): va en las notas de ese servicio ("un sillón y un puf" -> armchair con notas "también un puf") - solo si es lo único que pide es other; dónde están las chinches; lo que hay que limpiar en un fin de obra; contarnos una reforma o cómo tiene la casa; pedir "una limpieza", "un servicio" o "un lavado de tapicerías" sin decir de qué, aunque diga dónde ("información sobre el servicio de limpieza en Madrid": servicios []); ni una duda sobre cómo trabajamos o qué se puede quitar (manchas, olores).
+- other: un trabajo que no es limpieza de tapicería ni ninguno de los demás servicios, que el cliente pide o pregunta si hacemos: limpiar un sitio entero (una casa, un piso, una oficina, un local, un hotel), a fondo o por horas ("la casa entera", "busco a alguien que me limpie el piso"); ventanas, la cocina, el horno, un coche o sus asientos, cortinas, toldos; otras plagas; tapizar o reparar un mueble. En what, lo que pide, breve y con sus palabras, todo en una sola entrada ("6 ventanas, el horno y la nevera"); lo que sí es de otro servicio va en el suyo ("un sofá y las ventanas" -> sofa, y other con what "las ventanas"). No es other: un artículo de la lista, de la clase que sea y esté donde esté (una rinconera o un tresillo es sofa, una butaca es armchair, una cama es mattress; la moqueta de una casa, un hotel o unas escaleras es office_carpet); otra pieza tapizada o de descanso que pide junto a uno de ellos (los cojines, un cabecero, un puf, un canapé, una almohada): va en las notas de ese servicio ("un sillón y un puf" -> armchair con notas "también un puf") - solo si es lo único que pide es other; dónde están las chinches; lo que hay que limpiar en un fin de obra; contarnos una reforma o cómo tiene la casa; pedir "una limpieza", "un servicio" o "un lavado de tapicerías" sin decir de qué, aunque diga dónde: la ciudad, o que vayamos a su casa ("información sobre el servicio de limpieza en Madrid", "que vengáis a limpiar a mi piso": servicios []); ni una duda sobre cómo trabajamos o qué se puede quitar (manchas, olores).
 - varios del mismo servicio que no son iguales: una entrada por cada clase, con sus datos y en quantity solo las de esa entrada, nunca el total ("dos colchones, uno de 135 y otro de 90" -> mattress con quantity 1 y size 135, y mattress con quantity 1 y size 90; "un sofá 3+2" son dos sofás: sofa con quantity 1 y seats 3, y sofa con quantity 1 y seats 2).
 - datos: solo lo que el cliente dice de verdad, nunca supongas ni completes. Números como números ("seis sillas" -> quantity 6, "un colchón" -> quantity 1), sí/no como true/false. Un número aproximado o entre dos también vale: pon el menor, y en las notas cómo lo dice ("son 5 o 6 sillas" -> quantity 5, notas "5 o 6 sillas"). Las medidas, como las dé, aunque no sean ancho x largo ("12 m²", "130 de diámetro", "unos 3 metros de largo" van en measurements). Si el dato es "uno de: ..." y da otro valor, ponlo como lo dice ("un colchón de 160" -> size "160", "de matrimonio" -> size "de matrimonio", "una alfombra de bambú" -> material "bambú"). Si le preguntamos por las manchas o los orines y nombra una mancha, es que la tiene ("cera de vela" -> stains true); si solo dice que está sucia o usada, que no tiene ("un poco sucia por el uso" -> stains false, pet_urine false). Anota también los que da en un mensaje en el que además pregunta algo ("mide 2x3, ¿cuánto tardáis?"), pero no los de algo que solo pone de ejemplo ("¿un sofá grande tarda más?"). Si dice que no sabe uno de los datos, ponlo con el valor "no lo sabe" ("las medidas no las sé", "no la he medido" -> "measurements": "no lo sabe").
 - notas: otra información útil sobre el artículo en sí (su estado, manchas, el material...) que no encaje en los datos, o null. Nunca sobre la conversación ni sobre lo que el cliente sabe o no sabe ("no sabe cuántas plazas tiene", "responde «no lo sé»", "indica que envía la foto", "cree que es de 150"): eso no es una nota.
@@ -172,15 +227,18 @@ Reglas:
 - zona: el barrio, el distrito o la parte de esa ciudad en la que está, con sus palabras ("triana, sevilla" -> ciudad "Sevilla", zona "triana"; "málaga, por el centro" -> zona "el centro"; "en valencia, cerca de la estación del norte" -> zona "cerca de la estación del norte"), o null si no lo dice. Un pueblo, una urbanización, las afueras, los alrededores, la provincia o la comunidad no son una zona: null.
 - provincia: la provincia española a la que pertenece esa ciudad o pueblo, solo si estás seguro; si no, null. Si solo nombra la provincia ("vivo en un pueblo de Málaga", "en Asturias", "en la provincia de Jaén"), ciudad null y provincia esa.
 - cuando: para cuándo necesita el servicio (urgente, un día o fecha, "en unas semanas"...), con sus palabras, o null si no lo dice.
-- pregunta: true si nos pregunta algo o pide información, aunque no use "?" - incluida una afirmación general sobre el servicio, el proceso o los productos ("las chinches se van solas con el frío", "el sofá tarda mucho en secarse"), que en WhatsApp suele ser una pregunta sin signos; hablar de su propio caso ("mi sofá está muy sucio") no es una pregunta, ni pedir una limpieza, una cita, presupuesto o información del servicio, diga o no de qué ("quiero presupuesto", "quería información", "deseo información sobre lavado de sofás a domicilio", "necesito limpiar una alfombra de 2x3, no tiene manchas"), ni pedir ayuda o preguntar qué tiene que hacer o mandarnos para que se lo limpiemos ("tengo un sofá, ¿me podéis ayudar?", "quiero limpiar un colchón, ¿qué tengo que hacer?"): así se empieza a pedirlo.
-- pregunta_zona: true si pregunta si trabajamos, vamos o damos servicio en algún sitio, o en qué zonas lo hacemos ("¿trabajáis en Málaga?", "¿venís a Coín?", "¿en qué ciudades estáis?", "quería saber si dais servicio en León"); false si no lo pregunta.
-- pregunta_servicio: true si lo que pregunta es solo si hacemos o limpiamos algo de la lista, o tapicerías en general ("¿limpiáis alfombras?", "¿hacen limpieza de sofás a domicilio?", "quería saber si limpian colchones", "¿también limpiáis las sillas?", "¿limpiáis tapicerías?"), cuente o no lo que tiene; lo que nombre de la lista va en servicios. false si pregunta otra cosa: si se puede con un material, un tejido, una mancha o un olor concretos ("¿limpiáis sofás de cuero?", "¿quitáis el vino?"), cómo lo hacemos, cuánto tarda, cuánto cuesta, o dónde se lavan las alfombras ("¿laváis las alfombras a domicilio?", "¿las recogéis?").
+- pregunta: true si nos pregunta algo o pide información, aunque no use "?" - incluida una afirmación general sobre el servicio, el proceso o los productos ("las chinches se van solas con el frío", "el sofá tarda mucho en secarse"), que en WhatsApp suele ser una pregunta sin signos; hablar de su propio caso ("mi sofá está muy sucio") no es una pregunta, ni pedir una limpieza, una cita, presupuesto o información del servicio en general, diga o no de qué y lo diga como lo diga ("quiero presupuesto", "quería información", "quería saber más sobre sus servicios, tengo una alfombra", "quería preguntar por la limpieza de un sofá", "deseo información sobre lavado de sofás a domicilio", "necesito limpiar una alfombra de 2x3, no tiene manchas"), ni pedir ayuda o preguntar qué tiene que hacer o mandarnos para que se lo limpiemos ("tengo un sofá, ¿me podéis ayudar?", "quiero limpiar un colchón, ¿qué tengo que hacer?"): así se empieza a pedirlo.
+- pregunta_zona: true si pregunta si trabajamos, vamos o damos servicio en algún sitio, o en qué zonas lo hacemos ("¿trabajáis en Málaga?", "¿venís a Coín?", "¿en qué ciudades estáis?", "quería saber si dais servicio en León"); false si no lo pregunta, y también si lo que quiere saber es otra cosa, aunque nombre el sitio: si ir hasta allí cuesta más o se paga aparte, qué día o a qué hora podemos ir, si tenemos hueco, o dónde se hace la limpieza ("¿cobráis más por venir a Coín?", "¿tenéis hueco el jueves en Málaga?").
+- pregunta_servicio: true si lo que pregunta es solo si hacemos o limpiamos algo de la lista, o tapicerías en general ("¿limpiáis alfombras?", "¿hacen limpieza de sofás a domicilio?", "quería saber si limpian colchones", "¿también limpiáis las sillas?", "¿limpiáis tapicerías?"), cuente o no lo que tiene; lo que nombre de la lista va en servicios. false si pregunta otra cosa: si se puede con un material, un tejido, una clase, una mancha, un olor o un tratamiento concretos ("¿limpiáis sofás de cuero?", "¿laváis alfombras de seda?", "¿quitáis el vino?", "¿impermeabilizáis sofás?"), cómo lo hacemos, cuánto tarda, cuánto cuesta, o dónde se lavan las alfombras ("¿laváis las alfombras a domicilio?", "¿las recogéis?").
 - sin_foto: true si dice que no puede mandarnos foto o que no la tiene ("no puedo mandaros fotos", "están enrolladas y no puedo hacer la foto", "no tengo foto"); false si no lo dice, o si dice que la mandará más tarde.
 - foto_enviada: true si dice que la foto que le pedimos ya nos la mandó, antes o hace tiempo, o que es una que ya tenemos ("ya te la mandé", "ya os la había enviado", "la tenéis más arriba", "es esa", "este es el sofá completo", "no tengo otra", "esa es de cuando lo compré"), o si contesta solo "este", "esta" o "esa" a la petición de la foto: está señalando una que ya mandó; también si ya nos ha mandado fotos y pregunta si hacen falta más o si no valen esas ("¿más fotos?", "¿otra?", "¿no le sirven esas?"). false si no lo dice, o si la manda ahora o la mandará ("ahora se la paso", "ahí va").
 - foto_prometida: si dice que nos va a mandar la foto que le pedimos: "ahora" si es en este momento ("aquí están las fotos", "ahí va", "le paso foto", "ahora se la mando"); "luego" si será más tarde, o si ahora no puede hacerla ("en un ratito la mando", "cuando llegue a casa", "esta noche le hago la foto", "ahora no estoy en casa"). null si no habla de mandarla.
+- corrige: las palabras con las que dice que algo de lo que está en curso no era eso, o que ya no lo quiere ("perdón", "me he equivocado", "quería decir", "no es un sillón", "el sillón no"). null si no lo dice: nombrar otra cosa, sin más, es pedirla también ("una alfombra de 2x3").
+- quita: entonces, las claves de los servicios en curso que deja de pedir ("perdón, es una alfombra" cuando nos había dicho un sillón -> ["armchair"]); si no, [].
 - desiste: true si dice que ya no quiere el presupuesto ni el servicio, o que lo dejemos ("ok, déjelo", "olvídelo", "ya no me hace falta", "al final he encontrado a otro"). false si no lo dice; tampoco si solo quita una de las cosas que pidió ("el colchón no"), si se lo piensa o lo deja para más adelante ("ya le diré"), o si solo protesta.
 - cliente_anterior: true si dice que ya había hablado con nosotros de esto, o que ya le hicimos algún trabajo ("le escribí la semana pasada", "hace un año me limpiasteis el sofá", "quería repetir el tratamiento que me hicisteis", "soy la del sofá de Triana"); false si no lo dice.
-- empleo: true si quien escribe busca trabajo con nosotros, no una limpieza: pide empleo, pregunta si hay vacantes o si necesitamos personal, manda o anuncia su currículum, o se ofrece para trabajar o colaborar ("yo busca trabajo", "¿tienes trabajo?", "me interesa el trabajo", "por acá envío mi currículum", "¿necesitan gente?", "tengo experiencia en limpieza y me gustaría trabajar con ustedes"); entonces servicios es [], aunque nombre lo que sabe limpiar. Si te decimos que ya nos ha escrito buscando trabajo, también es true lo que siga diciendo sobre eso (su experiencia, dónde vive, cuándo puede, el sueldo, el horario, que ya ha mandado el currículum), y false en cuanto pida una limpieza, la que sea ("también necesito que me limpien las ventanas" -> other). false si es un cliente: "necesito un trabajo de limpieza en casa" y "busco a alguien que me limpie el piso" nos piden una limpieza; "¿trabajan los sábados?" o "estoy en el trabajo, luego le mando la foto" tampoco es buscar empleo."""
+- ya_tiene: true si escribe por algo que ya tiene o tuvo con nosotros, y que solo puede resolverle una persona: quiere cambiar o anular su cita, o no podrá estar; no hemos llegado; algo del trabajo que le hicimos; un cobro; una factura que no le ha llegado; una queja o una reclamación, la que sea ("necesito cambiar la cita del sofá", "me habéis cobrado dos veces"). false si pide una cita nueva u otra limpieza, si habla del presupuesto que nos está pidiendo, o si pregunta en general cómo lo hacemos ("¿se puede cambiar la cita si me surge algo?", "¿hacéis factura?").
+- empleo: true si quien escribe busca trabajo con nosotros, no una limpieza: pide empleo, pregunta si hay vacantes o si necesitamos personal, manda o anuncia su currículum, o se ofrece para trabajar o colaborar ("yo busca trabajo", "¿tienes trabajo?", "me interesa el trabajo", "por acá envío mi currículum", "¿necesitan gente?", "tengo experiencia en limpieza y me gustaría trabajar con ustedes"); entonces servicios es [], aunque nombre lo que sabe limpiar. Si te decimos que ya nos ha escrito buscando trabajo, también es true lo que siga diciendo sobre eso (su experiencia, dónde vive, cuándo puede, el sueldo, el horario, que ya ha mandado el currículum), y false en cuanto pida una limpieza, la que sea ("también necesito que me limpien las ventanas" -> other). false si es un cliente: "necesito un trabajo de limpieza en casa" y "busco a alguien que me limpie el piso" nos piden una limpieza; "¿trabajan los sábados?" o "estoy en el trabajo, luego le mando la foto" tampoco es buscar empleo. "me interesa la oferta" o "vi su anuncio", sin nombrar el empleo, es de un cliente (los anuncios son de limpiezas); "la oferta de empleo" o "el anuncio de trabajo" es true."""
 
 
 async def ai_extract(user_text: str, known: str, asked: str) -> Optional[Dict]:
@@ -277,38 +335,25 @@ async def ai_read_photo(image: bytes, mime_type: str, caption: str = "", wanted:
     return parsed
 
 
-_START_PROMPT = """Lees un mensaje de WhatsApp que un cliente manda a una empresa de limpieza de España (sofás, sillones, sillas, colchones, alfombras, moquetas, placas solares, limpieza de fin de obra, chinches). Nunca le escribes: solo dices si con ese mensaje empieza a pedir presupuesto sin decir aún qué quiere limpiar.
+_OPENING_PROMPT = """Lees un mensaje de WhatsApp que un cliente manda a una empresa que limpia a domicilio sofás, sillones, sillas, colchones, alfombras, moquetas y placas solares, en España. Nunca le escribes. Ya sabemos que no dice qué artículo quiere limpiar: solo nos falta saber qué nos pide con ese mensaje. Copia sus propias palabras, sin cambiarlas.
 
-Responde SOLO en JSON: {"empieza": true o false}
+Responde SOLO en JSON, con las claves en este orden: {"pregunta": string o null, "vuelve": string o null, "pide": string o null, "anuncia": true o false}
 
-- true: pide presupuesto, precio o información de nuestros servicios en general, o quiere contratar uno, sin decir qué quiere limpiar ("me gustaría tener un presupuesto", "quería información", "quiero pedir un servicio", "me pasaron vuestro número, quería saber precios"); o pregunta qué necesitamos saber o que nos mande para darle el presupuesto, cómo se pide, o en general cómo funcionamos ("¿qué necesitáis saber?", "¿qué datos os mando?", "¿cómo hago para pedir presupuesto?", "hola, ¿cómo funciona?").
-- false: cualquier otra cosa: una pregunta concreta sobre un servicio, el proceso, los productos, el pago, la factura o la cita ("¿hacen factura?", "¿cuánto tarda en secarse?", "¿trabajan los sábados?"), un dato, un saludo, una despedida."""
+- pregunta: la duda concreta que quiere que le resolvamos, o algo concreto que quiere que le mandemos o le enseñemos (fotos de trabajos, la página web, un certificado), sobre el servicio, el proceso, los productos, el horario, la cita, el pago, la factura, el seguro o la empresa ("¿hacéis factura?", "¿hacéis descuentos?", "¿qué datos os doy para la factura?", "¿se puede regalar?", "¿trabajáis los sábados?", "si el desplazamiento está incluido", "¿con cuánta antelación hay que pedir cita?", "¿cómo limpiáis?", "¿con qué limpiáis?", "información sobre cómo limpiáis, si es con vapor"), o si se puede con algo concreto: un material, una clase, una mancha, un olor, un tratamiento ("¿limpiáis cuero?", "¿quitáis el vino?", "¿lo impermeabilizáis?", "tiene moho, ¿sale?"), lleve o no signos de interrogación. null si no tiene ninguna. No es una duda concreta, y va en "pide", lo que pregunta para que le atendamos: cuánto cuesta, si podemos hacerlo (si el servicio o el anuncio sigue disponible, si tenemos hueco), si puede pedir cita, reservar o tener el presupuesto por aquí o mandando fotos ("¿hacéis presupuestos por WhatsApp?"), qué día podríamos ir, a qué nos dedicamos, qué limpiamos o qué servicios hacemos, en general ("¿qué limpiáis exactamente?", "¿qué servicios tenéis?"), cómo funcionamos, cómo se pide o qué datos necesitamos para darle el presupuesto ("¿cómo funcionáis?", "¿qué necesitáis saber?").
+- vuelve: las palabras que muestran que ya habíamos hablado con él de esto y ahora nos contesta o lo retoma ("sí, quiero el servicio", "vale, adelante", "al final sí", "ya me he decidido", "lo que hablamos", "sigo interesada", "¿cuánto era?", "¿me volvéis a pasar el presupuesto?"). null si nada en el mensaje lo muestra: querer contratar, reservar o pedir cita, o haber visto un anuncio o un vídeo nuestro, por sí solo, no lo muestra. null también si pide otro presupuesto u otra limpieza ("quiero presupuesto para otra limpieza", "quería pedir otro presupuesto"): es uno nuevo, no el que hablamos.
+- pide: las palabras con las que pide que le atendamos, aparte de la duda de "pregunta": presupuesto, precio, tarifas, disponibilidad, una cita, información en general, una limpieza o el servicio, o dice que le interesa, o pregunta cómo se pide, cómo funcionamos o qué necesitamos saber. También si el mensaje es muy corto ("precio?", "limpieza a domicilio", "para una limpieza", "info", "cita en Coín"). null si no pide nada de eso: solo tiene su duda concreta, aunque en ella nombre el presupuesto, la cita, la disponibilidad o la limpieza ("¿la limpieza incluye el desplazamiento?") o la presente como una consulta o una información; cuenta algo de su caso; pide que le llamemos; nos ofrece algo; se ha equivocado; saluda o se despide.
+- anuncia: true si con el mensaje solo avisa de que quiere preguntarnos o contarnos algo, y aún no dice qué ("una consulta", "quería preguntaros una cosa", "¿me podéis resolver una duda?"). false si ya dice de qué, aunque sea en general ("quería consultar precios", "una consulta sobre vuestros servicios", "quería información", "¿me podéis ayudar?")."""
 
 
-async def ai_asks_to_start(text: str) -> Optional[bool]:
-    """Whether the message asks for a quote or information without naming what to clean, or
-    what we need to know for one ("Me gustaría tener un presupuesto", "¿Qué necesitáis saber?")
-    - None without the AI. Raises Unavailable when the call fails: the local rules judge it."""
-    if _client is None:
-        return None
-    try:
-        response = await _client.chat.completions.create(
-            model=settings.openai_model,
-            messages=[
-                {"role": "system", "content": _START_PROMPT},
-                {"role": "user", "content": f"Mensaje del cliente: {text!r}"},
-            ],
-            response_format={"type": "json_object"},
-            timeout=20,
-            **_EFFORT,
-        )
-        parsed = json.loads(response.choices[0].message.content)
-    except Exception as exc:  # noqa: BLE001 - the local rules judge it instead
-        logger.error("OpenAI reading of a request's start failed, using local rules instead: %s", exc)
-        raise Unavailable(str(exc)) from exc
-    said = parsed.get("empieza") if isinstance(parsed, dict) else None
-    logger.info("OpenAI read %r as %s", text[:200], "the start of a request" if said is True else "not a request's start")
-    return said is True
+async def ai_read_opening(text: str, known: str = "") -> Dict:
+    """What a message that names nothing to clean asks us for ({"pregunta", "vuelve", "pide"}, each in the customer's own words or
+    None - validated by app/intake.py): something they want to know, that they come back to what we talked about, and to be
+    attended to - a quote, an appointment, information -; or that it only says they're about to ask us something ("anuncia").
+    `known`: what we know of them that it depends on (jobs.STILL_LOOKING).
+    Raises Unavailable when it can't be asked: the local rules judge it."""
+    parsed = await _ask(_OPENING_PROMPT, f"{known}\nMensaje del cliente: {text!r}".strip(), "what a message asks for")
+    logger.info("OpenAI read what %r asks for as %s", text[:200], json.dumps(parsed, ensure_ascii=False))
+    return parsed
 
 
 _STAFF_PRICE_PROMPT = """Lees un mensaje que una empresa de limpieza de España ha mandado por WhatsApp a un cliente que le pidió presupuesto. Nunca escribes a nadie: solo dices si en ese mensaje le da el precio de lo que pidió.

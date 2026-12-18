@@ -57,6 +57,11 @@ class ServiceBlock:
     no_photo: bool = False  # they've none of it to send now, or want an approximate price before they do (intake.without_photo)
 
 
+# what we've said to them, which is in the chat of the number we said it on
+_SAID = ("last_reply", "last_courtesy", "line_counts", "resumed", "answers_given", "last_asked_at", "last_asked_id",
+         "last_asked_delivered_at", "cv_asked_at")
+
+
 @dataclass
 class Conversation:
     phone: str
@@ -69,7 +74,7 @@ class Conversation:
     stage: str = "idle"
     services: List[ServiceBlock] = field(default_factory=list)
     photos: int = 0  # photos/videos received during the current intake
-    photo_media: List[dict] = field(default_factory=list)  # this intake's images {"id", "mime_type"} - forwarded to staff
+    photo_media: List[dict] = field(default_factory=list)  # this intake's images {"id", "mime_type", "channel"} - forwarded to staff
     photo_readings: List[dict] = field(default_factory=list)  # what each photo shows: {"summary", "items": [{"service", "values"}]}
     last_asked: str = ""  # last intake question sent - never sent twice in a row
     last_asked_at: float = 0.0
@@ -78,6 +83,7 @@ class Conversation:
     last_asked_delivered_at: Optional[float] = None  # when it reached their phone (that status)
     last_message_sent_at: Optional[float] = None  # when they sent their latest message (WhatsApp's timestamp) - not a reaction
     last_channel: Optional[str] = None  # ... and the one of `channels` they sent it to
+    said_on: Dict[str, dict] = field(default_factory=dict)  # what we've said (_SAID) on the others, by channel id (on_another_number)
     # this intake: when we reminded them, the next day, of what they hadn't sent us (app/reminder.py) - once
     reminded_at: Optional[float] = None
     another_day: bool = False  # this intake: they'll send it some other day ("El lunes te la mando") - not reminded the next one
@@ -104,7 +110,9 @@ class Conversation:
     business: bool = False  # a company's request ("somos una empresa", an office) - a CRM lead in Odoo too
     odoo_partner_id: Optional[int] = None  # the customer's contact in Odoo, once found or created (app/odoo_sync.py)
     # what the bot knows of a customer coming back (app/returning.py):
-    odoo_contact: Optional[dict] = None  # their contact in the client's Odoo, looked up by phone: {"id", "known", "place", "since", "checked_at"}
+    # their contact in the client's Odoo, looked up by phone: {"id", "known", "place", "since", "checked_at"} - and "ours", one the bot
+    # made at their first message (app/odoo_sync.py)
+    odoo_contact: Optional[dict] = None
     staff_last: Optional[dict] = None  # the last message staff wrote them by hand: {"text", "type", "at"}
     # where they said they were in an earlier chat (app/history.py), as an intake has it - "quoted": staff gave them a price there
     chat_place: Optional[dict] = None
@@ -112,6 +120,9 @@ class Conversation:
     # were told} - None once staff write (app/main.py _say_for_staff)
     waiting: Optional[dict] = None
     collecting_since: Optional[float] = None  # when this intake began - staff writing after it have taken it up by hand
+    # this intake: the bot has gone on to ask what it needs for a quote, with nothing named to clean yet (app/main.py _open_request,
+    # _quote_from_chat): what they write next answers that, not what they talked about with us before - not so after a mere greeting
+    asked_for: bool = False
     photo_claimed: bool = False  # this intake: they say they sent the photo before, and it isn't in what we have - staff look
     no_photo_said: bool = False  # this intake: they've no photo to send, said before what it's for ("No tengo foto, pero quiero un presupuesto")
     earlier_photos: int = 0  # this intake: how many of `photos` they'd sent before it, in the chat - taken as they are
@@ -125,7 +136,8 @@ class Conversation:
     updated: float = field(default_factory=time.time)
 
     def block(self, service: str) -> Optional[ServiceBlock]:
-        return next((b for b in self.services if b.service == service), None)
+        """The item of that kind they're telling us about: the one being collected, before one staff have ("otro sofá")."""
+        return min((b for b in self.services if b.service == service), key=lambda b: b.sent, default=None)
 
     def start_intake(self, services: List[str] = ()) -> None:
         self.stage = "collecting"
@@ -139,7 +151,7 @@ class Conversation:
         self.adding_to = self.adding_since = None
         self.collecting_since = time.time()
         self.photo_claimed, self.earlier_photos, self.told_before, self.photo_asked = False, 0, [], []
-        self.no_photo_said = False
+        self.no_photo_said = self.asked_for = False
         if self.offered_at is not None and time.time() - self.offered_at > _ASKED_TODAY_SECONDS:
             self.offered_at = None
         self._clear_questions()
@@ -182,17 +194,18 @@ class Conversation:
     def add_to_request(self) -> None:
         """The customer adds something to the request staff already have ("también el
         colchón"): collected like a new intake - the city, the date and the items staff
-        have are kept and not asked again; its photos are its own."""
+        have are kept and not asked again; its photos are its own, and those of a request that
+        went to them with nothing named: they're of what is named now."""
         self.stage = "collecting"
         self.adding_to = self.requests[-1]["id"] if self.requests else None
         self.adding_since = self.collecting_since = time.time()
         self.photo_claimed, self.earlier_photos, self.told_before, self.photo_asked = False, 0, [], []
-        self.no_photo_said = False
+        self.no_photo_said = self.asked_for = False
+        if self.services:
+            self.photos, self.photo_readings = 0, []
         for block in self.services:
             block.sent = True
-        self.photos = 0
         self.photo_media = []  # staff already got the earlier photos
-        self.photo_readings = []
         self.files = []
         self._clear_questions()
 
@@ -220,7 +233,18 @@ class Conversation:
         self.last_asked_details = []
         self.resumed = ""
         self.line_counts = {}
+        for said in self.said_on.values():
+            said.update(resumed="", line_counts={})
         self.reminded_at, self.another_day = None, False
+
+    def on_another_number(self, channel_id: str) -> None:
+        """They write to this one of our numbers now, and to `last_channel` until now. They're the same customer: what they've told us,
+        sent us and asked for counts here too. What we've said to them there isn't in this chat: here it's asked and answered as to
+        anyone - but for what we'd said here before."""
+        self.said_on[self.last_channel] = {name: getattr(self, name) for name in _SAID}
+        here, new = self.said_on.pop(channel_id, {}), Conversation(self.phone)
+        for name in _SAID:
+            setattr(self, name, here.get(name, getattr(new, name)))
 
     def is_collecting(self) -> bool:
         return self.stage == "collecting"
@@ -258,7 +282,7 @@ class Conversation:
         self.adding_to = self.adding_since = self.pending_price = None
         self.city = self.postal_code = self.province_hint = self.in_main_city = self.address = None
         self.place_from = None
-        self.business = False
+        self.business = self.asked_for = False
 
 
 def load(phone: str) -> Conversation:
@@ -294,6 +318,9 @@ def _current(block: ServiceBlock) -> ServiceBlock:
     return block
 
 
-def save(conversation: Conversation) -> None:
-    conversation.updated = time.time()
-    store.save_conversation(conversation.phone, asdict(conversation))
+def save(conversation: Conversation, said: bool = True) -> None:
+    """`said`: something has been said in their chat. Not when it's only what Odoo has of them (app/odoo_sync.py): the chat has been quiet
+    for as long as it had."""
+    if said:
+        conversation.updated = time.time()
+    store.save_conversation(conversation.phone, asdict(conversation), conversation.updated)

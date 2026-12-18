@@ -27,7 +27,13 @@
       "¿La limpieza se hace en el hogar o en sus instalaciones?",
       "¿Dónde se hace la limpieza, en casa o en vuestras instalaciones?",
       "¿Hacen la limpieza a domicilio?",
-      "¿Trabajan a domicilio?"
+      "¿Trabajan a domicilio?",
+      "¿Van a domicilio?",
+      "¿Vais a domicilio?",
+      "¿Vienen a casa?",
+      "¿Venís a casa?",
+      "¿Hacen servicio a domicilio?",
+      "¿Tienen servicio a domicilio?"
     ],
     "answer": "Los sofás, sillones, sillas y colchones los limpiamos en su domicilio. Las alfombras las recogemos, las lavamos en nuestras instalaciones y se las devolvemos."
   },

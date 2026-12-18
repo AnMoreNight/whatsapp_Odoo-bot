@@ -6,10 +6,11 @@ staff before it's sent; the schedule is only looked at once the customer
 accepts; a rejection or postponement keeps its reason for follow-up."""
 
 import time
+from collections import Counter
 from typing import List, Optional, Tuple
 
 from app import intake, locations, pricing, services
-from app.conversation import Conversation
+from app.conversation import Conversation, ServiceBlock
 
 STATUSES = (
     "pending_price_review",  # collected + estimated, waiting for staff to approve the price
@@ -83,8 +84,7 @@ def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
         })
     review.extend(_photo_disagreements(conversation))
     if unanswered:  # asked twice, never answered: the request came without it
-        review.append("sin respuesta del cliente: " + ", ".join(f"{item} - {what}" if item else what
-                                                                 for item, what in unanswered))
+        review.append(_UNANSWERED + ", ".join(f"{item} - {what}" if item else what for item, what in unanswered))
 
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     return {
@@ -135,6 +135,7 @@ def place_given(request: dict, conversation: Conversation) -> None:
 
 
 CHAT_ORIGIN = "chat"
+_UNANSWERED = "sin respuesta del cliente: "
 
 
 def from_chat(conversation: Conversation, text: str, seen: Optional[dict] = None) -> dict:
@@ -160,6 +161,17 @@ def _chat_review(request: dict) -> str:
     if request.get("chat"):
         return f"vuelve por lo que habló con ustedes {request['chat']['when']} - ver el chat"
     return "vuelve por lo que habló antes con ustedes en el chat (el bot no tiene esa conversación) - ver el chat"
+
+
+def items_of(request: dict) -> List[ServiceBlock]:
+    """The items of a request as the intake had them, from what it keeps of them (build): all there is once it has closed."""
+    blocks = []
+    for item in request["services"]:
+        labels = {detail.label: key for key, detail in services.get(item["service"]).details.items()}
+        blocks.append(ServiceBlock(service=item["service"],
+                                   values={labels[label]: value for label, value in item["details"].items() if label in labels},
+                                   from_photo=[labels[label] for label in item.get("from_photo") or [] if label in labels]))
+    return blocks
 
 
 def is_specialists(request: dict) -> bool:
@@ -189,11 +201,17 @@ def amend(previous: dict, added: dict, adding_since: Optional[float] = None) -> 
     unless staff priced it already while it was being added ("Con el colchón serían 190 €
     en total"), or it's work a specialist takes apart (services.OTHER): the price they were
     sent still stands. What was asked or said about the date (when_asked, date_requested, the
-    day staff gave) stays."""
-    known = {b["service"] for b in previous["services"]}
-    new_items = [b["label"] for b in added["services"] if b["service"] not in known]
+    day staff gave) stays, and which of our numbers it came from."""
+    known, new = {b["service"] for b in previous["services"]}, []
+    had = Counter(b["service"] for b in previous["services"])
+    for block in added["services"]:  # those staff had come first: a second sofa is "otro sofá"
+        if had[block["service"]]:
+            had[block["service"]] -= 1
+        else:
+            new.append(block)
+    new_items = [b["label"] for b in new]
     priced_since = bool(adding_since and (previous["price"].get("approved_ts") or 0) > adding_since)
-    repriced = any(b["service"] not in known | {services.OTHER} for b in added["services"]) \
+    repriced = any(b["service"] != services.OTHER for b in new) \
         and previous["status"] != "pending_price_review" and not priced_since
     if is_from_chat(previous):  # what they talked about before is still in the chat
         added = {**added, "origin": CHAT_ORIGIN, "chat": previous.get("chat"), "first_message": previous.get("first_message"),
@@ -203,19 +221,26 @@ def amend(previous: dict, added: dict, adding_since: Optional[float] = None) -> 
         "id": previous["id"],
         "status": "pending_price_review" if repriced else previous["status"],
         "created_at": previous["created_at"],
-        "photos": previous["photos"] + added["photos"],
-        "photo_readings": previous["photo_readings"] + added["photo_readings"],
+        "photos": (previous["photos"] if known else 0) + added["photos"],  # with nothing named in it, they're in `added` (add_to_request)
+        "photo_readings": (previous["photo_readings"] if known else []) + added["photo_readings"],
         "files": previous.get("files", []) + added["files"],
         "price": {**previous["price"], "suggested": added["price"]["suggested"],
                   "suggested_max": added["price"]["suggested_max"]},
         "customer_response": dict(added["customer_response"]) if repriced else previous["customer_response"],
         "appointment": previous["appointment"],
-        **{key: previous[key] for key in ("when_at", "when_asked", "date_requested", "closed_by_staff", "date_by_staff")
-           if previous.get(key)},
+        **{key: previous[key] for key in ("when_at", "when_asked", "date_requested", "closed_by_staff", "date_by_staff", "channel",
+                                          "same_told") if previous.get(key)},
         "added": new_items,
         "process_info_sent": list(previous.get("process_info_sent", [])),  # the process message isn't sent twice
         **({"odoo": previous["odoo"]} if previous.get("odoo") else {}),  # same contact, same to-do (app/odoo_sync.py)
     }
+
+
+def told_more(previous: dict, conversation: Conversation) -> dict:
+    """The request staff have, with what the customer has told of it since ("Es de 4 plazas", "En Mijas"): its items, the price
+    suggested and what's to check are worked out again; its photos, its price and what was said of the date stay."""
+    missing = intake.unanswered_details(conversation) if any(line.startswith(_UNANSWERED) for line in previous["human_review"]) else ()
+    return amend(previous, {**build(conversation, tuple(missing)), "photos": 0, "photo_readings": [], "files": []})
 
 
 def add_file(request: dict, name: str) -> None:
@@ -238,6 +263,8 @@ def _photo_disagreements(conversation: Conversation) -> List[str]:
     (a colour) are worded differently every time, so only typed ones are compared."""
     found = []
     for block in conversation.services:
+        if block is not conversation.block(block.service):
+            continue  # staff have that one: the photos are of the other
         service = services.get(block.service)
         for reading in conversation.photo_readings:
             for item in reading["items"]:
@@ -276,13 +303,19 @@ def _tariff(zone: Optional[str]) -> str:
     return label if pricing.has_prices(zone) else label + " (sin precios aún)"
 
 
+def customer_label(request: dict) -> str:
+    """Who it is, for staff: "Ana (+34611222333)" - and, told from our other number, which one they wrote to (app/staff.py)."""
+    customer = request["customer"]
+    return f"{customer['name'] or '-'} (+{customer['phone']})" + (f" - escribió al {customer['wrote_to']}" if customer.get("wrote_to") else "")
+
+
 def card_fields(request: dict) -> List[Tuple[str, str, List[str]]]:
     """What staff see about a request, as (label, value, sub-items) - the owner's
     list (config/client_reference.json: summary_card): customer and phone, city and
     the tariff used, what to clean with its details, when, the photos and what they
     show, the suggested price, and what to check. Always these seven, in this order:
     the WhatsApp template's {{1}}..{{7}} (app/staff.py) follow it."""
-    loc, estimate, customer = request["location"], request["estimate"], request["customer"]
+    loc, estimate = request["location"], request["estimate"]
     chat = is_from_chat(request)
     place = loc.get("municipality") or loc.get("city")
     place = place.title() if place and place.islower() else place  # as typed: "mallorca" -> "Mallorca"
@@ -340,7 +373,7 @@ def card_fields(request: dict) -> List[Tuple[str, str, List[str]]]:
     if request.get("files"):  # not photos: the bot didn't open them
         photos += f"; sin abrir, en el chat: {', '.join(request['files'])}"
     return [
-        ("Cliente", f"{customer['name'] or '-'} (+{customer['phone']})", []),
+        ("Cliente", customer_label(request), []),
         ("Ciudad", (f"{where} - {_tariff(zone)}" if where != "-" else where) + address, []),
         ("Qué desea lavar", "", items),
         ("Para cuándo", request["when_needed"] or "-", []),

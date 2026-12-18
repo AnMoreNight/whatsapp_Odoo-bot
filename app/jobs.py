@@ -26,6 +26,12 @@ _STILL_SECONDS = 24 * 3600
 CONTEXT = " Esta persona ya nos ha escrito buscando trabajo con nosotros."
 
 
+# ... and for what asks us for a cleaning now (ai_match.ai_read_opening)
+STILL_LOOKING = ("Esta persona nos escribió hace unas horas buscando trabajo con nosotros. Lo que siga diciendo de eso (que le "
+                 "interesa, su experiencia, dónde vive, cuándo puede empezar, el sueldo) no es pedir que le atendamos: \"pide\" es "
+                 "null. Si ahora pide que le limpiemos algo o una limpieza, sí va en \"pide\".")
+
+
 def looking(conversation: Conversation) -> bool:
     """They've written looking for work within the last day."""
     return time.time() - (conversation.job_seeker_at or 0) < _STILL_SECONDS

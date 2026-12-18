@@ -1,10 +1,15 @@
 """What the bot puts in the client's Odoo, and when (app/odoo.py makes the calls).
 
+Who writes to a number on 360dialog is a contact there from their first message, as Odoo itself
+makes one for who writes to the number it has ("Los clientes que están llegando al WhatsApp de
+este número [+34 634 01 62 66] no se están registrando en ODOO" - the client, 2026-12-17).
+
 The client uses Odoo for contacts and WhatsApp, not a sales funnel ("la venta es muy
 directa. No debe de ir pasando por embudo de venta"), so a request becomes:
 - the customer's contact, found by phone - also one Odoo's WhatsApp app created for
-  the other number - or created once; tagged with the client's own tags for the
-  service and the province (config/odoo.json), only ever added, never new ones;
+  the other number - or created once; with where they live, if it wasn't there, and the
+  client's own tags for the service and the province (config/odoo.json), only ever added,
+  never new ones;
 - an internal note on it with the summary card staff get on WhatsApp, and the
   customer's photos attached;
 - a To-Do "Revisar presupuesto" for staff (ODOO_REVIEW_USER), marked done when they
@@ -21,6 +26,7 @@ order in the background: the customer's conversation never waits for Odoo. A job
 fails stays queued - Odoo down, the API key expired - and is retried at the customer's
 next message or when the bot restarts. Off (nothing queued) without ODOO_URL/ODOO_API_KEY."""
 
+import asyncio
 import copy
 import html
 import json
@@ -34,7 +40,7 @@ from zoneinfo import ZoneInfo
 from app import conversation as conversations
 from app import budget, locations, odoo, quote, services, store
 from app.background import run_alongside
-from app.channels import get_channel
+from app.channels import Channel, business_numbers, get_channel
 from app.conversation import Conversation
 from app.config import settings
 from app.whatsapp import download_media
@@ -43,6 +49,8 @@ logger = logging.getLogger("faq-bot")
 
 REVIEW_SUMMARY = "Revisar presupuesto"
 MAX_ATTACHED_PHOTOS = 10
+_SPAIN = "34"  # a phone's prefix
+_BETWEEN_CONTACTS_SECONDS = 1.0  # at startup, hundreds may have no contact yet: Odoo is asked for one at a time
 _MADRID = ZoneInfo("Europe/Madrid")
 
 # the client's own contact tags (config/odoo.json) - checked against the catalog at startup
@@ -124,6 +132,11 @@ def when_given(conversation: Conversation, request: dict, text: str) -> None:
     _queue(conversation, request, {"do": "when", "when": request.get("when_needed") or "", "text": text})
 
 
+def detail_told(conversation: Conversation, request: dict, text: str) -> None:
+    """The customer has told something else of what staff already have ("Es de 4 plazas"): the card as it is now."""
+    _queue(conversation, request, {"do": "detail", "text": text})
+
+
 def request_closed(conversation: Conversation, request: dict) -> None:
     """Staff typed /bot: they're done with this request."""
     if request.get("odoo"):  # never synced (Odoo off at the time): nothing to close
@@ -131,9 +144,17 @@ def request_closed(conversation: Conversation, request: dict) -> None:
 
 
 def resume(conversation: Conversation) -> None:
-    """Work through what's still queued for this customer (a sync that failed earlier)."""
-    if odoo.is_configured() and any((r.get("odoo") or {}).get("jobs") for r in conversation.requests):
+    """At each message of theirs: what's still queued for this customer (a sync that failed earlier), and their contact, if they
+    have none."""
+    if odoo.is_configured() and (any((r.get("odoo") or {}).get("jobs") for r in conversation.requests) or _written_to(conversation)):
         _start(conversation.phone)
+
+
+def _written_to(conversation: Conversation) -> Optional[Channel]:
+    """The number on 360dialog they've written to, if they have no contact in Odoo yet."""
+    if conversation.odoo_partner_id or conversation.phone in business_numbers():
+        return None
+    return next((c for c in map(get_channel, conversation.channels) if c and c.provider != "odoo" and not c.is_sandbox), None)
 
 
 def resume_all() -> None:
@@ -146,6 +167,19 @@ def resume_all() -> None:
             _start(phone)
 
 
+async def register_all() -> None:
+    """At startup: those who'd written before everyone was given a contact, or while Odoo didn't answer."""
+    if not odoo.is_configured():
+        return
+    for phone in store.phones():
+        if phone in _running or not _written_to(conversations.load(phone)):
+            continue
+        _running.add(phone)
+        if not await _work_loop(phone):
+            return  # Odoo isn't answering: at their next message, or the next time the bot starts
+        await asyncio.sleep(_BETWEEN_CONTACTS_SECONDS)
+
+
 def _start(phone: str) -> None:
     if phone in _running:
         _again.add(phone)  # the running worker picks it up when it's done
@@ -154,23 +188,26 @@ def _start(phone: str) -> None:
     run_alongside(_work_loop(phone))
 
 
-async def _work_loop(phone: str) -> None:
+async def _work_loop(phone: str) -> bool:
     try:
         while True:
             _again.discard(phone)
-            await _work(phone)
+            done = await _work(phone)
             if phone not in _again:
-                return
+                return done
     finally:
         _running.discard(phone)
 
 
-async def _work(phone: str) -> None:
+async def _work(phone: str) -> bool:
+    """False when Odoo didn't take something: it's left for later."""
     # the lock waits until the customer's message (or staff's) is handled and saved
     async with conversations.lock(phone):
         conversation = conversations.load(phone)
         pending = [copy.deepcopy(r) for r in conversation.requests if (r.get("odoo") or {}).get("jobs")]
         partner_id = conversation.odoo_partner_id
+    if not pending:
+        return await _register(conversation)
     for request in pending:
         state = request["odoo"]
         while state["jobs"]:
@@ -187,12 +224,34 @@ async def _work(phone: str) -> None:
                              request["id"], exc)
                 await _save(phone, request["id"], None, {"partner_id": state["partner_id"], "error": str(exc)},
                             partner_id=None, forget_partner=forget)
-                return
+                return False
             state.update(changes)
             state["jobs"].pop(0)
             await _save(phone, request["id"], job["key"], {**changes, "partner_id": partner_id, "error": None},
                         partner_id=partner_id)
             logger.info("[odoo] request %s: %s synced (contact %s)", request["id"], job["do"], partner_id)
+    return True
+
+
+async def _register(conversation: Conversation) -> bool:
+    """Their contact, made - or found, if Odoo didn't answer when they were looked up (app/returning.py)."""
+    channel, phone = _written_to(conversation), conversation.phone
+    if channel is None:
+        return True
+    try:  # Spain for a Spanish phone; another's country isn't known until they say where the cleaning is
+        partner_id, created = await odoo.find_or_create_partner(phone, conversation.name, note=_made_by(channel), tags=[SOURCE_TAG],
+                                                                country_code=COUNTRY_CODE if phone.startswith(_SPAIN) else None)
+    except odoo.OdooError as exc:
+        logger.error("[odoo] %s has no contact yet: %s - tried again at their next message", phone, exc)
+        return False
+    async with conversations.lock(phone):
+        conversation = conversations.load(phone)
+        conversation.odoo_partner_id = partner_id
+        if created:
+            conversation.odoo_contact = {**(conversation.odoo_contact or {}), "id": partner_id, "known": False, "ours": True}
+        conversations.save(conversation, said=False)
+    logger.info("[odoo] %s is contact %s%s", phone, partner_id, ", created at their first message" if created else "")
+    return True
 
 
 async def _save(phone: str, request_id: str, done_job: Optional[str], values: Dict,
@@ -210,17 +269,23 @@ async def _save(phone: str, request_id: str, done_job: Optional[str], values: Di
             conversation.odoo_partner_id = partner_id
         elif forget_partner:
             conversation.odoo_partner_id = None
-        conversations.save(conversation)
+        conversations.save(conversation, said=False)
+
+
+def _made_by(channel: Optional[Channel]) -> str:
+    return f"Contacto creado por el bot de WhatsApp{f' (escribió al {channel.phone_number})' if channel else ''}."
+
+
+def _lives(request: dict) -> dict:
+    location = request["location"]
+    return {"city": location.get("municipality") or location.get("city"), "zip_code": location.get("postal_code")}
 
 
 async def _partner(request: dict, job: dict) -> int:
-    customer, location = request["customer"], request["location"]
+    customer = request["customer"]
     channel = get_channel(job.get("channel") or (customer.get("channels") or [""])[0])
-    via = f" (escribió al {channel.phone_number})" if channel else ""
-    partner_id, created = await odoo.find_or_create_partner(
-        customer["phone"], customer.get("name"), location.get("municipality") or location.get("city"),
-        location.get("postal_code"), note=f"Contacto creado por el bot de WhatsApp{via}.",
-        tags=_tags(request), country_code=COUNTRY_CODE)
+    partner_id, created = await odoo.find_or_create_partner(customer["phone"], customer.get("name"), **_lives(request),
+                                                            note=_made_by(channel), tags=_tags(request), country_code=COUNTRY_CODE)
     if created:
         logger.info("[odoo] contact %s created for %s", partner_id, customer["phone"])
     return partner_id
@@ -228,6 +293,8 @@ async def _partner(request: dict, job: dict) -> int:
 
 async def _do(job: dict, request: dict, partner_id: int) -> Dict:
     state = request["odoo"]
+    if job["do"] in ("new", "update", "detail"):  # what the request says of them, also on a contact there was already
+        await odoo.fill_in(partner_id, **_lives(request), tags=_tags(request), country_code=COUNTRY_CODE)
     if job["do"] == "close":
         if state.get("activity_id"):
             await odoo.mark_done(state["activity_id"], "Solicitud cerrada por el equipo (/bot).")
@@ -264,12 +331,14 @@ async def _do(job: dict, request: dict, partner_id: int) -> Dict:
         await odoo.post_note(partner_id, f"<p><b>Para cuándo lo necesita: {html.escape(job.get('when') or '')}</b></p>"
                                          f"<p>{_quoted(job.get('text'))}</p>")
         return {}
+    if job["do"] == "detail":
+        await odoo.post_note(partner_id, f"<p><b>El cliente ha dado otro dato de su solicitud.</b></p><p>{_quoted(job.get('text'))}</p>"
+                                         f"{_card_html(request)}")
+        return {}
     files = await _photos(job)
     if job["do"] == "photo":
         await odoo.post_note(partner_id, "<p>Otra foto que el cliente ha enviado para su solicitud.</p>", files)
         return {}
-    # their service/province tags - also on a contact the bot already knew, and an added item's
-    await odoo.add_tags(partner_id, _tags(request))
     card = _card_html(request)
     if job["do"] == "update":
         added = html.escape(", ".join(job.get("added") or [])) or "algo más"

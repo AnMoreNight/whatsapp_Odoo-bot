@@ -12,7 +12,9 @@ The bot works inside it, the way it works with the WhatsApp Business App on the 
 - an outgoing message in that number that the bot didn't post is staff writing from Odoo:
   handled like a message staff send from the WhatsApp Business App (app/main.py
   _handle_agent_echo) - the bot pauses for that customer, reads the price they give, and
-  "/bot" hands the chat back.
+  "/bot" hands the chat back;
+- staff's notices about its customers (app/staff.py) go out from it too, as this number's own
+  approved templates, with Odoo's WhatsApp composer (send_template).
 
 Nothing older than when the bot started reading the number is answered, but it's all there to
 read: a customer who has talked with staff before is answered knowing that conversation
@@ -30,7 +32,7 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
-from typing import Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 from app import odoo, store
 from app.background import run_alongside
@@ -41,6 +43,7 @@ logger = logging.getLogger("faq-bot")
 
 _BATCH = 50  # messages read per poll and direction
 _ERROR_LOG_EVERY_SECONDS = 300  # an unreachable Odoo is logged once in a while, not every poll
+_NOT_DELIVERED = ("error", "bounced", "cancel")  # states of an outgoing message in Odoo
 _chats: Dict[Tuple[str, str], int] = {}  # (channel id, customer digits) -> the customer's WhatsApp chat in Odoo
 _last_error_logged = 0.0
 
@@ -126,6 +129,68 @@ def _chat_id(channel: Channel, customer: str) -> Optional[int]:
             return None
         _chats[(channel.id, customer)] = found[0]["id"]
     return _chats[(channel.id, customer)]
+
+
+# ---- staff's notices ---------------------------------------------------------------------
+
+_TEMPLATE_RECHECK_SECONDS = 600  # Meta approves a template, or pauses it, any day
+_templates: Dict[Tuple[str, str], Tuple[float, Optional[int]]] = {}  # (channel id, name) -> when it was looked up, its id if approved
+
+
+async def _approved(channel: Channel, name: str) -> Optional[int]:
+    looked_up, found = _templates.get((channel.id, name), (0.0, None))
+    if time.time() - looked_up > _TEMPLATE_RECHECK_SECONDS:
+        rows = await odoo.search_read("whatsapp.template", [["wa_account_id", "=", channel.odoo_account_id], ["template_name", "=", name],
+                                                            ["status", "=", "approved"]], ["id"], limit=1)
+        found = rows[0]["id"] if rows else None
+        _templates[(channel.id, name)] = (time.time(), found)
+    return found
+
+
+async def send_template(channel: Channel, to: str, name: str, parameters: Sequence[str],
+                        image: Optional[Tuple[bytes, str]] = None) -> bool:
+    """One of this number's approved templates to `to`, as staff send one by hand: with Odoo's WhatsApp composer, on the contact with that
+    phone. `parameters` fill the body's {{1}}, {{2}}... in order; `image` (bytes, MIME type) is its header's. False when it didn't go:
+    Odoo hasn't that template, or Meta hasn't approved it; it wouldn't say what it has to; Odoo or Meta refused it."""
+    try:
+        template = await _approved(channel, name)
+        if template is None:
+            return False
+        contact, _ = await odoo.find_or_create_partner(to, None)
+        message = {"res_model": "res.partner", "res_ids": str([contact]), "phone": odoo.e164(to), "wa_template_id": template,
+                   **{f"free_text_{n}": value for n, value in enumerate(parameters, start=1)}}
+        if image:
+            data, mime_type = image
+            message["attachment_id"] = await odoo.create("ir.attachment", {
+                "name": f"foto.{mime_type.split('/')[-1]}", "datas": base64.b64encode(data).decode("ascii"), "mimetype": mime_type})
+        composer = await odoo.create("whatsapp.composer", message)
+        preview = (await odoo.call("whatsapp.composer", "read", ids=[composer], fields=["preview_whatsapp"]) or [{}])[0]
+        if not _says(preview.get("preview_whatsapp"), parameters):
+            logger.error("[%s] template %s not sent: Odoo fills it in some other way", channel.id, name)
+            return False
+        await odoo.call("whatsapp.composer", "action_send_whatsapp_template", ids=[composer])
+        sent = await odoo.search_read("whatsapp.message", [["wa_template_id", "=", template], ["mobile_number_formatted", "=", digits(to)]],
+                                      ["state", "failure_reason"], limit=1, order="id desc")
+    except odoo.OdooError as exc:
+        logger.error("[%s] template %s not sent through Odoo: %s", channel.id, name, exc)
+        return False
+    if not sent or sent[0]["state"] in _NOT_DELIVERED:
+        logger.error("[%s] template %s to %s wasn't accepted (Odoo: %s)", channel.id, name, to,
+                     (sent[0].get("failure_reason") or sent[0]["state"]) if sent else "no message")
+        return False
+    return True
+
+
+def _says(preview: Optional[str], parameters: Sequence[str]) -> bool:
+    """What Odoo is about to send has these, in this order - punctuation aside: it writes *bold* its own way."""
+    said, at = re.sub(r"[\W_]+", "", text_of(preview)), 0
+    for value in parameters:
+        value = re.sub(r"[\W_]+", "", value)
+        at = said.find(value, at)
+        if at < 0:
+            return False
+        at += len(value)
+    return True
 
 
 async def files(attachments: List[int]) -> Dict[int, dict]:
@@ -277,16 +342,17 @@ def _messages(row: dict, customer: str, mail: dict, attachments: Dict[int, dict]
 
 
 async def _outgoing(channel: Channel, handle_echo: EchoHandler) -> None:
-    rows = await _new(channel, "outbound", ["id", "mobile_number", "mail_message_id", "body", "state"])
-    by_staff = [row for row in rows if not store.is_own(f"mail:{_mail_id(row)}")]
+    rows = await _new(channel, "outbound", ["id", "mobile_number", "mail_message_id", "body", "state", "wa_template_id"])
+    by_staff = [row for row in rows if not store.is_own(f"mail:{_mail_id(row)}") and not (  # ... nor a notice to them (send_template)
+        row.get("wa_template_id") and digits(row.get("mobile_number")) in settings.staff_notify_numbers)]
     mails = await _mails(by_staff, ["attachment_ids"])
     attachments = await files([a for m in mails.values() for a in m.get("attachment_ids") or []])
     for row in rows:
         store.set_state(_key(channel, "outbound"), str(row["id"]))
         customer = digits(row.get("mobile_number"))
         if row not in by_staff:
-            if row.get("state") in ("error", "bounced"):
-                logger.error("[%s] the bot's reply to %s wasn't delivered (Odoo: %s)", channel.id, customer, row["state"])
+            if row.get("state") in _NOT_DELIVERED:
+                logger.error("[%s] the bot's message to %s wasn't delivered (Odoo: %s)", channel.id, customer, row["state"])
             continue
         if customer:
             # staff wrote from Odoo: what a message from the WhatsApp Business App is on 360dialog

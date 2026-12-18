@@ -167,7 +167,7 @@
       ]
     },
     {
-      "key": "rug",
+      "key": "rug", "picked_up": true,
       "label": "alfombra",
       "a_label": "una alfombra", "the_label": "la alfombra", "unit_label": "alfombra", "plural_label": "alfombras",
       "patterns": ["\\balfombr\\w*", "\\btapetes?\\b"],

@@ -63,6 +63,15 @@ _STOPWORDS = frozenset({
 _SALUTATION_RE = re.compile(r"\b(?:buen[oa]s?\s+(?:dias?|tardes?|noches?)|buen\s+dia)\b")
 
 
+# "trabajais", "haceis": the stemmer takes that ending off only with its accent, and the accents are gone by then
+_VOSOTROS_RE = re.compile(r"(?<=[a-z]{3})([ae])is$")
+
+
+def _stem(word: str) -> str:
+    stem = _stemmer.stem(word)  # "cobrabais", "limpiasteis" have no accent to lose
+    return _stemmer.stem(_VOSOTROS_RE.sub(lambda m: {"a": "áis", "e": "éis"}[m.group(1)], word)) if stem == word else stem
+
+
 def _flat(text: str) -> str:
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
 
@@ -71,7 +80,7 @@ def _normalize(text: str) -> str:
     """Lowercase, strip accents, drop salutations and stopwords, stem, then apply
     _STEM_ALIASES for the few known noun/verb pairs Snowball splits apart."""
     words = [w for w in re.findall(r"[a-z]+", _SALUTATION_RE.sub(" ", _flat(text))) if w not in _STOPWORDS]
-    stems = (_stemmer.stem(w) for w in words)
+    stems = (_flat(_stem(w)) for w in words)
     return " ".join(_STEM_ALIASES.get(stem, stem) for stem in stems)
 
 
@@ -245,11 +254,12 @@ def get_candidates(topic: Optional[str] = None) -> list:
     candidate list (app/ai_match.py): without the general ones, "¿el IVA está
     incluido?" asked about a sofa could only be matched to a sofa entry - the AI
     picked the sofa price one. Not a general one the topic has its own of: where rugs are
-    washed, not where everything is."""
+    washed, not where everything is - nor, with no topic, a topic's own of a general one, which
+    answers for all of them: "¿Vais a domicilio?" was asked which service it was about."""
     if topic and topic in _ENTRIES_BY_TOPIC:
         general = _ENTRIES_BY_TOPIC.get(GENERAL_TOPIC, []) if topic != GENERAL_TOPIC else []
         return _ENTRIES_BY_TOPIC[topic] + [entry for entry in general if topic not in entry["like"]]
-    return _ENTRIES
+    return [entry for entry in _ENTRIES if GENERAL_TOPIC not in entry["like"]]
 
 
 def _idf_vector(normalized: str) -> Dict[str, float]:
@@ -308,18 +318,43 @@ def find_entry(
     return _best_match(user_text, _PHRASE_TO_ENTRY, _MATCH_THRESHOLD)
 
 
+def as_written(user_text: str, entry: dict) -> bool:
+    """The message is one of the entry's questions, word for word ("Hola, ¿trabajan a domicilio?"): nobody has to judge that
+    match. Any other is only a candidate: the AI decides, and the two below tell only when it can't be asked (app/main.py)."""
+    said = set(_normalize(user_text).split())
+    return bool(said) and any(said == set(_normalize(q).split()) for q in entry["questions"])
+
+
 def matches_both_ways(user_text: str, entry: dict) -> bool:
     """True when the message and one of the entry's questions have the same content
     words, give or take a typo or one word. find_entry's score (token_set_ratio)
     rates a match one way only: a message whose words are all inside a question
     scores 100 however much of the question is missing - "esta semana" against
     "¿Hacen recogida de alfombras los fines de semana?", "el fin de semana no
-    puedo" 78. Such a match is only a candidate: the AI decides (app/main.py)."""
-    query = _normalize(user_text)
-    return any(fuzz.token_sort_ratio(query, _normalize(q)) >= _MATCH_THRESHOLD for q in entry["questions"])
+    puedo" 78. The same items aren't the same question: "¿Alfombras? ¿Y sofá? También colchón" isn't "¿Por qué es más importante
+    limpiar el colchón que un sofá?"."""
+    said = _normalize(user_text).split()
+    for question in (_normalize(q).split() for q in entry["questions"]):
+        telling = [word for word in question if word not in COMMON_STEMS]
+        if _alike(said, question) >= _MATCH_THRESHOLD and (not telling or _alike(said, telling)):
+            return True
+    return False
 
 
-_PRICE_WORDS = frozenset(_normalize("precio precios presupuesto presupuestos cuesta cuestan costaria coste tarifa").split())
+def _alike(said: list, question: list) -> float:
+    """How much of two questions is the same, 0-100, by whole words: letter by letter, "...disponibilidad y presupuesto para una
+    limpieza a domicilio" was 75 like "¿El desplazamiento a domicilio está incluido en el presupuesto?", and a customer who
+    asked for a quote was told about travel costs (the client, 2026-12-17: "No ha contestado bien")."""
+    left = list(question)
+    for word in said:
+        same = next((w for w in left if w == word or (min(len(w), len(word)) >= 4 and Levenshtein.distance(w, word) <= 1)), None)
+        if same is not None:
+            left.remove(same)
+    return 200 * (len(question) - len(left)) / (len(said) + len(question)) if said else 0
+
+
+_PRICE_WORDS = frozenset(_normalize("precio precios presupuesto presupuestos cuesta cuestan costaria coste costo tarifa importe").split())
+_HAVING = frozenset(_normalize("tengo tenemos").split())  # "Tengo un sofá, ¿lo recogéis?" isn't "¿Qué ocurre si llueve el día que tengo que recoger...?"
 
 
 def fits(user_text: str, entry: dict) -> bool:
@@ -330,18 +365,42 @@ def fits(user_text: str, entry: dict) -> bool:
     price). Not one word in common: "en dos" isn't the second visit, "La casa tiene 90
     metros" isn't a 4x5 rug, "¿Puedo estar presente durante la limpieza?" isn't keeping the
     rug bagged. find_entry's score rates a match one way only (one shared word can give
-    100) - without the AI, only a match that fits is used (app/main.py)."""
-    words = set(_normalize(user_text).split()) - _PRICE_WORDS - COMMON_STEMS
+    100) - without the AI, only a match that fits is used (app/main.py). Nor only what follows "si": "¿La recogéis en casa?"
+    isn't "¿Hacen descuentos si recogen varias alfombras en la misma casa...?". What it costs, asked, is only in one about a price:
+    "¿Cuál es el costo del servicio a domicilio?" isn't "¿Hacen servicio a domicilio?"."""
+    said = set(_normalize(user_text).split())
+    words = said - _PRICE_WORDS - COMMON_STEMS - _HAVING
     for question in entry["questions"]:
-        shared = words & set(_normalize(question).split())
-        if len(shared) >= 2 and 2 * len(shared) > len(words):
+        stems = set(_normalize(question).split())
+        shared, asked = words & stems, _asked(question)
+        if len(shared) >= 2 and 2 * len(shared) > len(words) and (not asked or shared & asked) and (stems & _PRICE_WORDS or not said & _PRICE_WORDS):
             return True
     return False
+
+
+_WHAT_IF = frozenset(_normalize("pasa ocurre hago hacen hacer debo").split())
+
+
+def _asked(question: str) -> Set[str]:
+    """What a question with a condition is about: "¿Hacen descuentos si...?" discounts. Empty when only the condition tells ("¿Qué pasa si...?"),
+    or it has none."""
+    main, condition, _ = re.split(r"(\bsi\b|$)", question, maxsplit=1, flags=re.I)
+    return set(_normalize(main).split()) - COMMON_STEMS - _WHAT_IF if condition else set()
 
 
 # words in more than one FAQ question out of ten ("puedo", "limpieza", "sofá"): sharing them says
 # nothing about which question it is
 COMMON_STEMS = frozenset(stem for stem, idf in _PHRASE_IDF.items() if math.exp(-idf) > 0.10)
+
+
+_WHERE_RE = re.compile(r"\ba domicilio\b|\ben (?!seco\b)[^,;]*?(?=\s*(?:[,;]|\b[ye]\b|$))", re.I)
+
+
+def names(what: str, entry: dict) -> bool:
+    """One of the entry's questions is about `what` they ask us to do ("las almohadas") - not where: "toldos a domicilio", "el toldo en mi
+    local" are about awnings."""
+    said = set(_normalize(_WHERE_RE.sub(" ", what)).split()) - COMMON_STEMS
+    return any(said & set(_normalize(question).split()) for question in entry["questions"])
 
 
 # what some answers ask the customer for: "Nos pasas las medidas (ancho por largo) y te damos presupuesto", "...en cuanto nos
@@ -433,6 +492,10 @@ _ACK_WORDS = frozenset("""
 """.split())
 
 
+# "gracias por todo", "gracias por la info": on its own, "todo" answers "¿Qué desea lavar?", and "info" asks for it
+_NOT_ALONE = frozenset({"todo", "informacion", "info"})
+
+
 def is_acknowledgement(text: str) -> bool:
     """True for a pure acknowledgement - "vale", "ok gracias", "de acuerdo",
     a lone emoji. There's nothing to answer, so the bot must not reply
@@ -443,7 +506,7 @@ def is_acknowledgement(text: str) -> bool:
     if re.search(r"\d", text) or "?" in text:  # "¿qué?" expects an answer
         return False
     words = [re.sub(r"(\w)\1+", r"\1", word) for word in _clean_for_greeting(text).split()]  # "graciasss"
-    return bool(words) and all(_is_ack_word(word) for word in words)
+    return bool(words) and all(_is_ack_word(word) for word in words) and not _NOT_ALONE.issuperset(words)
 
 
 def _is_ack_word(word: str) -> bool:

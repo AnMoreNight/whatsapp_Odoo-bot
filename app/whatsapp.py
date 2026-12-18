@@ -11,7 +11,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from app import odoo_channel
-from app.channels import Channel
+from app.channels import Channel, media_channel
 
 logger = logging.getLogger("faq-bot")
 
@@ -45,7 +45,7 @@ def send_template_message(channel: Channel, to: str, name: str, language: str, p
     `header_image_id` is the uploaded image (upload_media) of a template with an image
     header. False if 360dialog refused it (e.g. a template not approved yet)."""
     if channel.provider == "odoo":
-        logger.error("[%s] template %s not sent: the bot can't send templates through Odoo", channel.id, name)
+        logger.error("[%s] template %s not sent: the number in Odoo sends its own (app/odoo_channel.py send_template)", channel.id, name)
         return False
     components = [{"type": "body", "parameters": [{"type": "text", "text": p} for p in parameters]}]
     if header_image_id:
@@ -132,8 +132,11 @@ async def download_media(channel: Channel, media: dict) -> Optional[Tuple[bytes,
     Sandbox doesn't serve media). `media` is the webhook's image object: its link -
     or the one looked up by media id - points at Meta's CDN and is fetched through
     360dialog's host with the channel's key. The link is only valid for 5 minutes."""
-    if channel.provider == "odoo" or str(media.get("id", "")).startswith("odoo:"):
+    if str(media.get("id", "")).startswith("odoo:"):
         return await odoo_channel.download(media)  # a photo sent to the number in Odoo: one of its attachments
+    channel = media_channel(channel, media)
+    if channel.provider == "odoo":
+        return None
     headers = {"D360-API-KEY": channel.api_key}
     try:
         async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
