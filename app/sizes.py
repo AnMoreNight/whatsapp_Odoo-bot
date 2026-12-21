@@ -53,6 +53,24 @@ def without(text: str) -> str:
     return SIZE_RE.sub(" ", plain(text))
 
 
+# one length on its own: one side ("uno 80 de largo", "Largo: 300"), a decimal ("2,10", "1.60") or a number with its unit
+# ("210 cm", "dos metros y medio")
+_ONE_LENGTH_RE = re.compile(rf"(?<![\d.,])(?:{_SIDED}|{_SIDE_FIRST}|\d{{1,4}}[.,]\d{{1,3}}(?![\d.,])(?:\s*{_UNIT})?"
+                            rf"|{_NUMBER}{_HALF}\s*{_UNIT}{_HALF})|\bmetro\s+y\s+medio\b")
+
+
+def lengths_out(text: str) -> str:
+    """without(), and the lengths said on their own too: what's left can count things - "Son 2,10" isn't two, "210 cm" not 210."""
+    return _ONE_LENGTH_RE.sub(" ", without(text))
+
+
+def length_in(text: str) -> Optional[str]:
+    """The first measurement a text gives, plain: "2,10", "210 cm", "2,30 x 1,60". None without one."""
+    text = plain(text)
+    found = SIZE_RE.search(text) or _ONE_LENGTH_RE.search(text)
+    return found.group().strip() if found else None
+
+
 def has_number(text: str) -> bool:
     return bool(re.search(rf"\d|\b(?:{'|'.join(_WORDS)}|medio)\b", plain(text)))
 

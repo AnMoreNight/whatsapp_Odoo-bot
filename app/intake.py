@@ -891,6 +891,29 @@ def _unread_photos(conversation: Conversation) -> bool:
     return conversation.photos > sum(r.get("summary") is not None for r in conversation.photo_readings)
 
 
+def in_photo(conversation: Conversation, block: ServiceBlock, detail: services.Detail) -> bool:
+    """What a photo shows (services.json "from_photo") isn't asked once they've sent one of the item: what the AI reads in it fills
+    it (apply_photo_readings), what it can't tell staff see in it (seen_in_photo) - and so while there's one it hasn't read (a
+    video, the AI out of reach). The client (2026-12-21), on "¿Cuántas plazas tiene el sofá y tiene chaise longue?" after photos of
+    the sofa: "el cliente ya había mandado la foto", "si ya ha mandado la foto, no debe de preguntar cuántas plazas tiene y si
+    tiene chaise longue, ya se ve en la foto". Not when the photos the AI read show none of it: then it isn't in them."""
+    return detail.from_photo and _in_photos(conversation, block)
+
+
+def _in_photos(conversation: Conversation, block: ServiceBlock) -> bool:
+    """There's a photo of the item: one the AI read shows it, or there's one it hasn't read."""
+    return _unread_photos(conversation) or _photo_count(conversation, block, any_part=True)[0] > 0
+
+
+def seen_in_photo(conversation: Conversation, block: ServiceBlock) -> List[str]:
+    """What staff are to see in the photos (in_photo) - the AI couldn't tell it, or hasn't read them -, for the card: "número de
+    plazas, tiene chaise longue"."""
+    if block.sent or not _in_photos(conversation, block):
+        return []
+    return [d.label for d in services.get(block.service).details.values()
+            if d.required and d.from_photo and d.key not in block.values and d.key not in block.unknown]
+
+
 def _more_than_one(block: ServiceBlock) -> bool:
     """"dos sofás", "varias alfombras" - also when the photo shows one of them."""
     quantity = block.values.get("quantity")
@@ -928,7 +951,8 @@ def _instead_of_photo(block: ServiceBlock, to_ask: List[str]) -> str:
 
 def _missing(conversation: Conversation, block: ServiceBlock) -> List[str]:
     """Required details still to ask: what neither the customer said nor their photo
-    showed (the AI's reading fills block.values first - apply_photo_readings). The photo
+    showed (the AI's reading fills block.values first - apply_photo_readings) - and what a photo shows isn't asked once one of
+    it is in: staff see it there (in_photo). The photo
     is missing while what they sent doesn't serve (photo_need) - asked for again once,
     then left to staff. Nor is one missing that something else they've given will do for (_given_instead).
     Of an item they've no photo of, what's on the client's list for it instead (without_photo)."""
@@ -941,7 +965,7 @@ def _missing(conversation: Conversation, block: ServiceBlock) -> List[str]:
         if detail.type == "photo":  # "No tengo foto": staff judge without it
             have = photo_need(conversation, block) is None
         else:  # "No lo sé": not asked again - staff judge it from the photo or the visit
-            have = detail.key in block.values or detail.key in block.unknown
+            have = detail.key in block.values or detail.key in block.unknown or in_photo(conversation, block, detail)
         if not have and not _given_instead(conversation, block, detail):
             missing.append(detail.key)
     return missing
@@ -1214,7 +1238,7 @@ def says_dont_know(text: str) -> bool:
 
 def mark_in_photo(conversation: Conversation) -> List[str]:
     """They answer what we've just asked by pointing to the photo they sent - "Se ve entero en la que os envié" to "¿Tiene
-    chaise longue?", when the AI couldn't tell from a photo that cut the sofa off: staff look at it. Not asked again, and
+    chaise longue?" (since 2026-12-21 asked only when none of their photos shows the sofa - in_photo): staff look at it. Not asked again, and
     the card says so ("chaise longue: ver en la foto") - the client (2026-12-12): "Vuelve a pedir la foto cuando ya la ha
     mandado". Only what a photo can show (services.json "from_photo"). What was marked."""
     marked = []
@@ -2118,6 +2142,64 @@ def _everyday(name: str) -> bool:
     return " ".join(locations.plain(name).split()) in _EVERYDAY_TOWNS
 
 
+def _towns_named(text: str, conversation: Conversation, asked: bool) -> List[Tuple[str, int, int]]:
+    """The towns the message names among other words, wherever they are - "Tomares- pueblo de Sevilla", "Málaga Mijas", "En Huelva.
+    Isla Cristina" - (the name as locations.json has it, where it is). Only with their province: one the message names, the town
+    written as it is - both capitalised or neither ("una alfombra blanca, estoy en Murcia" isn't Blanca; a sentence's first word
+    is either) - or, when we `asked` where they are, the one they told us ("Sevilla", then "¿ciudad o pueblo?"). Words like
+    "paso", "blanca" or "haría" are towns too: never on their own ("le paso la foto"). Not a province's capital ("Sevilla"), nor
+    a town whose name is an everyday word or has three letters ("camas", "Ea"): those only as a message, or a part of one, of
+    their own (_known_town)."""
+    places = locations.places_named(text)
+    named = [place for place in places if place.province]
+    provinces = {place.province for place in named}
+    if not provinces and asked and conversation.city:
+        provinces = {locations.canonical_province(conversation.city)} - {None}
+    towns = []
+    for place in places:
+        words = text[place.start:place.end]
+        if place.town is None or place.province or locations.canonical_province(place.town["name"]) or _everyday(words) \
+                or len(re.findall(r"[^\W\d_]", words)) <= 3 or services.detect_services(words) or place.town["province"] not in provinces:
+            continue
+        theirs = [other for other in named if other.province == place.town["province"]]
+        if theirs and not any(_written_alike(text, place.start, other.start) for other in theirs):
+            continue
+        towns.append((place.town["name"], place.start, place.end))
+    return towns
+
+
+def _written_alike(text: str, one: int, other: int) -> bool:
+    """Two names in `text`, starting at `one` and `other`, written alike: both capitalised or neither - a sentence's first word, as
+    phones capitalise it, either."""
+    def capitalised(at: int) -> Optional[bool]:
+        before = text[:at].rstrip(" ")
+        return None if not before or before[-1] in ".!?¡¿\n" else text[at].isupper()
+    one_is, other_is = capitalised(one), capitalised(other)
+    return one_is is None or other_is is None or one_is == other_is
+
+
+def _named_town(text: str, conversation: Conversation, asked: bool, city: Optional[str]) -> Optional[Tuple[str, str]]:
+    """The first town the message names (_towns_named) that says better where they are than `city`, the place read so far: none,
+    the province or its capital ("Sevilla", unless they say they're in the city itself: "Sevilla capital, al lado de Tomares"),
+    or a name inside its own ("La Torre", of "Alhaurín de la Torre"). Its name, and the message without it."""
+    for name, start, end in _towns_named(text, conversation, asked):
+        if city is None or locations.canonical_province(city) and _city_or_town(text) is not True or _inside(city, name):
+            return name, f"{text[:start]} {text[end:]}"
+    return None
+
+
+def _town_of(name: str, province_city: str) -> bool:
+    """`name` is a town of the province `province_city` names, not its capital: "Sanlúcar la Mayor" of "Sevilla"."""
+    town, province = locations.find_municipality(name), locations.canonical_province(province_city)
+    return bool(town and province and town["province"] == province and _plain(town["name"]) != _plain(province_city))
+
+
+def _inside(part: str, name: str) -> bool:
+    """`part` is some of the words of `name`, not all: "La Torre" of "Alhaurín de la Torre"."""
+    inner, whole = locations.plain(part).split(), locations.plain(name).split()
+    return inner != whole and any(whole[i:i + len(inner)] == inner for i in range(len(whole) - len(inner) + 1))
+
+
 def _place(text: str) -> Optional[str]:
     """The town (as locations.json names it) or the province `text` names, if it names one."""
     match = locations.find_municipality(text)
@@ -2186,13 +2268,16 @@ def _proper_name(text: str) -> bool:
     return words[0][0].isupper() and all(w[0].isupper() or w.lower() in _NAME_PARTICLES for w in words)
 
 
+_PARTS_RE = re.compile(r"[,;.()/\n]|\s[-–—]+\s*|[-–—]+\s")  # not the one in a name: "Vitoria-Gasteiz"
+
+
 def _known_town(text: str, asked: bool = True) -> Tuple[Optional[str], str]:
     """A town or province written without "en": the whole message ("Alcalá de
     Guadaira (Sevilla)") or one part of it ("Un sofá, Córdoba", "Sofá 2 plazas,
     Huesca"). A part naming a service is never read as a town - there's a Silla in
     Valencia. Unless we `asked` for the city, only a short part counts, and not a
     town whose name is an everyday word."""
-    for part in [text] + re.split(r"[,;.()/\n]", text):  # "... dos sofás y un sillón (Zaragoza)", "Marbella/Sierra Blanca" too
+    for part in [text] + _PARTS_RE.split(text):  # "... dos sofás y un sillón (Zaragoza)", "Marbella/Sierra Blanca", "Camas - Sevilla" too
         whole = part is text
         part = part.strip(" ¿?¡!,;.")
         if not part or services.detect_services(part):
@@ -2316,7 +2401,7 @@ def _read_about(extraction: Extraction, service_key: str, text: str,
     several = len(numeric) > 1 or bool(numeric and counted)
     service = services.get(service_key)
     if "quantity" in service.details and "quantity" not in values:
-        count = _HOW_MANY_RE.search(sizes.without(text))  # "Son 2,30 x 1,60": not two
+        count = _HOW_MANY_RE.search(sizes.lengths_out(text))  # "Son 2,30 x 1,60", "Son 2,10": not two
         number = services.number_word(count.group("number")) if count else None
         if number and number < 100 and (not count.group("what") or service_key in services.detect_services(count.group("what"))):
             values["quantity"] = number
@@ -2359,7 +2444,9 @@ def _read_about(extraction: Extraction, service_key: str, text: str,
         value = values.get(detail.key)
         if value is None and detail.type == "boolean" and len(yes_no_asked) > 1:
             value = services.stated_value(detail, rest)
-            if value is None and leading is False:
+            if value is None and _names_it(detail, rest):
+                value = True  # "No tiene manchas, solo pis del gato": the urine, named where nothing denies it
+            elif value is None and leading is False:
                 value = False  # "No, no tiene orines": no stains either - a "no" leaves none of them open
             elif value is None and leading and (detail in talked_about or (not talked_about and detail is yes_no_asked[0])):
                 value = True  # "Sí, tiene una mancha de vino": the stains - urine still asked
@@ -2371,11 +2458,29 @@ def _read_about(extraction: Extraction, service_key: str, text: str,
             value = services.answer_value(detail, rest)
         if value is None and detail.type == "boolean" and len(yes_no_asked) == 1:
             value = _lone_yes_no(text) if _lone_yes_no(text) is not None else _trailing_yes_no(text)
+        if value is None and detail.type == "boolean" and detail.true_over is None and _names_it(detail, rest):
+            value = True  # "Pis de gato" to "¿U orín de perro o gato?": what we asked about, named and not denied
+        if value is None and detail.type == "integer" and not services.measured(detail) and sizes.length_in(rest):
+            # "2,10" to "¿Cuántas plazas tiene el sofá?": its length, not two seats - noted for staff, not asked again
+            extraction.vague.setdefault(service_key, {})[detail.key] = sizes.length_in(rest)
         if value is not None:
             values[detail.key] = value
             answered = True
     if remark and not stated and not answered:
         extraction.notes[service_key] = text.strip(" ,.;:-")[:300]
+
+
+_DENIED = _NO_WORDS | {"sin", "ni", "tampoco", "nunca", "jamas"}
+
+
+def _names_it(detail: services.Detail, text: str) -> bool:
+    """A reply to a yes/no we asked that names what it's about, where it doesn't deny it: "Pis de gato", "Manchas de vino", "Orina y
+    caca de perro", "Manchas de rotulador. Orines no" - there is. Not "Mancha no", "Sin manchas ni orines", nor "No sé si tiene
+    manchas"."""
+    if says_dont_know(text):
+        return False
+    return any(services.mentions_subject(detail, clause) and not set(re.findall(r"\w+", clause)) & _DENIED
+               for clause in re.split(r"[,;.:\n]|\b(?:y|pero|aunque)\b", _plain(text)))
 
 
 def _leading_yes_no(text: str) -> Optional[bool]:
@@ -2613,7 +2718,7 @@ def read_locally(text: str, conversation: Conversation) -> Extraction:
     extraction = _read_words(text, conversation)
     told = _told(text) if extraction.question else ""
     if not told:
-        return read_counts(_read_pieces(extraction, text), text)
+        return _line_by_line(read_counts(_read_pieces(extraction, text), text), text, conversation)
     said = _read_words(told, conversation)
     for key, values in said.services.items():
         details = services.get(key).details
@@ -2626,6 +2731,39 @@ def read_locally(text: str, conversation: Conversation) -> Extraction:
         extraction.postal_code, extraction.in_main_city = said.postal_code, said.in_main_city
     extraction.when_needed = extraction.when_needed or said.when_needed
     return read_counts(_read_pieces(extraction, told), text)
+
+
+def _answer_lines(text: str, conversation: Conversation) -> List[Tuple[str, str, List[List[str]]]]:
+    """[(their line, our question, what of it we asked)] when the reply has a line for each question of our last message - one per
+    line, as WhatsApp customers answer a list -, else []."""
+    ours = [line for line in conversation.last_asked.split("\n") if line.strip().endswith("?")]
+    theirs = [line.strip() for line in text.split("\n") if line.strip()]
+    if len(ours) < 2 or len(theirs) != len(ours) or "?" in text or any(len(line.split()) > 8 for line in theirs):
+        return []  # a line each, short: "Ciudad / No / No" - not sentences that happen to be as many
+    asked = conversation.last_asked_details
+    return [(said, question, [pair for pair in details_asked(conversation, question) if pair in asked])
+            for said, question in zip(theirs, ours)]
+
+
+def _line_by_line(extraction: Extraction, text: str, conversation: Conversation) -> Extraction:
+    """A reply that answers our questions one per line, in the order we asked them: each line is the answer to its own question -
+    "Ciudad / No / No" to "¿Usted se encuentra en la ciudad o en algún pueblo? / ¿Tiene algún tipo de mancha...? / ¿U orín de perro
+    o gato?" was read as where they are and the noes as nothing ("De acuerdo.", and the request waited: the client, 2026-12-21), "No
+    / Sí" to the last two as no to both. What a line says of another of the questions counts too, if its own line says nothing of it;
+    what the reply says as a whole of anything else stays as read. Only when each line answers its own question: "Buenas tardes /
+    Sí, sin problema", or measurements on the first line, aren't the answers to the stains and the urine."""
+    read = [(details, _read_words(said, replace(conversation, last_asked=question, last_asked_details=details)))
+            for said, question, details in _answer_lines(text, conversation) if details]
+    if any(all(line.services.get(service_key, {}).get(detail_key) is None for service_key, detail_key in details)
+           for details, line in read):
+        return extraction
+    for service_key, detail_key in conversation.last_asked_details:
+        said = [line.services.get(service_key, {}).get(detail_key) for details, line in read if [service_key, detail_key] in details]
+        said += [line.services.get(service_key, {}).get(detail_key) for _, line in read]
+        value = next((value for value in said if value is not None), None)
+        if value is not None:
+            extraction.services.setdefault(service_key, {})[detail_key] = value
+    return extraction
 
 
 def _read_pieces(extraction: Extraction, text: str) -> Extraction:
@@ -2670,7 +2808,9 @@ def _read_words(text: str, conversation: Conversation) -> Extraction:
     # written as one ("Villanueva de Algaidas"). Never "Es bastante viejo", nor over a city they gave
     # a place we knew of them (their last request, their Odoo contact - place_from) wasn't said: one they say now counts
     said_none = conversation.city is None or bool(conversation.place_from)
-    if said_none or town_asked:
+    # "Una alfombra de salón en sevilla" + "Sanlúcar la mayor", sent together: the town the question we haven't sent yet asks for
+    town_due = not (said_none or town_asked) and _town_question(conversation) == TOWN_QUESTION
+    if said_none or town_asked or town_due:
         place_asked = (CITY_QUESTION in conversation.last_asked or town_asked) and not extraction.question
         area = None
         city, rest = _known_town(text, asked=True) if place_asked else (None, text)  # "Jerez de la Frontera"
@@ -2685,6 +2825,9 @@ def _read_words(text: str, conversation: Conversation) -> Extraction:
         if (city is None and place_asked and _proper_name(text) and not named and not _not_a_town(text)
                 and (said_none or which_town)):
             city, rest = text.strip(" .,;:!"), ""  # a town we don't know, written as its name
+        better = _named_town(text, conversation, place_asked, city)  # "Tomares- pueblo de Sevilla": not "de Sevilla"
+        if better:
+            city, rest = better
         if conversation.city and town_asked and city:
             if _plain(_place(city) or city) == _plain(_place(conversation.city) or conversation.city):
                 city, extraction.in_main_city = None, True  # "En Málaga" again: the city itself
@@ -2693,6 +2836,8 @@ def _read_words(text: str, conversation: Conversation) -> Extraction:
                 city, area, extraction.in_main_city = None, city, True
             elif not _place(city):
                 extraction.province = locations.canonical_province(conversation.city)  # a town we don't know, in that province
+        if town_due and city and not _town_of(city, conversation.city):
+            city, area = None, None  # only a town of that province: not "Sevilla" again, a street or a neighbourhood
         if area and city is None and conversation.city:
             extraction.in_main_city = True if extraction.in_main_city is None and not which_town else extraction.in_main_city
         extraction.area = area
@@ -2729,7 +2874,8 @@ def _read_words(text: str, conversation: Conversation) -> Extraction:
 
     # each sentence is about the services it names; the ones naming none answer what we asked
     unnamed = []
-    for sentence in filter(None, (s.strip(" ,") for s in re.split(r"[.;!\n]+", answer))):
+    # a dot between digits is a decimal's, not a sentence's end: "2.10" isn't "2" and "10"
+    for sentence in filter(None, (s.strip(" ,") for s in re.split(r"(?:[;!\n]|(?<!\d)\.|\.(?!\d))+", answer))):
         segments = _segments(sentence)
         lead = _lead(sentence) if segments else ""
         if lead:  # "3 plazas sin chaise, colchón de 150": the lead answers what we asked, not the mattress

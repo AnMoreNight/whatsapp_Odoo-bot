@@ -7,7 +7,7 @@ import json
 import logging
 import re
 import time
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 
@@ -2529,7 +2529,7 @@ def _hold(channel: Channel, conversation: Conversation, opener: str = "", force:
           reminder: bool = False, unanswered: Optional[bool] = None, go_ahead: Optional[str] = None,
           full: bool = False, job: Optional[str] = None, file: bool = False, answer: Optional[tuple] = None,
           waits: Optional[dict] = None, price: bool = False, will_send: bool = False, insist: Optional[bool] = None,
-          said: str = "") -> None:
+          said: str = "", replied: str = "") -> None:
     """Hold the reply until the customer stops writing (_held), adding what this message
     brings to it: the opener (a greeting wins over any other, else the first one stays -
     "Un sofá" + "En Córdoba" is "Muy bien. ¿Nos podría mandar una foto...?"), whether the
@@ -2546,7 +2546,8 @@ def _hold(channel: Channel, conversation: Conversation, opener: str = "", force:
     collected will cost (_ask_now). `will_send`: reminded of what's missing, they say they'll send it (_ask_now). `insist`: they've
     told or sent us something: what to clean, or where, if it's still open, is asked again (_lines_to_send) - False: not now
     ("Luego os digo"), whatever else there's in the burst. `said`: the FAQ's answer to a question that waits with the rest
-    (_answers_held): the reply opens with it.
+    (_answers_held): the reply opens with it. `replied`: what they wrote back to what we'd asked (_handle_intake_reply) - an answer
+    the bot can't read still counts (_ask_now `replies`).
     REPLY_WAIT_SECONDS=0: said straight away."""
     held = _held_for(channel, conversation)
     held["reply"] = True
@@ -2562,6 +2563,8 @@ def _hold(channel: Channel, conversation: Conversation, opener: str = "", force:
         held["insist"] = insist if held.get("insist") is None else held["insist"] and insist
     if said and said not in held["said"]:
         held["said"].append(said)
+    if replied:
+        held["replies"] = held.get("replies", []) + [replied]
     if job is not None:
         held["job"] = (held.get("job") or []) + [job]
     held["reminder"] = held.get("reminder", False) or reminder
@@ -2726,7 +2729,8 @@ def _say_held(channel: Channel, conversation: Conversation, held: dict) -> None:
     full = bool(mismatch) or (held.get("full", False) and not _crossed(conversation))
     _ask_now(channel, conversation, opener, force=held["force"] or bool(mismatch), after_photo=held["photo"],
              full=full, reminder=held.get("reminder", False), unanswered=bool(held.get("unanswered")), price=held.get("price", False),
-             back=held.get("back", False), will_send=held.get("will_send", False) and not held["photo"], insist=bool(held.get("insist")))
+             back=held.get("back", False), will_send=held.get("will_send", False) and not held["photo"], insist=bool(held.get("insist")),
+             replies=held.get("replies") or [])
 
 
 def _send_on_if_ready(channel: Channel, conversation: Conversation) -> None:
@@ -2762,7 +2766,8 @@ def _say_courtesy(channel: Channel, conversation: Conversation, held: dict, gree
 
 def _ask_now(channel: Channel, conversation: Conversation, opener: str, force: bool = False,
              after_photo: bool = False, full: bool = False, reminder: bool = False,
-             unanswered: bool = False, price: bool = False, back: bool = False, will_send: bool = False, insist: bool = False) -> None:
+             unanswered: bool = False, price: bool = False, back: bool = False, will_send: bool = False, insist: bool = False,
+             replies: Optional[List[str]] = None) -> None:
     """Ask for whatever's still missing, or close the intake once nothing is - never what
     the customer has just read (_lines_to_send): with nothing new to ask, the opener alone
     ("¡Gracias!" for a photo, "Buenas tardes" for a greeting) or, when they told us
@@ -2780,6 +2785,10 @@ def _ask_now(channel: Channel, conversation: Conversation, opener: str, force: b
     asked is far up the chat - "En cuanto nos lo diga..." to "sigo interesada en el presupuesto" nine days on said nothing.
     `will_send`: to the next day's reminder, "Luego te la mando" or "Ya os diré" - "De acuerdo.", and nothing is asked.
     `insist`: they've told us something, or sent it, but not what to clean, or where: asked again (_lines_to_send).
+    `replies`: what they wrote back to our last question that answered some of it. When all that's still open is the rest of what
+    it asked, which they've just read - no photo, and we know what and where -, that was their answer, in words the bot can't read
+    ("Orina y caca de perro" to the stains and urine, the AI out of reach): the request goes to staff as it is, noted on the card -
+    "De acuerdo." left them waiting for us and us for them (the client, 2026-12-21: "no ha contestado nada, solo ha dicho de acuerdo").
     Work for a specialist asked for along with something the bot does handle ("un sofá y las
     ventanas") goes to staff now (_hand_over): the reply says so after the question."""
     if _declined_area(channel, conversation, _greeting_in(opener)):
@@ -2804,6 +2813,11 @@ def _ask_now(channel: Channel, conversation: Conversation, opener: str, force: b
             return
         if crossed or not (force or opener):
             return
+        if replies and force and not (reminder or will_send or price) and _answered_unread(conversation, question, asking):
+            logger.info("[%s] %s answered what we asked in words the bot can't read - to staff as it is", channel.id, conversation.phone)
+            _complete_intake(channel, conversation, after_photo=after_photo, greeting=_greeting_in(opener),
+                             unclear=unanswered_details(conversation))
+            return
         if not will_send and (unanswered or price or question == TOWN_QUESTION or (force and not reminder and not awaits_photo(conversation))) and all(
                 conversation.line_counts.get(_line_key(line), 0) >= (1 if price and _line_key(line) == _WAITING_KEY else 2)
                 for line in question.split("\n")):
@@ -2823,6 +2837,15 @@ def _ask_now(channel: Channel, conversation: Conversation, opener: str, force: b
                      + ([_SPECIALIST_FOR_THE_REST] if to_specialist else []))
     conversation.last_asked_id = _send_reply(channel, conversation, body)
     conversation.last_asked_delivered_at = None
+
+
+def _answered_unread(conversation: Conversation, question: str, asking: list) -> bool:
+    """All that's still open is what our last message asked, and they've just read it: no photo, nor what to clean or where."""
+    shown = {_line_key(line) for line in conversation.last_reply.split("\n")}
+    keys = [_line_key(line) for line in question.split("\n") if line.strip()]
+    return bool(keys and conversation.services and (conversation.city or conversation.postal_code)) \
+        and all(key in shown and key != _WAITING_KEY for key in keys) \
+        and not any(services.get(service_key).details[detail_key].type == "photo" for service_key, detail_key in asking)
 
 
 def _line_key(line: str) -> str:
@@ -2935,7 +2958,8 @@ def _hand_over(channel: Channel, conversation: Conversation) -> None:
 
 
 def _complete_intake(channel: Channel, conversation: Conversation, after_photo: bool = False,
-                     tell_customer: bool = True, greeting: str = "", unanswered: tuple = (), enough: str = "") -> None:
+                     tell_customer: bool = True, greeting: str = "", unanswered: tuple = (), enough: str = "",
+                     unclear: tuple = ()) -> None:
     """Everything needed to quote is in: the request goes to staff - the client's process:
     "el propietario revisa, ajusta y aprueba la estimación antes de enviarla". The price,
     the customer's answer and the appointment are staff's; the bot keeps answering the
@@ -2943,11 +2967,12 @@ def _complete_intake(channel: Channel, conversation: Conversation, after_photo: 
     had the request goes into that same request, and they're told again. No closing
     message when staff are the ones talking to the customer (`tell_customer`). `enough`: what the
     closing opens with, for one who asks whether more photos are needed. Work the bot
-    doesn't handle closes in the client's words for it: a specialist will talk to them."""
+    doesn't handle closes in the client's words for it: a specialist will talk to them. `unanswered`: what they never answered,
+    asked twice; `unclear`: what their answer didn't say in words the bot can read - both on the card."""
     to_specialist, only_that = bool(handed_over(conversation)), not asked_about(conversation)
     # of an item they've no photo of, an approximate price is what we've told them they'll get
     outro = APPROXIMATE_OUTRO if any(without_photo(conversation, b) for b in conversation.open_blocks()) else METHOD_OUTRO
-    record = quote.build(conversation, unanswered)
+    record = quote.build(conversation, unanswered, unclear)
     previous = conversation.requests[-1] if conversation.requests else None
     if conversation.adding_to and previous and previous["id"] == conversation.adding_to:
         record = quote.amend(previous, record, conversation.adding_since)
@@ -3353,7 +3378,13 @@ async def _handle_intake_reply(channel: Channel, conversation: Conversation, tex
         opener, unanswered = lines(hello_back(text), SEND_HERE), False
         conversation.line_counts.setdefault(_WAITING_KEY, 1)
     not_now = later or says_later(text) or budget.read_answer_locally(text) == budget.POSTPONED
-    _hold(channel, conversation, opener, force=True, unanswered=unanswered, price=price, will_send=will_send, insist=not not_now)
+    # what they wrote back, when it answers some of what we've just asked and may answer the rest in words the bot can't read ("Orina y
+    # caca de perro": the urine, not the stains) - not "Luego le digo", the photo on its way, a question, nor what answers something
+    # else ("De lana", to the stains): they may well go on
+    told = [pair for pair in conversation.last_asked_details if (extraction.services.get(pair[0]) or {}).get(pair[1]) is not None]
+    answer = bool(told) and not (not_now or promised or no_photo or about_photo or enough or if_we_do or where_to_send or "?" in text)
+    _hold(channel, conversation, opener, force=True, unanswered=unanswered, price=price, will_send=will_send, insist=not not_now,
+          replied=text if answer else "")
     return True
 
 

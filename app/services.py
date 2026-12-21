@@ -369,6 +369,11 @@ _plain = sizes.plain
 _TIME_SAID_RE = re.compile(r"\b\w+ (?:anos?|mes(?:es)?|semanas?|dias?|horas?)\b")
 
 
+def measured(detail: Detail) -> bool:
+    """A detail that is a size in metres ("¿Cuántos metros tiene su casa?"), not a count of things."""
+    return bool({"metro", "m2"} & _subject(detail))
+
+
 def clean_value(detail: Detail, value: Any) -> Any:
     """`value` converted to the detail's type, or None if it isn't a usable value."""
     if value is None or isinstance(value, (list, dict)):
@@ -379,12 +384,16 @@ def clean_value(detail: Detail, value: Any) -> Any:
         if isinstance(value, (int, float)) and value == int(value) and value > 0:
             return int(value)
         if isinstance(value, str):
-            words = re.findall(r"\w+", _TIME_SAID_RE.sub(" ", _plain(value)))  # "son seis", "6 sillas"
+            # a count isn't read from a measurement: "2,10" (its length) to "¿Cuántas plazas tiene el sofá?" isn't two seats
+            plain_value = _plain(value) if measured(detail) else sizes.lengths_out(value)
+            words = re.findall(r"\w+", _TIME_SAID_RE.sub(" ", plain_value))  # "son seis", "6 sillas"
             # the first number said, digits or words ("Dos, uno de 135 y otro de 150" -> 2) - "un"/"una"
-            # only when there's no other: it's usually the article ("es un sofá de 3 plazas" -> 3)
+            # only when there's no other: it's usually the article ("es un sofá de 3 plazas" -> 3) - a measurement is
+            # one too ("un sofá de 3 metros": no count)
             said = [int(w) if w.isdigit() else _NUMBER_WORDS[w] for w in words
                     if (w.isdigit() and 0 < int(w) < 100000) or _NUMBER_WORDS.get(w, 0) > 1]
-            return (said or [_NUMBER_WORDS[w] for w in words if w in _NUMBER_WORDS] or [None])[0]
+            article = [] if plain_value != _plain(value) else [_NUMBER_WORDS[w] for w in words if w in _NUMBER_WORDS]
+            return (said or article or [None])[0]
         return None
     if detail.type == "number":
         if isinstance(value, bool):

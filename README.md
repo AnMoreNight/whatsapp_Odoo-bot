@@ -82,8 +82,9 @@ startup and refuses to start if, say, a required detail is never asked.
 - `from_photo: true` marks a detail a photo can show - how many items, seats,
   chaise longue, colour, upholstery, dirt level, a site's
   condition, solar panels and their access. The AI reads every one it can see in
-  the customer's photo (see "Reading the customer's photos" below) and what it
-  read isn't asked; what it couldn't read is. Sizes and measurements are left
+  the customer's photo (see "Reading the customer's photos" below), and once
+  there's a photo of the item none of them is asked: what the AI couldn't read,
+  staff see in the photo. Sizes and measurements are left
   unmarked: a photo can't measure, so they're always asked.
 - How customers put a detail, for the local reader: `also` (more words for it:
   "tamaño", "mide" for a rug's measurements), `said_as` (other words for a choice:
@@ -296,12 +297,12 @@ Then:
   detail the photo shows: counts of the items, seats, chaise longue, upholstery,
   colour, the sofa's material, dirt level, solar panels and where they're installed (a
   rug's material is read for staff's summary only - it's always asked). What it
-  reads isn't asked and the price is worked out from it; **only what it couldn't
-  read is then asked** (a sofa photo with the seats but no clear chaise longue →
-  "¡Gracias! ¿Tiene chaise longue?"; with everything → "Gracias por la foto. A
+  reads isn't asked and the price is worked out from it; **what it couldn't read
+  isn't asked either** - staff see it in the photo, and the card says so ("sofá:
+  tiene chaise longue - ver en las fotos"). The reply is "Gracias por la foto. A
   continuación le dejo la información de nuestro método de trabajo." and the method
-  text). A photo that can't be read (or with the AI off) answers nothing,
-  so the missing details are asked as before. Sizes and measurements aren't read
+  text. So with a photo that can't be read, or with the AI off (2026-12-21, "Seen in
+  the photo, not asked" below). Sizes and measurements aren't read
   - a photo can't measure;
 - the customer's own words always win - said before or after the photo - and
   where they and the photo disagree the card flags it ("sofá: número de plazas
@@ -1934,6 +1935,108 @@ What they write on one number right after the other doesn't mix: each reply goes
 again on the same number gets the same answer ("Ya tenemos su solicitud..."); staff, who have it there, aren't told again.
 
 Checked by `tests/two_numbers_check.py` (both numbers, Odoo and 360dialog faked), and with the real AI on invented chats.
+
+## Where they are, however they put it (2026-12-21)
+
+The client, with a screenshot of the new number: *"Aquí falla. El cliente dice tomares pueblo de Sevilla y el pregunta por el
+pueblo"*. The customer had said "Sevilla", was asked "¿Usted se encuentra en la ciudad o en algún pueblo?", answered "Tomares- pueblo
+de Sevilla", and got "¿En qué pueblo se encuentra?". The AI couldn't be asked that day (its key had expired), and the local rules saw
+a town only as all of a message, a part of it between commas, or after "en"/"de": "de Sevilla" was the place, "pueblo" the answer.
+
+Now every town of `config/locations.json` that the message names counts, wherever it is (`locations.places_named`), and the one that
+says best where they are wins (`intake._named_town`):
+
+| They write | Where they are |
+|---|---|
+| "Tomares- pueblo de Sevilla", "Tomares pueblo de Sevilla", "Sevilla dos hermanas", "En Huelva. Isla Cristina" | the town, not the province or its capital |
+| "Alhaurín de la Torre - pueblo de Málaga" | Alhaurín de la Torre, not the "La Torre" in it (a town in Ávila) |
+| "Vivo en un pueblo que se llama Bormujos", after "Sevilla" | Bormujos |
+| "En un pueblo", "Un pueblo de Sevilla" | asked which one, as before |
+| "Sevilla capital, al lado de Tomares" | the city itself |
+| "Le paso la foto", "Una alfombra blanca, estoy en Murcia", "Tengo dos hermanas en Sevilla" | not El Paso, Blanca or Dos Hermanas |
+
+A town among other words is taken only with its province: one the message names, the two written alike (both capitalised or neither;
+a sentence's first word, as phones capitalise it, either), or the one they told us before we asked "¿ciudad o pueblo?" - words like
+"paso", "blanca" or "haría" are towns too. A dash between words parts a message as a comma does ("Camas- pueblo de Sevilla"), not the
+one in a name ("Vitoria-Gasteiz"). The AI reads the town itself ("ciudad"); these are the rules for when it can't be asked, and for
+earlier chats. A town sent in the same burst as its province counts too: "Una alfombra de salón en sevilla" + "Sanlúcar la mayor"
+was asked "¿Usted se encuentra en la ciudad o en algún pueblo?" (the city was Sevilla, the question not sent yet).
+
+Read with the local rules, before and after, on the older number's real customer messages (20,534, on 2026-12-21) as a first message,
+as the answer to "¿En qué ciudad...?" and as the answer to "¿ciudad o pueblo?": what changed was a town where the province, its
+capital, part of the town's name or nothing had been read ("Málaga Mijas", "Almería, vicar", "Cádiz Chiclana de la frontera" -
+"Frontera" before). A part we know before an "en" we don't ("en Elviria, Marbella") still loses the unknown one, now with a dash too.
+Checked by `tests/place_answer_check.py`.
+
+## Answers it can't read, photos it can't see (2026-12-21)
+
+The same day, with the AI out of reach (its key had expired), the client sent three more chats:
+
+- a rug: "Malaga / 230x 160 lana", then "Ciudad / No / No" to "¿Usted se encuentra en la ciudad o en algún pueblo? / ¿Tiene algún
+  tipo de mancha de algún producto a tener en cuenta? / ¿U orín de perro o gato?" - "De acuerdo.", and the request never went to
+  staff: the reply was read as where they are, the two noes as nothing;
+- another: "Orina y caca de perro" to the stains and urine - "De acuerdo." again. *"si nos dice las medidas de la alfombra y el
+  material ya debería de decir: en breve le daremos su presupuesto, no ha contestado nada, solo ha dicho de acuerdo"*;
+- three photos of a sofa, then "¿Cuántas plazas tiene el sofá y tiene chaise longue?": *"el cliente ya había mandado la foto"*. The
+  photos couldn't be read, so the bot asked what they show. (On staff's phone that question appeared after their information and
+  their price; its time, 6:26, is before theirs, 6:33 and 6:34: it had been sent first.)
+
+| They write | Now |
+|---|---|
+| "Ciudad / No / No", "No / Sí" - a line for each question | each line answers its own question: in the city, no stains, no urine; no stains, urine |
+| "Pis de gato", "Manchas de vino", "No tiene manchas, solo pis del gato" | a yes to what it names, where nothing denies it ("solo pis del gato" was a no) |
+| "Orina y caca de perro", "Pis de perro y barro" | the urine; the stains go to staff as they are: "sin respuesta clara del cliente - ver el chat" on the card, and "En breve le daremos su presupuesto personalizado." |
+| "La tengo en el salón", "En la ciudad" alone | "De acuerdo.", as before: they've answered none of it, and may well go on |
+| three photos the AI can't read (the AI out of reach, or a video) | not asked what they show (seats, chaise longue...): the quote follows, "ver en las fotos" on the card |
+
+A reply is read line by line only when it has a short line for each question we asked, and each line answers its own
+(`intake._line_by_line`): "Buenas tardes / Sí, sin problema" doesn't. A yes/no is a yes when the reply names what it's about in a part
+that doesn't deny it (`intake._names_it`); as with a "sí" before, "perro" and "gato" name the urine. Part of what we've just asked
+answered, and the rest of it left in words the bot can't read, is the last thing it would wait for: the request goes to staff as it
+is (`main._answered_unread`) - not when it's "Luego le digo", the photo on its way, a question or the price. What a photo shows
+(`services.json` "from_photo") isn't asked while there's one the AI hasn't read, nor once there's one it read (next section). With
+the AI, the replies are read by it; these are the rules for when it can't be asked.
+
+Read with the local rules, before and after, on the older number's real customer messages (20,534, on 2026-12-21) as if each answered
+the stains and urine questions: 228 readings changed - a stain or urine where the message names one ("de pis", "son manchas de
+orina", "No tiene manchas, solo pis del gato"); some only say they have pets ("tengo gatos") and are taken as urine. Sent right after
+"Una alfombra en Sevilla": 124 now give a town of Sevilla ("en Camas", "Pilas, Sevilla", "Paradas"); a surname that is also the
+name of a town there can be taken for it. Checked by `tests/unread_answer_check.py`; `tests/reminder_check.py` and
+`tests/two_numbers_check.py` now leave something else to ask after a photo (whether two sofas are alike; where they are).
+
+## Seen in the photo, not asked (2026-12-21)
+
+Another screenshot that day, of the new number: "¿Qué desea lavar? / ¿En qué ciudad se encuentra?" - "Un sofá que está lleno de
+pelos de perro / En Rojales (Alicante)" - the photo question - the photo of a red sofa - "¡Gracias! / ¿Cuántas plazas tiene el sofá y
+tiene chaise longue?". The customer answered "2,10" (its length, it seems) and was asked "¿Tiene chaise longue?". The client:
+*"si ya ha mandado la foto, no debe de preguntar cuántas plazas tiene y si tiene chaise longue, ya se ve en la foto"* - as on 12
+November ("cuando te manda la foto, ya no es necesario preguntar cuántas plazas tiene").
+
+The AI was out of reach, so the section above already stops that question. But a photo the AI did read and couldn't tell the seats
+or the chaise longue from (cut off, say) still got them asked: the row of 12 December where "Se ve entero en la que os envié" was the
+customer's answer. Now:
+
+| They've sent | Now |
+|---|---|
+| a photo of the item the AI read, all of it seen | as before: what it shows is on the card, nothing asked |
+| one it read that doesn't show the seats or the chaise longue | not asked: the quote follows, and the card says what to look at: "sofá: número de plazas, tiene chaise longue - ver en las fotos" |
+| one it hasn't read (the AI out of reach, a video) | the same (section above) |
+| photos it read that show something else ("Parece que nos ha enviado una foto de una alfombra...") | the item's photo is asked for once; if what comes still doesn't show it, what it needs is asked in words |
+| no photo ("No tengo foto") | the client's list, as before |
+
+That's every detail `services.json` marks "from_photo" and asks for: a sofa's seats and chaise longue, how many armchairs, chairs or
+mattresses, an office carpet's colour, the solar panels and their access (`intake.in_photo`).
+
+"2,10" had been read as two seats: a count was the first number in the reply, a measurement's too. Now a count is never read from a
+measurement - a decimal ("2,10", "1.60"), a number with its unit ("210 cm", "2 metros"), one side ("uno 80 de largo") or a size
+("160x230") (`services.clean_value`, `sizes.lengths_out`); given for a count we asked, it's noted for staff ("número de plazas: 2,10
+(sin concretar)") and not asked again. A dot between digits no longer ends a sentence ("2.10" had been "2" and "10").
+
+Read with the local rules, before and after, on the older number's real customer messages (22,377, on 2026-12-21) as answers to
+"¿Cuántas plazas tiene el sofá...?": 685 readings changed, nearly all a measurement that had been a count ("1,80", "2 metros", "de 2,5
+de largo") and is now a note for staff. Messages with several numbers in them (sizes, hours, addresses) were read wrong before and
+still are, a few with another of their numbers (a postal code where a length was). Checked by `tests/seen_in_photo_check.py`;
+`tests/photo_feedback_check.py` (the cut-off sofa: no longer asked) and `tests/reminder_check.py` were changed to match.
 
 ## Known limits of this version
 

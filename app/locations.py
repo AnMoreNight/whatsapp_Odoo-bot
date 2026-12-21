@@ -7,7 +7,7 @@ import re
 import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, NamedTuple, Optional
 
 _CONFIG = Path(__file__).resolve().parent.parent / "config"
 
@@ -152,6 +152,38 @@ def _pick(entries: List[dict], hint: Optional[str]) -> Optional[dict]:
         by_province = {p: e for p, e in by_province.items()
                        if p in _ZONE_BY_PROVINCE and not _ZONE_BY_PROVINCE[p].get("no_service")} or by_province
     return next(iter(by_province.values())) if len(by_province) == 1 else None
+
+
+class Named(NamedTuple):
+    """A place a message names: where its words are in it, the municipality they name (None for a province with no town of its
+    name, or a name in several provinces) and the province, when they're a province's own name ("Sevilla", "Asturias")."""
+    start: int
+    end: int
+    town: Optional[dict]
+    province: Optional[str]
+
+
+_LONGEST_NAME = max(len(key.split()) for key in _MUNICIPALITIES)
+
+
+def places_named(text: str) -> List[Named]:
+    """Every place `text` names in so many words, wherever it is: at each word, the longest name that starts there - "Alhaurín de
+    la Torre", not the "la Torre" in it. Exact names only, as find_municipality."""
+    words = list(re.finditer(r"[^\W\d_]+", text))
+    found, i = [], 0
+    while i < len(words):
+        for n in range(min(_LONGEST_NAME, len(words) - i), 0, -1):
+            key = " ".join(_plain(word.group()) for word in words[i:i + n])
+            entries, province = _MUNICIPALITIES.get(key), _PROVINCE_BY_PLAIN.get(key)
+            if entries or province:
+                town = _pick(entries, province) if entries else None
+                if town or province:
+                    found.append(Named(words[i].start(), words[i + n - 1].end(), town, province))
+                i += n
+                break
+        else:
+            i += 1
+    return found
 
 
 # each zone's main cities, as locations.json names them - checked at startup

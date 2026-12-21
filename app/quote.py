@@ -24,11 +24,11 @@ STATUSES = (
 )
 
 
-def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
+def build(conversation: Conversation, unanswered: tuple = (), unclear: tuple = ()) -> dict:
     """The request record for the conversation's completed intake - from here on
     the price is staff's (the bot still answers the customer's other questions).
     `unanswered`: (item, detail) still missing that the customer didn't answer when asked
-    twice - the request goes to staff with them noted."""
+    twice - the request goes to staff with them noted; `unclear`: what they answered in words the bot couldn't read."""
     location = locations.resolve(conversation.city, conversation.postal_code, conversation.province_hint)
     estimate = pricing.estimate(conversation, location.zone, location.adjustment)
 
@@ -69,6 +69,9 @@ def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
             review.append(f"{service.label}: son {'varios' if service.masculine else 'varias'}, no ha dicho {'cuántos' if service.masculine else 'cuántas'}")
         if not block.sent and intake.went_without_photo(conversation, block):  # a rug whose material they've told
             review.append(f"{service.label}: sin foto - no la ha enviado")
+        unseen = intake.seen_in_photo(conversation, block)
+        if unseen:  # what their photos show that the AI couldn't tell, or hasn't read (a video, the AI out of reach): not asked
+            review.append(f"{service.label}: {', '.join(unseen)} - ver en las fotos")
         shortfall = intake.photo_shortfall(conversation, block) if not block.sent else None
         if shortfall:  # asked again and still not as asked, or they can't send more: "las fotos muestran 1 de 2"
             review.append(f"{service.label}: {shortfall}")
@@ -85,6 +88,8 @@ def build(conversation: Conversation, unanswered: tuple = ()) -> dict:
     review.extend(_photo_disagreements(conversation))
     if unanswered:  # asked twice, never answered: the request came without it
         review.append(_UNANSWERED + ", ".join(f"{item} - {what}" if item else what for item, what in unanswered))
+    if unclear:  # they answered it, in words the bot couldn't read
+        review.append(_UNCLEAR + ", ".join(f"{item} - {what}" if item else what for item, what in unclear))
 
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     return {
@@ -136,6 +141,7 @@ def place_given(request: dict, conversation: Conversation) -> None:
 
 CHAT_ORIGIN = "chat"
 _UNANSWERED = "sin respuesta del cliente: "
+_UNCLEAR = "sin respuesta clara del cliente - ver el chat: "
 
 
 def from_chat(conversation: Conversation, text: str, seen: Optional[dict] = None) -> dict:
@@ -240,7 +246,8 @@ def told_more(previous: dict, conversation: Conversation) -> dict:
     """The request staff have, with what the customer has told of it since ("Es de 4 plazas", "En Mijas"): its items, the price
     suggested and what's to check are worked out again; its photos, its price and what was said of the date stay."""
     missing = intake.unanswered_details(conversation) if any(line.startswith(_UNANSWERED) for line in previous["human_review"]) else ()
-    return amend(previous, {**build(conversation, tuple(missing)), "photos": 0, "photo_readings": [], "files": []})
+    unclear = intake.unanswered_details(conversation) if any(line.startswith(_UNCLEAR) for line in previous["human_review"]) else ()
+    return amend(previous, {**build(conversation, tuple(missing), tuple(unclear)), "photos": 0, "photo_readings": [], "files": []})
 
 
 def add_file(request: dict, name: str) -> None:
