@@ -43,7 +43,9 @@ _SIDES = (rf"{_SIDED}{_AND}(?:{_SIDED}|{_SIDE_FIRST})|{_SIDE_FIRST}{_AND}(?:{_SI
 _SLASHED = (r"(?<![/-])(?:\d[.,]\d{1,2}\s*/\s*\d[.,]\d{1,2}|\d,\d{1,2}\s*-\s*\d,\d{1,2}|\d{3}\s*[/-]\s*\d{2,3}|"
             rf"\d\s*/\s*\d(?=\s*{_UNIT}))(?![\d/-])(?:\s*{_UNIT})?")
 
-SIZE_RE = re.compile(rf"(?<![\d.,])(?:{'|'.join((_AREA, _ROUND, _BY, _SIDES, _SLASHED))})")
+# not inside another number - "1.2x3" isn't "2x3" - but after a comma that ends a word it is: "Mide,2x3"
+_STARTS = r"(?<!\d)(?<!\d[.,])"
+SIZE_RE = re.compile(rf"{_STARTS}(?:{'|'.join((_AREA, _ROUND, _BY, _SIDES, _SLASHED))})")
 _AREA_RE, _ROUND_RE = re.compile(_AREA), re.compile(_ROUND)
 _LENGTH_RE = re.compile(rf"(?P<number>{_NUMBER})(?P<half>{_HALF})(?:\s*(?P<unit>{_UNIT}))?(?P<too>{_HALF})|\bmetro\s+y\s+medio\b")
 
@@ -53,9 +55,9 @@ def without(text: str) -> str:
     return SIZE_RE.sub(" ", plain(text))
 
 
-# one length on its own: one side ("uno 80 de largo", "Largo: 300"), a decimal ("2,10", "1.60") or a number with its unit
-# ("210 cm", "dos metros y medio")
-_ONE_LENGTH_RE = re.compile(rf"(?<![\d.,])(?:{_SIDED}|{_SIDE_FIRST}|\d{{1,4}}[.,]\d{{1,3}}(?![\d.,])(?:\s*{_UNIT})?"
+# one length on its own: one side ("uno 80 de largo", "Largo: 300"), a decimal ("2,10", "1.60", "2'10") or a number with its unit
+# ("210 cm", "dos metros y medio") - a decimal ends where no digit follows: "2,10, beige" is 2,10 and a comma
+_ONE_LENGTH_RE = re.compile(rf"{_STARTS}(?:{_SIDED}|{_SIDE_FIRST}|\d{{1,4}}[.,']\d{{1,3}}(?!\d|[.,']\d)(?:\s*{_UNIT})?"
                             rf"|{_NUMBER}{_HALF}\s*{_UNIT}{_HALF})|\bmetro\s+y\s+medio\b")
 
 

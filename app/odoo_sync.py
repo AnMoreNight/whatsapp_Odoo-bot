@@ -277,8 +277,13 @@ def _made_by(channel: Optional[Channel]) -> str:
 
 
 def _lives(request: dict) -> dict:
+    """The contact's city and postal code - a town our files don't have with the province they said it's in ("Ciudad Quesada,
+    Alicante"): read again (returning._place), it's there, not a town of that name elsewhere (Quesada, in Jaén)."""
     location = request["location"]
-    return {"city": location.get("municipality") or location.get("city"), "zip_code": location.get("postal_code")}
+    city = location.get("municipality") or location.get("city")
+    if location.get("source") == "province_said" and location.get("municipality") and location.get("province"):
+        city = f"{location['municipality']}, {location['province']}"
+    return {"city": city, "zip_code": location.get("postal_code")}
 
 
 async def _partner(request: dict, job: dict) -> int:

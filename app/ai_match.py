@@ -21,7 +21,7 @@ from typing import Dict, List, Optional, Tuple
 
 from openai import AsyncOpenAI
 
-from app import services
+from app import alerts, services
 from app.config import settings
 
 logger = logging.getLogger("faq-bot")
@@ -82,6 +82,18 @@ def is_configured() -> bool:
     return _client is not None
 
 
+def unavailable(what: str, exc: Exception) -> "Unavailable":
+    """OpenAI couldn't be asked: logged - and, no credit or an expired key, an alert for the panel and staff (app/alerts.py)."""
+    logger.error("%s: %s", what, exc)
+    said = str(exc)
+    status = getattr(exc, "status_code", None)
+    if status == 429 and "quota" in said:
+        alerts.report("ai", "La IA (OpenAI) no tiene saldo: el bot sigue con sus reglas, que entienden menos", said)
+    elif status in (401, 403):
+        alerts.report("ai", "La clave de la IA (OpenAI) ha caducado o no vale: el bot sigue con sus reglas, que entienden menos", said)
+    return Unavailable(said)
+
+
 class Unavailable(Exception):
     """The AI couldn't be asked - no credit left, network down, a timeout. Not the same
     as it finding nothing: the caller does what it would do without the AI."""
@@ -139,8 +151,7 @@ async def ai_select_entry_id(
         parsed = json.loads(response.choices[0].message.content)
         picked = parsed.get("id")
     except Exception as exc:  # noqa: BLE001 - any failure is Unavailable, never a crash of the webhook
-        logger.error("OpenAI FAQ matching failed, using the local match instead: %s", exc)
-        raise Unavailable(str(exc)) from exc
+        raise unavailable("OpenAI FAQ matching failed, using the local match instead", exc) from exc
 
     if not picked:
         return None
@@ -261,7 +272,7 @@ async def ai_extract(user_text: str, known: str, asked: str) -> Optional[Dict]:
         )
         parsed = json.loads(response.choices[0].message.content)
     except Exception as exc:  # noqa: BLE001 - any failure falls back to the local rules
-        logger.error("OpenAI extraction failed, using local rules instead: %s", exc)
+        unavailable("OpenAI extraction failed, using local rules instead", exc)
         return None
     if not isinstance(parsed, dict):
         return None
@@ -327,7 +338,7 @@ async def ai_read_photo(image: bytes, mime_type: str, caption: str = "", wanted:
         )
         parsed = json.loads(response.choices[0].message.content)
     except Exception as exc:  # noqa: BLE001 - a photo that can't be read just counts as received
-        logger.error("OpenAI photo reading failed, the photo just counts as received: %s", exc)
+        unavailable("OpenAI photo reading failed, the photo just counts as received", exc)
         return None
     if not isinstance(parsed, dict):
         return None
@@ -389,8 +400,7 @@ async def ai_read_staff_price(text: str, items: str, earlier: Optional[str] = No
         )
         parsed = json.loads(response.choices[0].message.content)
     except Exception as exc:  # noqa: BLE001 - the local rules read it instead
-        logger.error("OpenAI price reading failed, using local rules instead: %s", exc)
-        raise Unavailable(str(exc)) from exc
+        raise unavailable("OpenAI price reading failed, using local rules instead", exc) from exc
     if not isinstance(parsed, dict):
         return None
     logger.info("OpenAI read staff's message %r as %s", text[:200], json.dumps(parsed, ensure_ascii=False))
@@ -433,8 +443,7 @@ async def ai_read_follow_up(text: str, situation: str) -> Optional[Dict]:
         )
         parsed = json.loads(response.choices[0].message.content)
     except Exception as exc:  # noqa: BLE001 - the local rules read it instead
-        logger.error("OpenAI reading of the customer's follow-up failed, using local rules instead: %s", exc)
-        raise Unavailable(str(exc)) from exc
+        raise unavailable("OpenAI reading of the customer's follow-up failed, using local rules instead", exc) from exc
     if not isinstance(parsed, dict):
         return None
     logger.info("OpenAI read the follow-up %r as %s", text[:200], json.dumps(parsed, ensure_ascii=False))
@@ -455,8 +464,7 @@ async def _ask(system: str, user: str, what: str) -> Dict:
         )
         parsed = json.loads(response.choices[0].message.content)
     except Exception as exc:  # noqa: BLE001 - the local rules read it instead
-        logger.error("OpenAI reading of %s failed, using local rules instead: %s", what, exc)
-        raise Unavailable(str(exc)) from exc
+        raise unavailable(f"OpenAI reading of {what} failed, using local rules instead", exc) from exc
     if not isinstance(parsed, dict):
         raise Unavailable("not a JSON object")
     return parsed
@@ -507,4 +515,31 @@ async def ai_extract_chat(transcript: str) -> Optional[Dict]:
     except Unavailable:
         return None
     logger.info("OpenAI read an earlier chat as %s", json.dumps(parsed, ensure_ascii=False))
+    return parsed
+
+
+_VISIT_PROMPT = """Lees el WhatsApp de una empresa de limpieza de España (sofás, sillones, sillas, colchones, alfombras, moquetas, placas solares, fin de obra, chinches). Te damos la conversación con un cliente, la más reciente al final; cada línea lleva el día y la hora en que se escribió. "Nosotros" es una persona de la empresa y "Bot" el asistente automático. Nunca escribes a nadie: solo dices si en la conversación queda acordada una cita con el cliente, y para qué día y hora, para recordársela el día antes.
+
+Responde SOLO en JSON: {"cita": "acordada" | "anulada" | "ninguna", "fecha": "AAAA-MM-DD" o null, "hora": "HH:MM" | "por la mañana" | "por la tarde" | "a mediodía" | "a primera hora" | null, "dicho": string o null}
+
+- La cita es que vayamos (o mandemos a los chicos, al técnico) un día a su casa (o a donde nos diga) a hacer el trabajo, a verlo, o a recoger o devolver lo que limpiamos. No es una cita: llamarle por teléfono, mandarle el presupuesto, el precio, fotos o la factura, para cuándo lo necesita o lo quiere listo o de vuelta, que es un plazo y no el día en que vamos ("¿Para cuándo lo necesitaría?" - "Para el viernes"; "¿Para cuándo quiere que se lo devolvamos?" - "El lunes"; en cambio "¿Para cuándo quiere la cita?" pregunta el día de ir, y si después del plazo proponemos un día y dice que sí, es una cita: "Para el jueves" - "Jueves a las 17.00" - "Ok"), cuánto tardan la entrega, el trabajo o el secado ("La entrega es de 7 a 10 días", "Secado: 4-6h"), ni que miraremos la agenda o le diremos algo más tarde ("Mañana miro la agenda y le digo"). El día en que pasamos a recoger o a devolver sí es una cita, aunque el mismo mensaje diga cuánto tarda la entrega o el secado.
+- acordada: los dos han quedado en un día. Uno lo propone o lo pide ("¿Le viene bien el jueves a las 10?", "¿Podríais venir el lunes?", "Podemos pasar el lunes", "Se puede recoger el lunes", "El viernes se podría recoger por la mañana") y el otro dice que sí ("Ok", "Vale", "Perfecto", "Sí, me viene bien"; aunque a la vez pregunte otra cosa que no sea el precio: "Sí, perfecto. ¿Tengo que quitar los cojines?", "Vale. ¿Cuánto tardan más o menos?"; aunque nombre otra fecha como algo suyo: "Perfecto, que en Navidad viene la familia"; aunque diga un horario suyo que no cambia la hora: "Vale, salgo de casa a las 12" a una cita a las 10), o nosotros la damos por hecha, confirmándola o diciendo en futuro lo que haremos ("Le confirmo la cita para el martes a las 10", "Agendado para el viernes", "Le esperamos el jueves", "Nos vemos mañana a las 9", "Pasaremos el jueves a las 10 a recogerla"). Si quedaron el día y la hora se dijo después, o quedó por decir, también es acordada.
+- Mientras el otro no ha dicho que sí, no hay cita nueva: si antes había una acordada, sigue esa; si no, ninguna. No es un sí preguntar el precio antes de decidir ("Vale, ¿y cuánto sería?", "Gracias. ¿Qué precio tendría?"), ni pedir otro momento sin decir el día, aunque empiece por sí ("Sí, pero la semana que viene", "Ok, pero en enero", "Vale, pero pasado Navidad", "Sí, aunque pasado Reyes sería mejor": "pasado" una fiesta es después de ella).
+- Si el otro contesta con otro día u otra hora, o pide cambiarla ("Mejor a las 11", "Vale, pero mejor el martes", "A las 10 no puedo, a las 11 estoy libre", "Sí, pero no estoy en casa hasta las 12", "El jueves no puedo, ¿y el lunes?", "Les espero el jueves a las 9:30", "¿Podría ser un poco antes?"), eso es una propuesta nueva, y queda acordada cuando el que propuso primero dice que sí a ella ("Vale", "Sí, sin problema", "Vale, pues a las 12"): con el día de la primera si solo cambió la hora; si cambió el día y no dijeron hora, hora null. Si lo que pide no tiene día ("Perfecto. Pasado Reyes, si puede ser"), el sí a ello no deja cita hasta que digan el día. Lo mismo si después de una cita acordada se cambia el día o la hora.
+- anulada: había una cita acordada, o la que te decimos que tenemos apuntada, y después uno dice que no se hace o que ese día ya no puede, sin acordar otro ("Al final lo dejamos", "Cancele la cita, por favor", "El lunes al final no puedo, ya le diré otro día"). Pedir adelantarla o cambiarla sin decir que ese día no puede ("¿Se podría adelantar la limpieza?") no la anula: mientras no acuerden otra, sigue la que había, y es acordada.
+- ninguna: no hay ninguna cita acordada.
+- fecha: el día de la cita acordada. "Mañana", "el jueves", "el día 30" se cuentan desde el día en que se escribió el mensaje que lo dice: míralo en el calendario. Un día de la semana sin más ("el viernes") es el primero que viene después de ese día, también al adelantar o retrasar una cita.
+- hora: la acordada, en 24 horas ("a las 5 de la tarde" o "a las 5" son "17:00": una limpieza de la 1 a las 7 es por la tarde, salvo que digan "de la mañana"); si dan una franja ("de 9 a 13,30", "entre las 10 y las 12"), la hora en que empieza; "a la misma hora" es la de la cita que había; si solo quedaron una parte del día, esa; si ninguna, null. Las medidas ("2,10 de largo", "135 x 190") y lo que tarda algo ("unas 4h") no son horas.
+- dicho: las palabras del mensaje con el que quedó acordada o anulada, tal cual (20 como mucho); si no, null."""
+
+
+async def ai_read_visit(transcript: str, today: str, calendar: str, noted: str = "") -> Dict:
+    """The visit the chat has agreed: {"cita", "fecha", "hora", "dicho"} - validated by app/visits.py. `noted`: the visit to come that
+    we have, in words. Raises Unavailable when the AI can't be asked."""
+    parsed = await _ask(_VISIT_PROMPT, f"Hoy es {today}.\nCalendario:\n{calendar}\n"
+                        + (f"Cita que tenemos apuntada: {noted}. Sigue acordada hasta que después de apuntarla se anule, o se acuerde otro día u "
+                           "otra hora como se dice arriba (nosotros lo damos por hecho, o uno lo pide y el otro dice que sí): pedir un "
+                           "cambio no lo acuerda.\n" if noted else "No tenemos ninguna cita apuntada.\n")
+                        + f"Conversación:\n{transcript}", "the visit agreed in a chat")
+    logger.info("OpenAI read the visit agreed in a chat as %s", json.dumps(parsed, ensure_ascii=False))
     return parsed

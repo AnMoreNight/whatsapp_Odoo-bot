@@ -199,7 +199,9 @@
       "The town said with its province (2026-12-21, about a chat of the new number: 'Sevilla', '¿Usted se encuentra en la ciudad o en algún pueblo?', 'Tomares- pueblo de Sevilla', '¿En qué pueblo se encuentra?'): \"Aquí falla. El cliente dice tomares pueblo de Sevilla y el pregunta por el pueblo\" - every town the message names counts, wherever it is, the one that says best where they are winning (app/intake.py _towns_named, _named_town; app/locations.py places_named).",
       "Answers the bot couldn't read (2026-12-21, about two chats of rugs with the AI out of reach - 'Malaga / 230x 160 lana', then 'Ciudad / No / No' to the town, stains and urine questions; 'Orina y caca de perro' to the stains and urine - both answered 'De acuerdo.'): \"En el caso de arriba, si nos dice las medidas de la alfombra y el material ya debería de decir: en breve le daremos su presupuesto, no ha contestado nada, solo ha dicho de acuerdo. En esta conversación de abajo igual, no indico que le dabamos presupuesto\" - a line for each question answers its own, a yes/no answered by naming it is a yes, and part of what was asked answered with the rest unread goes to staff as it is; a town sent in the same burst as its province ('Una alfombra de salón en sevilla' + 'Sanlúcar la mayor') counts (app/intake.py _line_by_line, _names_it, _read_words; app/main.py _answered_unread).",
       "What the photos show isn't asked (2026-12-21, about a chat of the new number: three photos of a sofa the AI couldn't read, then '¿Cuántas plazas tiene el sofá y tiene chaise longue?', shown on staff's phone after their information and price though sent before them): \"aqui tambien ha fallado, yo habia dicho ya el precio, y luego el pregunto por las plazas del sofa\" / \"el cliente ya habia mandado la foto\" / \"mando la foto, mando la informacion general, le dije precio, y luego pregunto por las plazas del sofa\" - not asked while there's a photo the AI hasn't read; staff see it in the photos (app/intake.py in_photo, seen_in_photo).",
-      "Seen in the photo, not asked (2026-12-21, about a chat of the new number: 'Un sofá que está lleno de pelos de perro / En Rojales (Alicante)', the photo of the sofa, then '¡Gracias! / ¿Cuántas plazas tiene el sofá y tiene chaise longue?'; the customer answered '2,10', read as two seats): \"si ya ha mandado la foto, no debe de preguntar cuantas plazas tiene y si tiene chaselong, ya se ve en la foto\" - what a photo shows isn't asked once there's a photo of the item, read by the AI or not; what the AI couldn't tell, staff see in it; a count is never read from a measurement (app/intake.py in_photo; app/services.py clean_value; app/sizes.py lengths_out)."
+      "Seen in the photo, not asked (2026-12-21, about a chat of the new number: 'Un sofá que está lleno de pelos de perro / En Rojales (Alicante)', the photo of the sofa, then '¡Gracias! / ¿Cuántas plazas tiene el sofá y tiene chaise longue?'; the customer answered '2,10', read as two seats): \"si ya ha mandado la foto, no debe de preguntar cuantas plazas tiene y si tiene chaselong, ya se ve en la foto\" - what a photo shows isn't asked once there's a photo of the item, read by the AI or not; what the AI couldn't tell, staff see in it; a count is never read from a measurement (app/intake.py in_photo; app/services.py clean_value; app/sizes.py lengths_out).",
+      "A mattress and no photo of it (2026-12-22): \"Cuando el cliente te diga: (para el caso de colchones) En este momento no tengo foto pero quiero un presupuesto aproximado. Debe contestar: - Para darle un presupuesto aproximado nos indica por favor: - Tamaño del colchón - Nivel de suciedad (que tipo de manchas tiene (sudor, orina)) - Tiene suciedad por ambos lados? Con dicha información le daremos un presupuesto aproximado\" - services.json mattress 'without_photo'. A sofa and a mattress without photos get one list, each item's lines under its own heading ('Del sofá:', 'Del colchón:').",
+      "The next day's reminder, reworded (2026-12-22): \"Los clientes que entran por wathsap solicitan información pero no llegan a contestar (no mandan toda la información) - Al día siguiente mandarle un recordatorio: Buenos días!, quedamos a la espera de la información solicitada para poder remitirle un presupuesto aproximado.\" - app/intake.py WAITING_INFO, after 'Buenos días,' or 'Buenas tardes,' (app/reminder.py)."
     ],
     "_waiting_photo_note": "Originally '¡Perfecto! Quedamos a la espera de la foto...' - the client later asked to drop 'perfecto' (rule below).",
     "process_info": {
@@ -265,6 +267,36 @@
     "Whether the client agrees that customers' photos are sent to OpenAI to be read for the quote (GDPR). PHOTO_ANALYSIS=false turns it off.",
     "The dirt-level surcharges (suciedad media / alta): photos give the dirt level; until they're priced, the card shows the sheet's price plus 'suciedad alta (sin precio en la tabla)' for staff to add.",
     "Which phone(s) get the WhatsApp notice that a request is waiting for staff (STAFF_NOTIFY_NUMBERS - a staff member's own WhatsApp, not the business number). The 'solicitud_presupuesto_2' template (Utility, Spanish) is approved and set as STAFF_NOTIFY_TEMPLATE, so the notice arrives at any time (README: Staff are told). The photo templates solicitud_presupuesto_3 and foto_solicitud_presupuesto were submitted on 2026-11-15, waiting for Meta's approval - until then the notice goes without photos.",
-    "Some FAQ answers in faq_data/ use 'tú' ('te lo confirmamos', 'Si te encuentras...', 'Déjame tu teléfono y nombre' - odd on WhatsApp, where we already have the number) while everything else the bot writes uses 'usted'. Confirm which the client wants."
-  ]
+    "Some FAQ answers in faq_data/ use 'tú' ('te lo confirmamos', 'Si te encuentras...', 'Déjame tu teléfono y nombre' - odd on WhatsApp, where we already have the number) while everything else the bot writes uses 'usted'. Confirm which the client wants.",
+    "The texts of the reminder the day before a visit and of the yearly message (\"tengo que darte el mensaje a mandar\"), and of how to prepare the home for a bedbug treatment (\"PENDIENTE POR MI PARTE PASARTE EL TEXTO\"): each is off until its text is set in the admin panel (Recordatorios).",
+    "Templates for what goes outside WhatsApp's 24 hours: 'seguimiento_presupuesto' (the 3-day follow-up) and 'aviso_bot' (alerts to staff), on each number - sent to Meta from the admin panel ('Enviar a Meta'). Until approved, the follow-up only reaches those who wrote within the last 24 hours, and alerts reach staff only in the panel or if they wrote to the number that day.",
+    "ADMIN_PASSWORD for the admin panel, in the server's .env (a long one: the panel is on the bot's public address)."
+  ],
+  "automations": {
+    "_note": "The messages the bot sends on its own (2026-12-22). Implemented in app/followups.py (and app/reminder.py for the next day's); each one switched on or off, with its days, hour and text, in the admin panel (Recordatorios).",
+    "next_day": "Los clientes que entran por wathsap solicitan información pero no llegan a contestar (no mandan toda la información) - Al día siguiente mandarle un recordatorio: Buenos días!, quedamos a la espera de la información solicitada para poder remitirle un presupuesto aproximado.",
+    "three_day": "Los clientes que se le manda presupuesto pero no te contestan si si lo quieren o si no lo quieren - A los tres días mandarle un mensaje recordatorio - Buenos días!, le mandamos su presupuesto hace X días, nos gustaría saber si llegaron a tomar alguna decisión. Para cualquier duda nos indica y lo conversamos, gracias!",
+    "visit": "Los clientes que ya se han cerrado con fecha - Mandarle un recordatorio el día de antes de su limpieza (tengo que darte el mensaje a mandar)",
+    "yearly": "Los clientes que ya se le ha realizado servicio - Un mensaje al año para ver si necesita algún tipo de servicio mas (tengo que darte el mensaje a mandar)",
+    "bedbug_prep": "Cuando sea un cliente de chinches, y ya nosotros hemos dado el precio, te voy a pasar un texto para que los clientes sepan como deben de preparar el domicilio antes de que vayamos al tratamiento - PENDIENTE POR MI PARTE PASARTE EL TEXTO"
+  },
+  "admin_panel": {
+    "_note": "The functions the client chose for the admin panel (2026-12-22), as they wrote them. Implemented in app/panel.py (/admin).",
+    "title": "Panel de administrador para poder modificar nosotros ciertas cosas en el bot",
+    "functions": [
+      "1, Textos generales que reciben los clientes (Lavado Premium, tratamiento de chinches), con sus enlaces, y el correo para los CV.",
+      "2, Frases del bot: saludo, preguntas y despedida.",
+      "3, Respuestas a las preguntas frecuentes (ahora hay 372): cambiar, añadir o quitar.",
+      "4, Avisos temporales con fecha de inicio y de fin, por ejemplo \"Cerramos del 24 al 26 de diciembre\".",
+      "Recordatorios - 5, Activar o desactivar cada uno: el del día siguiente, el de la cita, el de los 3 días y el anual.",
+      "6, Elegir cuántos días antes o después se manda, a qué hora y con qué texto.",
+      "7, Ver los próximos envíos y anular el de un cliente concreto.",
+      "Precios y zonas - 8, Tabla de precios por zona y servicio, a mano o subiendo un Excel.",
+      "9, Recargos y descuentos: tapicería blanca, mucha suciedad, orina de mascota, varias sillas, distancia.",
+      "10, Zonas donde se da servicio y donde no.",
+      "Clientes y presupuestos - 11, Parar o reactivar el bot con un cliente concreto, sin escribir /bot en el chat (el cliente lo ve). También cuánto tiempo calla cuando escribe el personal, que ahora es 1 hora.",
+      "Control - 12, Estadísticas: cuántos clientes escriben, de qué ciudad y servicio, y cuántos presupuestos se aceptan, se rechazan o quedan sin respuesta.",
+      "13, Aviso si algo falla: un número desconectado o la IA sin saldo."
+    ]
+  }
 }

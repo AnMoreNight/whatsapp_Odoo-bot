@@ -77,15 +77,15 @@ def staff_wrote_recently(conversation: Conversation) -> bool:
     return time.time() - ((conversation.staff_last or {}).get("at") or 0) < _STAFF_SAID_SECONDS
 
 
-def note_staff_message(conversation: Conversation, echo: dict) -> None:
+def note_staff_message(conversation: Conversation, echo: dict, at: Optional[float] = None) -> None:
     """Keep the last thing staff sent the customer by hand (a copy of it reaches the bot) - what
-    a customer coming back days later ("Vale, adelante") may be answering."""
+    a customer coming back days later ("Vale, adelante") may be answering. `at`: when they sent it."""
     kind = echo.get("type") or "text"
     text = (echo.get(kind) or {}).get("body" if kind == "text" else "caption") or ""  # "Le paso el presupuesto" with a PDF
     text = text.strip()
     if kind == "text" and not text:
         return
-    conversation.staff_last = {"text": text[:500], "type": kind, "at": time.time()}
+    conversation.staff_last = {"text": text[:500], "type": kind, "at": time.time() if at is None else at}
 
 
 def situation(conversation: Conversation) -> str:
@@ -199,10 +199,14 @@ def _place(row: dict) -> Optional[dict]:
         and isinstance(state[1], str) else None
     if not (city or zip_code):
         return None
-    location = locations.resolve(city, zip_code, province)
+    location = locations.resolve(city, zip_code, province=province)  # their town in that province: "Priego" of Córdoba isn't Cuenca's
     if location.source == "unresolved" or not location.province:
         return None
     street = ", ".join(filter(None, [_text(row.get("street")), _text(row.get("street2"))])) or None
+    # as read again later in the chat, the same place: a town we don't know with its province - "Priego, Córdoba", as a customer
+    # who writes it is kept (not Priego, in Cuenca) -, a town we know as our files name it
+    named = f"{location.municipality}, {location.province}" if location.source == "province_said" and location.municipality \
+        else location.municipality or city
     # the city in a contact is the town itself: "Málaga" there is the city, not its province
-    return {"city": location.municipality or city, "postal_code": zip_code, "province_hint": location.province,
+    return {"city": named, "postal_code": zip_code, "province_hint": location.province,
             "in_main_city": True if city and locations.canonical_province(city) else None, "address": street}

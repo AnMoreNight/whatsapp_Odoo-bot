@@ -7,7 +7,7 @@ import logging
 import sqlite3
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 
 from app.config import settings
 
@@ -15,6 +15,7 @@ logger = logging.getLogger("faq-bot")
 
 _SEEN_RETENTION_SECONDS = 30 * 24 * 3600
 _CHAT_RETENTION_SECONDS = 400 * 24 * 3600  # customers come back months later (app/history.py)
+_STATS_RETENTION_SECONDS = 400 * 24 * 3600  # the panel's statistics show 12 months
 
 _path = Path(settings.database_path)
 _path.parent.mkdir(parents=True, exist_ok=True)
@@ -31,6 +32,24 @@ _db.execute("CREATE TABLE IF NOT EXISTS own_messages (id TEXT PRIMARY KEY, at RE
 _db.execute("CREATE TABLE IF NOT EXISTS chat_log (n INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT NOT NULL, id TEXT NOT NULL, "
             "at REAL NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL, media TEXT NOT NULL)")
 _db.execute("CREATE INDEX IF NOT EXISTS chat_log_phone ON chat_log (phone, n)")
+# app/visits.py: the visits agreed with customers - the reminder of the day before and the message a year after go by their day
+_db.execute("CREATE TABLE IF NOT EXISTS visits (id TEXT PRIMARY KEY, phone TEXT NOT NULL, day TEXT NOT NULL, data TEXT NOT NULL, "
+            "removed REAL)")
+_db.execute("CREATE INDEX IF NOT EXISTS visits_day ON visits (day)")
+_db.execute("CREATE INDEX IF NOT EXISTS visits_phone ON visits (phone)")
+# app/stats.py: who wrote to which number, each month - both numbers (chat_log has the 360dialog ones only)
+_db.execute("CREATE TABLE IF NOT EXISTS contacts (month TEXT NOT NULL, phone TEXT NOT NULL, channel TEXT NOT NULL, "
+            "PRIMARY KEY (month, phone))")
+# ... what each asked for, and from where, each month - as they say it: one who stops half-way has no request, and finishing
+# the intake clears what it had (kind: service, town, zone)
+_db.execute("CREATE TABLE IF NOT EXISTS asked (month TEXT NOT NULL, phone TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, "
+            "PRIMARY KEY (month, phone, kind, name))")
+# ... each next day's reminder and follow-up sent - the conversation keeps only its latest, and a new request clears it
+_db.execute("CREATE TABLE IF NOT EXISTS sends (at REAL NOT NULL, phone TEXT NOT NULL, kind TEXT NOT NULL)")
+_db.execute("CREATE INDEX IF NOT EXISTS sends_at ON sends (at)")
+_db.execute("INSERT OR IGNORE INTO bot_state (key, value) VALUES ('sends_logged_from', ?)", (str(time.time()),))
+_db.execute("DELETE FROM sends WHERE at < ?", (time.time() - _STATS_RETENTION_SECONDS,))
+_db.execute("DELETE FROM asked WHERE month < ?", (time.strftime("%Y-%m", time.localtime(time.time() - _STATS_RETENTION_SECONDS)),))
 _db.execute("DELETE FROM chat_log WHERE at < ?", (time.time() - _CHAT_RETENTION_SECONDS,))
 _db.execute("DELETE FROM own_messages WHERE at < ?", (time.time() - _CHAT_RETENTION_SECONDS,))
 _db.execute("DELETE FROM seen_messages WHERE seen < ?", (time.time() - _SEEN_RETENTION_SECONDS,))
@@ -99,6 +118,85 @@ def logged_messages(phone: str, before_id: Optional[str], limit: int) -> list:
     rows = _db.execute("SELECT id, at, who, text, media FROM chat_log WHERE phone = ? AND n < ? ORDER BY n DESC LIMIT ?",
                        (phone, before[0] if before else 1 << 60, limit)).fetchall()
     return [{"id": r[0], "at": r[1], "who": r[2], "text": r[3], "media": json.loads(r[4])} for r in reversed(rows)]
+
+
+def save_visit(visit: dict) -> None:
+    """A visit (app/visits.py): {"id", "phone", "day": "2026-12-23", "hour", "said", "by", "at", "sent": {kind: when}, "off": {kind: when}}."""
+    _db.execute("INSERT INTO visits (id, phone, day, data) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET phone = excluded.phone, "
+                "day = excluded.day, data = excluded.data", (visit["id"], visit["phone"], visit["day"], json.dumps(visit, ensure_ascii=False)))
+
+
+def visits_of(phone: str) -> list:
+    """A customer's visits, the earliest first - not those removed."""
+    rows = _db.execute("SELECT data FROM visits WHERE phone = ? AND removed IS NULL ORDER BY day", (phone,)).fetchall()
+    return [json.loads(row[0]) for row in rows]
+
+
+def visits_between(first: str, last: str) -> list:
+    """The visits from day `first` to day `last` ("2026-12-23"), both included - not those removed."""
+    rows = _db.execute("SELECT data FROM visits WHERE day >= ? AND day <= ? AND removed IS NULL ORDER BY day, phone",
+                       (first, last)).fetchall()
+    return [json.loads(row[0]) for row in rows]
+
+
+def remove_visit(visit_id: str) -> None:
+    _db.execute("UPDATE visits SET removed = ? WHERE id = ?", (time.time(), visit_id))
+
+
+def note_contact(phone: str, channel_id: str, at: float) -> None:
+    """The customer wrote to us this month (`at`, Spain's month), on that number - the first number they wrote to that month."""
+    month = _month(at)
+    _db.execute("INSERT OR IGNORE INTO contacts (month, phone, channel) VALUES (?, ?, ?)", (month, phone, channel_id))
+
+
+def _month(at: float) -> str:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.fromtimestamp(at, ZoneInfo("Europe/Madrid")).strftime("%Y-%m")
+
+
+def note_asked(phone: str, at: float, kind: str, names: Iterable[str]) -> None:
+    """What they asked for (kind "service"), or where they are ("town", "zone"), this month (`at`, Spain's month)."""
+    month = _month(at)
+    _db.executemany("INSERT OR IGNORE INTO asked (month, phone, kind, name) VALUES (?, ?, ?, ?)",
+                    [(month, phone, kind, name) for name in names if name])
+
+
+def asked_since(first_month: str) -> list:
+    """(month, phone, kind, name), from `first_month` ("2026-01") on."""
+    return _db.execute("SELECT month, phone, kind, name FROM asked WHERE month >= ?", (first_month,)).fetchall()
+
+
+def note_send(phone: str, kind: str) -> None:
+    """A next day's reminder or a follow-up ("next_day", "three_day", "visit", "yearly", "bedbug_prep") went to them."""
+    _db.execute("INSERT INTO sends (at, phone, kind) VALUES (?, ?, ?)", (time.time(), phone, kind))
+
+
+def sends_since(at: float) -> list:
+    """(when, phone, kind) of each one sent since `at`."""
+    return _db.execute("SELECT at, phone, kind FROM sends WHERE at >= ?", (at,)).fetchall()
+
+
+def sends_logged_from() -> float:
+    """Since when they're noted (note_send) - before it, only each conversation's latest is known."""
+    row = _db.execute("SELECT value FROM bot_state WHERE key = 'sends_logged_from'").fetchone()
+    return float(row[0]) if row else 0.0
+
+
+def contacts_since(first_month: str) -> list:
+    """(month, phone, channel) of who wrote, from `first_month` ("2026-01") on."""
+    return _db.execute("SELECT month, phone, channel FROM contacts WHERE month >= ?", (first_month,)).fetchall()
+
+
+def customers_logged_since(at: float) -> list:
+    """(phone, when) of each customer's message on the 360dialog numbers since `at` - before contacts was kept."""
+    return _db.execute("SELECT phone, at FROM chat_log WHERE who = 'customer' AND at >= ?", (at,)).fetchall()
+
+
+def conversations_since(at: float) -> list:
+    """(phone, record) of each conversation changed since `at`."""
+    rows = _db.execute("SELECT phone, data, updated FROM conversations WHERE updated >= ?", (at,)).fetchall()
+    return [(row[0], {**json.loads(row[1]), "updated": row[2]}) for row in rows]
 
 
 def first_time_seen(message_id: str) -> bool:

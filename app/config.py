@@ -41,6 +41,8 @@ class Settings:
     reply_wait_seconds: float
     next_day_reminder: bool
     database_path: str
+    admin_password: Optional[str] = None
+    follow_ups: bool = True
 
 
 settings = Settings(
@@ -93,4 +95,9 @@ settings = Settings(
     # who hasn't sent what we asked them for (the photo, the measurements...) is reminded once, the next day (app/reminder.py)
     next_day_reminder=_bool_env("NEXT_DAY_REMINDER", True),
     database_path=os.getenv("DATABASE_PATH", "data/bot.db"),
+    # the admin panel (app/panel.py, /admin): its password - without one, there's no panel
+    admin_password=os.getenv("ADMIN_PASSWORD") or None,
+    # the messages the bot sends on its own day (app/followups.py): each one on or off in the admin panel - this, all of them; and
+    # its checks that the numbers deliver (app/whatsapp.py watch_health, app/odoo_channel.py _check_delivery). False: a test copy
+    follow_ups=_bool_env("FOLLOW_UPS", True),
 )

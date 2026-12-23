@@ -13,6 +13,9 @@ from nltk.stem.snowball import SnowballStemmer
 from rapidfuzz import fuzz, process
 from rapidfuzz.distance import Levenshtein
 
+from app import panel_store
+from app.panel_store import phrase
+
 logger = logging.getLogger("faq-bot")
 
 _DATA_DIR = Path(__file__).resolve().parent.parent / "faq_data"
@@ -23,9 +26,10 @@ _SCORER = fuzz.token_set_ratio  # WRatio scored unrelated short queries too high
 
 _stemmer = SnowballStemmer("spanish")
 
-FALLBACK_MESSAGE = (  # the question on its own line, as all the bot's own replies (client, 2026-12-01)
-    "Disculpe, no le he entendido bien.\n¿Me lo podría explicar de otra forma?"
-)
+FALLBACK_MESSAGE = "\n".join((  # the question on its own line, as all the bot's own replies (client, 2026-12-01)
+    phrase("fallback_opener", "Disculpe, no le he entendido bien.", "Otros mensajes", "No le entiende: disculpa"),
+    phrase("fallback_question", "¿Me lo podría explicar de otra forma?", "Otros mensajes", "No le entiende: pregunta"),
+))
 # sent instead of guessing when a question is flagged ambiguous and topic isn't known yet
 # which FAQ topic a question that fits several is about - said naturally (the slash read like a form)
 CLARIFY_SERVICE_MESSAGE = "Para responderle bien, ¿sobre qué es su pregunta: sofás y sillas, colchones, alfombras y moquetas, o chinches?"
@@ -104,6 +108,7 @@ def _load_entries() -> list:
 
     if not entries:
         raise RuntimeError(f"No FAQ entries found in {_DATA_DIR} (expected one or more *.json files).")
+    entries = _with_panel_changes(entries)
 
     # ids must be globally unique - app/faq.py keeps one global id->entry
     # lookup, so a duplicate silently misroutes whichever one loads last
@@ -119,6 +124,53 @@ def _load_entries() -> list:
         seen_ids[entry["id"]] = entry["source_file"]
 
     logger.info("Loaded %d FAQ entries from %d file(s) in %s", len(entries), len(files), _DATA_DIR)
+    return entries
+
+
+# entries taken out in the admin panel: not matched any more - still there for the steps that name one by its id
+_REMOVED: Dict[str, dict] = {}
+PANEL_SOURCE = "panel"  # source_file of an entry added in the admin panel
+
+
+def _with_panel_changes(entries: list) -> list:
+    """The FAQ as the client left it in the admin panel ("Respuestas a las preguntas frecuentes", app/panel.py): an answer or its
+    questions changed, an entry added or taken out - over faq_data/, which a `git pull` updates. What can't be used is left out,
+    and said: the bot starts with the rest."""
+    changes = panel_store.at_start("faq") or {}
+    changed, removed = changes.get("changed") or {}, set(changes.get("removed") or [])
+    topics = {entry["topic"] for entry in entries}
+    kept = []
+    for entry in entries:
+        change = changed.get(entry["id"]) or {}
+        questions = [q.strip() for q in change.get("questions") or [] if isinstance(q, str) and q.strip()]
+        answer = change.get("answer").strip() if isinstance(change.get("answer"), str) else ""
+        entry["questions"], entry["answer"] = questions or entry["questions"], answer or entry["answer"]
+        if entry["id"] in removed:
+            _REMOVED[entry["id"]] = entry
+        else:
+            kept.append(entry)
+    ids = {entry["id"] for entry in entries}
+    for added in changes.get("added") or []:
+        questions = [q.strip() for q in added.get("questions") or [] if isinstance(q, str) and q.strip()]
+        answer = added.get("answer").strip() if isinstance(added.get("answer"), str) else ""
+        if not (isinstance(added.get("id"), str) and added["id"] not in ids and added.get("topic") in topics and questions and answer):
+            logger.error("panel: FAQ entry %r left out - it needs an id of its own, a topic of faq_data/, questions and an answer",
+                         added.get("id"))
+            continue
+        ids.add(added["id"])
+        kept.append({"id": added["id"], "category": (added.get("category") or "").strip() or "Añadida en el panel",
+                     "questions": questions, "answer": answer, "source_file": PANEL_SOURCE, "topic": added["topic"]})
+    if changed or removed or changes.get("added"):
+        logger.info("panel: FAQ - %d changed, %d added, %d taken out", len(changed), len(changes.get("added") or []), len(removed))
+    return kept
+
+
+def shipped_entries() -> list:
+    """The FAQ as faq_data/ has it, without the panel's changes - for the panel to show what an entry was."""
+    entries = []
+    for path in sorted(_DATA_DIR.glob("*.json")):
+        with path.open(encoding="utf-8") as f:
+            entries.extend({**entry, "topic": path.stem} for entry in json.load(f))
     return entries
 
 
@@ -245,7 +297,7 @@ logger.info("Flagged %d entries as cross-topic ambiguous (cold-start matches on 
 
 
 def get_entry_by_id(entry_id: str) -> Optional[dict]:
-    return _ENTRIES_BY_ID.get(entry_id)
+    return _ENTRIES_BY_ID.get(entry_id) or _REMOVED.get(entry_id)
 
 
 def get_candidates(topic: Optional[str] = None) -> list:

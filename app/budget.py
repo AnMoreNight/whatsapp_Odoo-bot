@@ -30,6 +30,7 @@ from typing import Dict, Optional
 from app import ai_match, services
 from app.faq import is_acknowledgement
 from app.intake import lines, mentions_time, month_to_come, only_when, plain, when_with, without_questions
+from app.panel_store import phrase
 
 # the statuses (app/quote.py STATUSES) in which a price from staff is read: before they've
 # sent one, and while the customer hasn't agreed to it - a new or lowered price replaces it.
@@ -46,11 +47,13 @@ REPLIES = {
     POSTPONED: "De acuerdo, quedamos a la espera.",
     REJECTED: "Entendido, muchas gracias por consultarnos.",
 }
-WHEN_QUESTION = "¿Para cuándo lo necesitaría?"  # the client's words, asked once they want it done
+WHEN_QUESTION = phrase("when_question", "¿Para cuándo lo necesitaría?", "Cuando acepta el precio", "Para cuándo lo necesita",
+                       "Cuando dice que sí al precio")  # the client's words, asked once they want it done
 ASK_WHEN = lines("Muy bien.", WHEN_QUESTION)  # a yes, no when said yet - the question on its own line
 # the date step - the client's words: "Tendría que decir algo como: Vamos a revisar
 # disponibilidad y en un momento le indicamos" (2026-11-24)
-CHECKING_AVAILABILITY = "Vamos a revisar disponibilidad y en un momento le indicamos."
+CHECKING_AVAILABILITY = phrase("checking_availability", "Vamos a revisar disponibilidad y en un momento le indicamos.",
+                               "Cuando acepta el precio", "Pide fecha", "Cuando pide fecha o cita: la fecha la dan ustedes")
 WHEN_NOTED = "Muy bien, lo tendremos en cuenta."  # their when, once we've said we're checking
 BOT, STAFF = "bot", "staff"  # who asked "¿Para cuándo...?" (request["when_asked"]["by"])
 
@@ -73,8 +76,8 @@ def awaits_when(request: dict) -> bool:
     return bool(request.get("when_asked")) and not request.get("when_needed")
 
 
-def mark_when_asked(request: dict, by: str) -> None:
-    request["when_asked"] = {"by": by, "at": time.time()}
+def mark_when_asked(request: dict, by: str, at: Optional[float] = None) -> None:
+    request["when_asked"] = {"by": by, "at": time.time() if at is None else at}
 
 
 # staff asking it themselves: "¿Para cuándo lo necesita?", "¿Qué día le viene bien?"
@@ -103,8 +106,8 @@ def staff_talks_date(text: str) -> bool:
     return asks_when(text) or bool(_STAFF_DATE_RE.search(_SALUTATION_RE.sub(" ", plain(said))))
 
 
-def mark_date_by_staff(request: dict, text: str) -> None:
-    request["date_by_staff"] = {"at": time.time(), "text": text.strip()[:300]}
+def mark_date_by_staff(request: dict, text: str, at: Optional[float] = None) -> None:
+    request["date_by_staff"] = {"at": time.time() if at is None else at, "text": text.strip()[:300]}
 
 
 _WHEN_STANDS_SECONDS = 7 * 86400
@@ -392,7 +395,8 @@ def _said(value, limit: int) -> Optional[str]:
 
 
 _REJECT_RE = re.compile(r"\b(no me (interesa|compensa|convence)|no nos (interesa|compensa|convence)|"
-                        r"lo (dejo|dejamos)(?! para\b)|no hace falta que (me |nos |le |les )?(envi|mand|veng|hag)\w*|otra empresa|"
+                        r"lo (dejo|dejamos)(?= *([.,;!\n]|$)| (estar|asi|de momento|por ahora|por el momento|entonces|ya|gracias|porque|que|y)\b)|"
+                        r"no hace falta que (me |nos |le |les )?(envi|mand|veng|hag)\w*|otra empresa|"
                         r"(dej|olvid)(elo|alo|adlo|enlo)(?= *([.,;!\n]|$)| (estar|entonces|ya|gracias)\b)|prefiero dejarlo|"  # "Ok, déjelo" - not "déjelo en 100"
                         r"(ya|finalmente|al final) ((lo|la|los|las) )?(he|hemos) (encontrado|hecho|limpiado|lavado|contratado)|(he|hemos) encontrado (a )?otr[oa]s?(?= *([.,;!\n]|$)| (empresa|persona|sitio|opcion|mas)\b)|"
                         r"ya no (lo |la |los |las )?(necesito|necesitamos|necesitaria|hace falta|me interesa|nos interesa)|"

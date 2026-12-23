@@ -26,7 +26,7 @@ from datetime import datetime
 from typing import List, Optional, Set, Tuple
 from zoneinfo import ZoneInfo
 
-from app import ai_match, budget, intake, jobs, odoo, odoo_channel, returning, services, store
+from app import ai_match, budget, intake, jobs, odoo, odoo_channel, panel_store, returning, services, store
 from app.channels import Channel
 from app.config import settings
 from app.conversation import Conversation
@@ -58,6 +58,10 @@ class Turn:
     media: List[dict] = field(default_factory=list)  # {"kind": image / video / audio / document / location, "id", "mime_type", "name"}
     id: str = ""  # what a message quoting it calls it: WhatsApp's id, or "mail:<id>" in Odoo
 
+    def __post_init__(self):
+        if self.who == BOT and self.text:  # worded as now, if a phrase was changed in the admin panel since
+            self.text = panel_store.as_now(self.text)
+
 
 @dataclass
 class Chat:
@@ -85,7 +89,7 @@ class Chat:
         las 16.00" + "¿Le viene bien?"). Not the next day's reminder (app/reminder.py): it's about what came before it."""
         said: List[Turn] = []
         for turn in reversed(self.turns):
-            if turn.who == BOT and intake.WAITING_INFO in turn.text:
+            if turn.who == BOT and intake.is_reminder(turn.text):
                 continue
             if turn.who == CUSTOMER:
                 if said:
@@ -403,11 +407,11 @@ def in_words(turn: Turn, private: bool = True) -> str:
     return " ".join(parts + [_PRIVATE_RE.sub("[dato]", text) if private else text]).strip()
 
 
-def transcript(turns: List[Turn]) -> str:
-    """The conversation, a message a line, the latest last."""
+def transcript(turns: List[Turn], day=spain_day) -> str:
+    """The conversation, a message a line, the latest last; `day` writes the day each was said ("8 de septiembre")."""
     names, lines, size = {CUSTOMER: "Cliente", STAFF: "Nosotros", BOT: "Bot"}, [], 0
     for turn in reversed(turns):
-        line = f"[{spain_day(turn.at)}, {datetime.fromtimestamp(turn.at, _MADRID):%H:%M}] {names[turn.who]}: {in_words(turn)}"
+        line = f"[{day(turn.at)}, {datetime.fromtimestamp(turn.at, _MADRID):%H:%M}] {names[turn.who]}: {in_words(turn)}"
         size += len(line)
         if size > _TRANSCRIPT_CHARS:
             break

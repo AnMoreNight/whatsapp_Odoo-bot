@@ -13,12 +13,23 @@ import re
 import time
 from typing import Optional
 
+from app import panel_store
 from app.conversation import Conversation
 from app.intake import asks_for_quote, plain
 from app.services import detect_services
 
 EMAIL = "info@srcleaner.com"
 SEND_CV = f"Por favor, remítanos su CV a {EMAIL}."
+
+
+def email() -> str:
+    """Where the CV goes: the address the client set in the admin panel ("Textos generales", in force at once), else EMAIL."""
+    said = panel_store.get("cv_email") or ""
+    return said.strip() if isinstance(said, str) and said.strip() else EMAIL
+
+
+def send_cv() -> str:
+    return SEND_CV.replace(EMAIL, email())
 
 _STILL_SECONDS = 24 * 3600
 
@@ -44,7 +55,7 @@ def reply(conversation: Conversation) -> str:
     if time.time() - (conversation.cv_asked_at or 0) < _STILL_SECONDS:
         return ""
     conversation.cv_asked_at = time.time()
-    return SEND_CV
+    return send_cv()
 
 
 # without the AI: how people looking for work say it. "Trabajo" alone isn't enough - "necesito un

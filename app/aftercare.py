@@ -17,40 +17,55 @@ from app import jobs
 from app.conversation import Conversation
 from app.faq import is_acknowledgement
 from app.history import OCCASION_SECONDS
-from app.intake import lines, plain, spain_salutation, without_us
+from app.intake import lines, part_of_day, plain, without_us
+from app.panel_store import phrase
+
+_AFTER, _GOODBYE = "Cuando la solicitud ya la tienen ustedes", "Despedida"
 
 # asked once - the client (2026-12-15), on a customer who was asked again two minutes later, after "No, espero su
 # presupuesto" and "En breve le confirmaremos el precio.": "ha preguntado dos veces si tiene alguna otra pregunta, creo que
 # con una sola vez sería suficiente"
-ANYTHING_ELSE = "¿Tiene alguna otra pregunta?"
-GO_AHEAD = "Sí, dígame."  # no "claro" (client feedback, 2026-11-21)
-TELL_US = "Dígame."
+ANYTHING_ELSE = phrase("anything_else", "¿Tiene alguna otra pregunta?", _GOODBYE, "Si necesita algo más",
+                       "Cuando da las gracias o dice \"ok\"; se pregunta una sola vez")
+GO_AHEAD = phrase("go_ahead", "Sí, dígame.", "Otros mensajes", "Pregunta si puede preguntar algo",
+                  "\"¿Le puedo hacer una pregunta?\"")  # no "claro" (client feedback, 2026-11-21)
+TELL_US = phrase("tell_us", "Dígame.", "Otros mensajes", "Solo saluda, o ya se le preguntó si necesita algo más",
+                 "También a quien vuelve días después y solo saluda")
 # no "equipo" - what we'll do, not who does it (user feedback, 2026-11-22)
-WITH_STAFF = "En breve le confirmaremos el precio."
+WITH_STAFF = phrase("with_staff", "En breve le confirmaremos el precio.", _AFTER, "Pregunta por su precio",
+                    "Cuando aún no le han dado el precio")
 # they ask for what staff already have to price, as if for the first time - on our other number, or with an advert's text (2026-12-17)
-ALREADY_HAVE = "Ya tenemos su solicitud. En breve le daremos su presupuesto personalizado."
-PASSED_ON = "De acuerdo, lo tendremos en cuenta."
-QUESTION_PASSED_ON = "Lo consultaremos y en breve le responderemos."
-PRICE_GIVEN = "El precio que le indicamos es de {price}."  # "¿Cuánto era?" once staff sent it
-THANKS_PASSED_ON = "¡Gracias! La tendremos en cuenta."  # a photo or location for staff
+ALREADY_HAVE = phrase("already_have", "Ya tenemos su solicitud. En breve le daremos su presupuesto personalizado.", _AFTER,
+                      "Vuelve a pedir lo mismo", "Desde el otro número, o con el texto de un anuncio")
+PASSED_ON = phrase("passed_on", "De acuerdo, lo tendremos en cuenta.", _AFTER, "Añade algo para ustedes")
+QUESTION_PASSED_ON = phrase("question_passed_on", "Lo consultaremos y en breve le responderemos.", _AFTER,
+                            "Pregunta algo que solo ustedes saben")
+PRICE_GIVEN = phrase("price_given", "El precio que le indicamos es de {price}.", _AFTER, "Pregunta cuánto era",
+                     "{price}: el precio que le dieron")  # "¿Cuánto era?" once staff sent it
+THANKS_PASSED_ON = phrase("thanks_passed_on", "¡Gracias! La tendremos en cuenta.", _AFTER, "Manda una foto o su ubicación",
+                          "Cuando ya tienen ustedes la solicitud")  # a photo or location for staff
 # what only the person dealing with them can answer - the price they were given, their appointment, their job
 # (app/history.py). The client (2026-12-10): "le debería de decir, en breve un comercial se pone en contacto (o algo
 # así)". The second, when they write again and nobody has written to them since
-CONTACT = "En breve un comercial se pondrá en contacto con usted."
-SORRY = "Disculpe la espera."
+CONTACT = phrase("contact", "En breve un comercial se pondrá en contacto con usted.", _AFTER, "Le escribirá una persona",
+                 "Lo que solo puede contestar quien le atiende: su cita, su precio, un trabajo ya hecho")
+SORRY = phrase("sorry", "Disculpe la espera.", _AFTER, "Cuando se le contesta tarde", "Va delante de la respuesta")
 CONTACT_AGAIN = f"{SORRY} {CONTACT}"
 # they ask us to phone them - the client (2026-12-12): "cuando diga algo así de si podemos llamarlo, le tendría que
 # contestar: buenos días, en breve un comercial le llamará"
-CALL_SOON = "En breve un comercial le llamará."
-CONFIRM_SOON = "Muy bien. En breve se lo confirmaremos."  # a yes to the day staff proposed, the address they asked for
-ALSO_PASSED_ON = "También lo consultaremos."  # another question, right after QUESTION_PASSED_ON
-FILE_PASSED_ON = "¡Gracias! Lo tendremos en cuenta."  # a file for staff
+CALL_SOON = phrase("call_soon", "En breve un comercial le llamará.", _AFTER, "Pide que le llamen")
+CONFIRM_SOON = phrase("confirm_soon", "Muy bien. En breve se lo confirmaremos.", _AFTER, "Acepta el día que le proponen",
+                      "O da la dirección que le pidieron")
+ALSO_PASSED_ON = phrase("also_passed_on", "También lo consultaremos.", _AFTER, "Otra pregunta justo después")
+FILE_PASSED_ON = phrase("file_passed_on", "¡Gracias! Lo tendremos en cuenta.", _AFTER, "Manda un archivo (PDF...)")
 
 # conversation.last_courtesy
 OFFERED, SAID_GOODBYE = "offered", "goodbye"
 
-_GOODBYES = {"Buenos días": "Que tenga un buen día.", "Buenas tardes": "Que tenga una buena tarde.",
-             "Buenas noches": "Que pase una buena noche."}
+# by the part of the day (intake.part_of_day) - not by its greeting, which the panel may word as another's
+_GOODBYES = {"morning": phrase("goodbye_morning", "Que tenga un buen día.", _GOODBYE, "Despedida por la mañana"),
+             "afternoon": phrase("goodbye_afternoon", "Que tenga una buena tarde.", _GOODBYE, "Despedida por la tarde"),
+             "night": phrase("goodbye_night", "Que pase una buena noche.", _GOODBYE, "Despedida por la noche")}
 
 _THANKS = {"gracias"}
 # "hasta luego", "un saludo", "gracias, buenas noches", "que tenga un buen día"
@@ -111,8 +126,8 @@ def _words(text: str) -> set:
 def goodbye(words: frozenset = frozenset()) -> str:
     """"Que tenga un buen día." - or a good afternoon / night: the customer's own
     ("gracias, buenas noches"), else by Spain's clock."""
-    said = {"dias": "Buenos días", "dia": "Buenos días", "tardes": "Buenas tardes", "noches": "Buenas noches"}
-    return _GOODBYES[next((said[w] for w in ("noches", "tardes", "dias", "dia") if w in words), None) or spain_salutation()]
+    said = {"dias": "morning", "dia": "morning", "tardes": "afternoon", "noches": "night"}
+    return _GOODBYES[next((said[w] for w in ("noches", "tardes", "dias", "dia") if w in words), None) or part_of_day()]
 
 
 def note_said(conversation: Conversation, body: str) -> None:

@@ -32,10 +32,17 @@ class OdooError(Exception):
     reached); `missing` - what the call was about doesn't exist (a deleted record, an app
     that isn't installed): retrying won't help."""
 
-    def __init__(self, message: str, status: int = 0):
+    def __init__(self, message: str, status: int = 0, unsent: bool = False):
         super().__init__(message)
         self.status = status
         self.missing = status == 404
+        # it surely did nothing: Odoo wasn't reached (no connection), or turned it down (4xx). A call that got no answer - a
+        # timeout, a broken connection - or that failed while Odoo was at it (5xx) may have done what it was asked
+        self.refused = unsent or 400 <= status < 500
+
+
+# the request was sent, or part of it, and no answer came: Odoo may have done it
+_MAY_HAVE_REACHED = (httpx.ReadTimeout, httpx.ReadError, httpx.WriteTimeout, httpx.WriteError, httpx.RemoteProtocolError)
 
 
 def is_configured() -> bool:
@@ -70,7 +77,8 @@ async def call(model: str, method: str, ids: Optional[Sequence[int]] = None, **p
         async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS, transport=_transport) as client:
             response = await client.post(f"{settings.odoo_url}/json/2/{model}/{method}", json=body, headers=headers)
     except httpx.HTTPError as exc:
-        raise OdooError(f"{model}.{method}: Odoo not reached ({type(exc).__name__})") from None
+        raise OdooError(f"{model}.{method}: Odoo not reached ({type(exc).__name__})",
+                        unsent=not isinstance(exc, _MAY_HAVE_REACHED)) from None
     return _answer(model, method, response)
 
 
@@ -82,7 +90,8 @@ def call_sync(model: str, method: str, ids: Optional[Sequence[int]] = None, **pa
         with httpx.Client(timeout=_TIMEOUT_SECONDS, transport=_sync_transport) as client:
             response = client.post(f"{settings.odoo_url}/json/2/{model}/{method}", json=body, headers=headers)
     except httpx.HTTPError as exc:
-        raise OdooError(f"{model}.{method}: Odoo not reached ({type(exc).__name__})") from None
+        raise OdooError(f"{model}.{method}: Odoo not reached ({type(exc).__name__})",
+                        unsent=not isinstance(exc, _MAY_HAVE_REACHED)) from None
     return _answer(model, method, response)
 
 

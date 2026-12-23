@@ -6,3 +6,4 @@ rapidfuzz==3.9.7
 nltk==3.10.3
 openai==3.27.0
 tzdata==2026.5
+openpyxl==3.1.5

@@ -178,7 +178,7 @@ def _send(channel: Channel, number: str, request: dict, notice: Notice) -> None:
 
 async def _send_from_odoo(channel: Channel, number: str, request: dict, notice: Notice) -> None:
     template, said = notice(request)
-    if not await odoo_channel.send_template(channel, number, template, said):
+    if await odoo_channel.send_template(channel, number, template, said) is False:  # None: it may have gone - not sent twice
         _send_from_360dialog(channel, number, request, notice)
 
 
@@ -234,14 +234,15 @@ async def _image(channel: Channel, media: dict) -> Optional[Tuple[bytes, str]]:
     return data, mime_type
 
 
-async def _send_photo(sender: Channel, number: str, template: str, parameters: List[str], media_id: str) -> bool:
+async def _send_photo(sender: Channel, number: str, template: str, parameters: List[str], media_id: str) -> Optional[bool]:
     return send_template_message(sender, number, template, TEMPLATE_LANGUAGE, parameters, header_image_id=media_id)
 
 
-async def _with_photos(request: dict, photos: list, send: Callable[[str, List[str], Any], Awaitable[bool]]) -> bool:
-    """The notice with the first of `photos`, and the others after it, each with `send(template, parameters, photo)`. False when the
-    first one didn't go: they haven't been told."""
-    if not photos or not await send(settings.staff_notify_photo_template, _parameters(quote.card_fields(request)), photos[0]):
+async def _with_photos(request: dict, photos: list, send: Callable[[str, List[str], Any], Awaitable[Optional[bool]]]) -> bool:
+    """The notice with the first of `photos`, and the others after it, each with `send(template, parameters, photo)`: True sent,
+    False refused, None may have gone. False when the first one was refused: they haven't been told (one that may have gone isn't
+    sent twice)."""
+    if not photos or await send(settings.staff_notify_photo_template, _parameters(quote.card_fields(request)), photos[0]) is False:
         return False
     if settings.staff_extra_photo_template:
         for index, photo in enumerate(photos[1:], start=2):
@@ -366,8 +367,8 @@ async def _forward_photo(channel: Channel, numbers: List[str], request: dict, me
     count, sender, media_id = str(request["photos"]), _sender(channel), None  # it's the latest of the request's photos
     for number in numbers:
         if channel.provider == "odoo" and await odoo_channel.send_template(
-                channel, number, template, [quote.customer_label(request), count, count], image):
-            continue
+                channel, number, template, [quote.customer_label(request), count, count], image) is not False:
+            continue  # sent - or it may have gone: not sent twice
         media_id = media_id or (await upload_media(sender, *image) if sender else None)
         if media_id:
             await _send_photo(sender, number, template, [quote.customer_label(_from(sender, channel, request)), count, count], media_id)

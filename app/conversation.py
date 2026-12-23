@@ -133,6 +133,16 @@ class Conversation:
     cv_asked_at: Optional[float] = None  # when we last told them where to send their CV (app/jobs.py reply) - once a day
     answers_given: Dict[str, float] = field(default_factory=dict)  # FAQ answers sent them (app/main.py _remember_answer): key -> when
     files: List[dict] = field(default_factory=list)  # files that aren't photos (a PDF): {"name", "at"} - named on the card, staff open them
+    bot_off_at: Optional[float] = None  # the bot stopped for them in the admin panel - quiet until it's started again there, or /bot
+    visit_offer: Optional[dict] = None  # a day for the visit offered, awaiting the other side's yes (app/visits.py)
+    visit_talk_at: Optional[float] = None  # when the chat last spoke of the visit's day: a bare "Viernes 18" after it answers it (app/visits.py)
+    # when the chat last asked when for something else - a call, when it's needed by: the day said just after it answers that (app/visits.py)
+    else_talk_at: Optional[float] = None
+    else_talk_by: str = "staff"  # ... and who asked it: "staff" (the bot too) or "customer" - the other side's reply answers it
+    day_said_at: Optional[float] = None  # when the chat last named a day or an hour: the AI reads the visit while it's recent (app/visits.py)
+    # the messages the bot sends on its own (app/followups.py) cancelled for them in the admin panel: which -> when
+    cancelled: Dict[str, float] = field(default_factory=dict)
+    notices_told: Dict[str, float] = field(default_factory=dict)  # the admin panel's notices they've had (app/notices.py): id -> when
     updated: float = field(default_factory=time.time)
 
     def block(self, service: str) -> Optional[ServiceBlock]:
@@ -259,16 +269,18 @@ class Conversation:
         return self.is_with_staff() or self.adding_to is not None
 
     def is_paused(self) -> bool:
-        """Staff replied by hand recently - the bot doesn't talk over them. A request being
-        with staff doesn't pause it: the customer can still ask things (app/aftercare.py)."""
+        """Staff replied by hand recently - the bot doesn't talk over them -, or stopped it for them in the admin panel. A request
+        being with staff doesn't pause it: the customer can still ask things (app/aftercare.py)."""
+        if self.bot_off_at is not None:
+            return True
         if self.human_active_at is None:
             return False
-        return (time.time() - self.human_active_at) / 60 < settings.human_pause_minutes
+        return (time.time() - self.human_active_at) / 60 < pause_minutes()
 
     def hand_back(self) -> None:
         """Staff typed the resume keyword: the bot carries on now - and a request they had
         is closed, so the next thing the customer asks for is a new request."""
-        self.human_active_at = None
+        self.human_active_at = self.bot_off_at = None
         if self.is_with_staff():
             self.finish_request()
 
@@ -285,6 +297,16 @@ class Conversation:
         self.business = self.asked_for = False
 
 
+def pause_minutes() -> float:
+    """How long the bot keeps quiet once staff write to a customer by hand: what the client set in the admin panel, else
+    HUMAN_PAUSE_MINUTES."""
+    from app import panel_store
+    minutes = (panel_store.get("pause") or {}).get("minutes")
+    if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and 0 < minutes <= 7 * 24 * 60:
+        return float(minutes)
+    return settings.human_pause_minutes
+
+
 def load(phone: str) -> Conversation:
     data = store.load_conversation(phone)
     if data is None:
@@ -292,6 +314,7 @@ def load(phone: str) -> Conversation:
     known = {f.name for f in fields(Conversation)}
     conversation = Conversation(**{k: v for k, v in data.items() if k in known})
     conversation.services = [_current(ServiceBlock(**b)) for b in data.get("services", [])]
+    _as_now(conversation)
     if "offered_at" not in data and conversation.requests:  # recorded before this was kept: they've most likely been asked
         conversation.offered_at = conversation.updated
     # an intake untouched for a day starts over - for a week, once reminded; a request with staff (and an item being added
@@ -301,6 +324,17 @@ def load(phone: str) -> Conversation:
     if conversation.stage != "idle" and time.time() - conversation.updated > limit:
         conversation.finish_request()  # a message now is a new request, not the old one
     return conversation
+
+
+def _as_now(conversation: Conversation) -> None:
+    """What the bot said them, worded as now if a phrase was changed in the admin panel since: "asked once only" goes on
+    knowing the question."""
+    from app import panel_store
+    from app.intake import plain  # imported here: app.intake imports this module
+    conversation.last_reply, conversation.last_asked, conversation.resumed = (
+        panel_store.as_now(text) for text in (conversation.last_reply, conversation.last_asked, conversation.resumed))
+    # the counts are kept by app/main.py _line_key, which reads a phrase as plain(...) does
+    conversation.line_counts = panel_store.as_now_counts(conversation.line_counts, lambda text: " ".join(plain(text).split()))
 
 
 def _current(block: ServiceBlock) -> ServiceBlock:

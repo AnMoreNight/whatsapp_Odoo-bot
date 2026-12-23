@@ -9,3 +9,4 @@ uvicorn.log
 test_questions.json
 data/
 tests/
+*.docx

@@ -7,13 +7,17 @@ know leaves the suggested total empty and says what's missing, for staff to
 price. A surcharge the client hasn't priced yet doesn't: the base price stands
 and the surcharge is listed for staff to add."""
 
+import copy
 import json
+import logging
 import re
 import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from app import locations, services, sizes
+from app import locations, panel_store, services, sizes
+
+logger = logging.getLogger("faq-bot")
 
 _CONFIG = Path(__file__).resolve().parent.parent / "config"
 with (_CONFIG / "pricing.json").open(encoding="utf-8") as f:
@@ -22,6 +26,7 @@ with (_CONFIG / "price_list.json").open(encoding="utf-8") as f:
     _PRICE_LIST = json.load(f)
 
 ITEMS: Dict[str, str] = {**_PRICE_LIST["items"], **_PRICE_LIST.get("items_not_in_sheet", {})}  # key -> label
+SHIPPED_PRICES: Dict[str, Dict[str, Any]] = copy.deepcopy(_PRICE_LIST["prices"])  # as config/price_list.json has them
 _PRICES: Dict[str, Dict[str, Any]] = _PRICE_LIST["prices"]  # zone -> item -> value
 DEPENDS = "depende"  # the sheet's "Depende": staff price it case by case
 
@@ -85,7 +90,76 @@ def _validate() -> None:
             raise RuntimeError(f"config/zones.json: service_limits names unknown service {key!r}")
 
 
-_validate()
+def check_value(where: str, value: Any) -> Optional[str]:
+    """What's wrong with a price the admin panel is given, if anything - in Spanish: the client reads it."""
+    try:
+        _check_value(where, value)
+    except RuntimeError:
+        pass
+    else:
+        return None
+    if isinstance(value, list) and len(value) == 2 and all(map(_is_number, value)):  # "170/160"
+        low, high = (_written(v) for v in sorted(value))
+        return f"{where}: un precio desde-hasta va de menor a mayor: {low}/{high}."
+    shown = "/".join(map(_written, value)) if isinstance(value, list) else _written(value)
+    return f"{where}: «{shown}» no es un precio. Escriba un número, un desde-hasta (160/170), «{DEPENDS}» o déjelo vacío."
+
+
+def _written(value: Any) -> str:
+    """A price as the panel writes it: 160, 12,5."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(int(value)) if float(value).is_integer() else str(value).replace(".", ",")
+    return str(value)
+
+
+# what the admin panel's prices have that the bot doesn't use - a value that isn't a price (data/panel.json edited by hand: the panel
+# checks what it saves) - in Spanish, for the panel's Inicio and Precios
+LEFT_OUT: List[str] = []
+
+
+def _with_panel_changes() -> None:
+    """The zones' prices as the client left them in the admin panel ("Precios"), over config/price_list.json, which a `git pull`
+    updates: each zone it has a row for, that row - a value in it that isn't a price as config/price_list.json has it, and said
+    (LEFT_OUT), the rest as set. A zone where we don't serve (zones.json, or the panel's "Zonas") has none. Should they still not
+    hold, the bot starts with the shipped prices - and says so."""
+    rows = copy.deepcopy(SHIPPED_PRICES)
+    LEFT_OUT.clear()
+    changed = (panel_store.at_start("prices") or {}).get("prices")
+    if isinstance(changed, dict):
+        for zone, row in changed.items():
+            if zone not in locations.ZONES or not isinstance(row, dict):
+                continue
+            rows[zone] = {}
+            for item, value in row.items():
+                if item not in ITEMS:
+                    continue
+                wrong = check_value(f"{locations.ZONES[zone].get('label') or zone} - {ITEMS[item]}", value)
+                if wrong is None:
+                    rows[zone][item] = value
+                    continue
+                logger.error("panel: price %s.%s = %r isn't a price - the bot uses config/price_list.json's", zone, item, value)
+                LEFT_OUT.append(wrong)
+                if item in SHIPPED_PRICES.get(zone, {}):
+                    rows[zone][item] = SHIPPED_PRICES[zone][item]
+    _use(rows)
+    try:
+        _validate()
+    except RuntimeError as exc:
+        logger.error("panel: the prices set in the admin panel don't hold (%s) - the bot uses config/price_list.json's", exc)
+        LEFT_OUT[:] = ["Todos los precios del panel: no se pudieron usar"]
+        _use(SHIPPED_PRICES)
+        _validate()
+
+
+def _use(rows: Dict[str, Dict[str, Any]]) -> None:
+    _PRICES.clear()
+    _PRICES.update(copy.deepcopy(rows))
+    for zone in _PRICES:
+        if zone in locations.ZONES and locations.ZONES[zone].get("no_service"):
+            _PRICES[zone] = {}  # where we don't serve (zones.json, or the panel's "Zonas"), no prices
+
+
+_with_panel_changes()
 
 
 def has_prices(zone: Optional[str]) -> bool:
@@ -215,7 +289,11 @@ def estimate(conversation, zone: Optional[str] = None, zone_adjustment: float = 
                 "item": None, "unit_price": None, "unit_price_max": None, "surcharges": [],
                 "surcharges_unpriced": [], "amount": None, "amount_max": None}
         lines.append(line)
+        from app import intake  # here: app.intake needs nothing of this module
+        instead = intake.without_photo(conversation, block)  # without a photo, what the client's list asks is what's checked
         for detail in rules.get("check", []):
+            if instead is not None and detail not in instead.lines:
+                continue  # a mattress's dirt level: its list asks for the stains instead
             if detail not in values and detail not in block.unknown:  # what they don't know, the card says already
                 seen = conversation.photos or block.sent
                 to_check.append(f"{service.label}: {service.details[detail].label} " + ("(ver foto)" if seen else "sin indicar"))

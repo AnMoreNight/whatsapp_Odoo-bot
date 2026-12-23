@@ -17,7 +17,6 @@ It doesn't say what we're waiting for, nor who we are, so what they write to it 
 información?", "Sí" (asks_which) and "¿Quién es?" (asks_who) get all of it asked again; "No, gracias" (intake.turns_down)
 is the end of it (app/main.py _answers_reminder)."""
 
-import asyncio
 import logging
 import re
 import time
@@ -26,7 +25,8 @@ from typing import Awaitable, Callable, Dict, Optional
 from zoneinfo import ZoneInfo
 
 from app import store
-from app.intake import WAITING_INFO, lines, plain, spain_salutation
+from app.background import pause, stopping
+from app.intake import part_of_day, plain, waiting_info, with_greeting
 from app.services import detect_services
 
 logger = logging.getLogger("faq-bot")
@@ -44,8 +44,9 @@ _failed: Dict[str, float] = {}  # customer -> when it wasn't
 
 
 def text(at: Optional[float] = None) -> str:
-    """"Buenos días," and the client's line."""
-    return lines(f"{spain_salutation(at)},", WAITING_INFO)
+    """"Buenos días," and the client's line, as they wrote it - one opening with a greeting of its own ("Buenos días!, quedamos a la
+    espera...") has that one, as the hour's, and one for any hour ("Buenas, quedamos...") the hour's words: not two."""
+    return with_greeting(waiting_info(), part_of_day(at))
 
 
 def due_at(wrote_at: float) -> float:
@@ -58,6 +59,11 @@ def due_at(wrote_at: float) -> float:
     return min(max(wanted, opens), closes).timestamp()
 
 
+def last_chance(wrote_at: float) -> float:
+    """The latest it can go to someone whose last message is from `wrote_at`."""
+    return wrote_at + _OPEN_SECONDS - _AT_LEAST_SECONDS
+
+
 def is_due(wrote_at: Optional[float], now: float) -> bool:
     """It's time, and WhatsApp still delivers it - not at night, if the bot was stopped when it was time."""
     return (wrote_at is not None and due_at(wrote_at) <= now <= wrote_at + _OPEN_SECONDS - _AT_LEAST_SECONDS
@@ -66,18 +72,23 @@ def is_due(wrote_at: Optional[float], now: float) -> bool:
 
 # ---- looking for who to remind -----------------------------------------------------------------------------------
 
-async def run(remind: Callable[[str], Awaitable[Optional[bool]]]) -> None:
+async def run(remind: Callable[[str], Awaitable[Optional[bool]]], switched_on: Callable[[], bool] = lambda: True) -> None:
     """Look every minute, for as long as the bot runs. `remind`: reminds a customer if it's their time for it - True once
-    it's sent, False when it wasn't accepted, None when there's nothing to remind them of (app/main.py _remind)."""
+    it's sent, False when it wasn't accepted, None when there's nothing to remind them of (app/main.py _remind).
+    `switched_on`: whether it's on now (the admin panel) - off, nobody is looked at."""
     logger.info("Reminding customers, the next day, of what they haven't sent us")
-    while True:
-        await look(remind)
-        await asyncio.sleep(_EVERY_SECONDS)
+    while not stopping():
+        if switched_on():
+            await look(remind)
+        if not await pause(_EVERY_SECONDS):
+            return
 
 
 async def look(remind: Callable[[str], Awaitable[Optional[bool]]]) -> None:
     """Everyone who may be due: whoever has written within the 24 hours."""
     for phone in store.active_since(time.time() - _OPEN_SECONDS):
+        if stopping():  # the bot is stopping: the rest after the restart
+            return
         if time.time() - _failed.get(phone, 0) < _AGAIN_SECONDS:
             continue
         try:

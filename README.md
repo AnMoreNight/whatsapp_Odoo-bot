@@ -1821,7 +1821,7 @@ charged as any other reply of the bot ([360dialog's prices](https://docs.360dial
 - An FAQ answer could ask for the photo ("Con las medidas aproximadas y una foto… te damos precio cerrado al momento.") and the
   questions after it ask for it again. It's asked for once now, in the questions (`_with_resume`).
 
-Checked by `tests/reminder_check.py` (167 checks on both numbers, local rules, Odoo and 360dialog faked). With the real AI
+Checked by `tests/reminder_check.py` (169 checks on both numbers, local rules, Odoo and 360dialog faked). With the real AI
 (gpt-6-luna for messages, gpt-6.1-sol for photos), some 130 invented chats were run twice, three of them with public photos.
 What they showed to be wrong was fixed and run again.
 
@@ -1954,6 +1954,7 @@ says best where they are wins (`intake._named_town`):
 | "En un pueblo", "Un pueblo de Sevilla" | asked which one, as before |
 | "Sevilla capital, al lado de Tomares" | the city itself |
 | "Le paso la foto", "Una alfombra blanca, estoy en Murcia", "Tengo dos hermanas en Sevilla" | not El Paso, Blanca or Dos Hermanas |
+| "La Moraleja", "Vivo en la Alameda, Sevilla" | not Moraleja (Cáceres) nor Alameda (Málaga): an article before a name is part of it (2026-12-23) - "en la Puebla del Río", "en el Ejido" are those towns |
 
 A town among other words is taken only with its province: one the message names, the two written alike (both capitalised or neither;
 a sentence's first word, as phones capitalise it, either), or the one they told us before we asked "¿ciudad o pueblo?" - words like
@@ -2038,6 +2039,296 @@ de largo") and is now a note for staff. Messages with several numbers in them (s
 still are, a few with another of their numbers (a postal code where a length was). Checked by `tests/seen_in_photo_check.py`;
 `tests/photo_feedback_check.py` (the cut-off sofa: no longer asked) and `tests/reminder_check.py` were changed to match.
 
+## The bot's own sends, and the admin panel (2026-12-22)
+
+The client's list of that day, point by point. Their texts are in `config/client_reference.json` (`automations`,
+`admin_panel`, `wording.rules`).
+
+**A mattress and no photo of it.** Like the sofa (2026-12-15), in the client's words:
+
+> Para darle un presupuesto aproximado nos indica por favor:
+> - Tamaño del colchón
+> - Nivel de suciedad (qué tipo de manchas tiene: sudor, orina)
+> - ¿Tiene suciedad por ambos lados?
+> Con dicha información le daremos un presupuesto aproximado.
+
+Only what they haven't told is listed. A sofa and a mattress, neither with a photo, get one list: one opening, the lines under
+"Del sofá:" and "Del colchón:", one closing. Once part of a list is answered, the rest is asked in the list's own words. An
+answer is read for the item whose list was asked last, and a run-on one ("Manchas de sudor y por los dos lados") is cut where
+another question's answer starts. The card shows only what the list asked: no "nivel de suciedad sin indicar" for a mattress.
+
+**Two items asked about at once.** A reply is read for the item whose questions it can only answer ("de 135" is a mattress's
+size), and then as a reply to that item's questions alone: "Unos 80" is the house's square metres, not its rooms too. One that
+could answer either ("En dos", "Unos 80", "Solo en una", with the house's metres and rooms and "¿Cuántos colchones...?" both
+open) goes to the item asked about last only if it answers more of that item's questions than of the other's; otherwise the
+local rules read nothing and leave it to the AI. When the bot's last message asked only for a photo of the item just added, what
+the reply states outright of that item ("3 plazas, gris, manchas de comida") is that item's, not answers to the other's list.
+A number that is one of a choice's values counts as that choice only said as one ("de 135", "135x190", "135 cm") or as the answer
+to the question that offered it: "La casa es de 90" or "Unos 150", after the house's questions, are its metres, not a mattress of
+90 or 150, and "Unos 90 metros" never is one. "90m2" and "10 x 12 metros" are the house's surface; "3 plazas" isn't its metres. A
+bare count with two items' questions open ("Son 6", "Dos", "3, gris") reads nothing with the local rules: the AI reads it. One
+list for two items answered a line or a sentence per item is read item by item. "2,10, beige, poco sucio" to the sofa's list is
+its length, noted for staff - not 2 seats, also when the AI writes 2: a count that is only the whole part of a length isn't one.
+
+**The next day's reminder** now says "Quedamos a la espera de la información solicitada para poder remitirle un presupuesto
+aproximado.", after "Buenos días," or "Buenas tardes,". One sent in the old wording still counts as the reminder. A text set in the
+panel that opens with a greeting of its own ("Buenos días!, quedamos a la espera...") has it changed to the hour's ("Buenas
+tardes!, quedamos..."): not a second one in front.
+
+**The follow-up of a price** (`app/followups.py`). Three days after staff's price, if the customer has said neither yes nor no
+(nor "lo pienso", which counts as an answer), from 10:00 to 20:00 in Spain:
+
+> Buenos días,
+> Le mandamos su presupuesto hace 3 días, nos gustaría saber si llegaron a tomar alguna decisión. Para cualquier duda nos indica y lo conversamos, ¡gracias!
+
+It goes once per request. It doesn't go if staff have written to the customer since the price (they followed it up themselves),
+or if the bot is stopped for them. Within 24 hours of the customer's last message it goes as a message of the bot's, with "Buenas
+tardes" if it's the afternoon. After that, WhatsApp only takes an approved template: `seguimiento_presupuesto`, made from the
+text with "Enviar a Meta" in the panel. Until Meta approves it, the follow-up reaches only those who wrote within the 24 hours.
+A day the bot was stopped isn't made up for later.
+
+A greeting is recognised however it's written - "¡Buenos días!", "Hola, buenos días", "buenos dias", "Muy buenos días", or a wording
+given in Frases -, both to change it to the hour's in a message of the bot's and to keep a template that opens with another part
+of the day's from going. Each send is marked as gone before it goes out, and unmarked if it doesn't go: one cut by a restart while
+going (a template through Odoo is several calls) may have gone, and isn't sent twice.
+
+**The visits.** Staff give the day and the customer agrees. Most chats since November go that way, and the bot now keeps the visit
+(`app/visits.py`, table `visits`). The AI reads it (since 2026-12-23): when a message may be about the visit (it names a day, an
+hour or the visit; a day was said in the last three days; or a visit is coming), the AI gets the last two weeks of the chat, each
+message with its day ("martes 2026-12-22"), a calendar and the visit already noted, and says whether a visit is agreed and for
+which day and hour, or called off. Its answer is checked before it's kept (a day from today to six months ahead; an hour of the
+clock or a part of the day; the same day with no hour keeps the hour noted), and one customer's messages are read one at a time,
+in order. A day or hour one side asks for waits for the other side's yes ("Mejor a las 11" - "Vale": 11:00); a yes that waits for
+the price ("Vale, ¿y cuánto sería?") or names no day ("Sí, aunque pasado Reyes sería mejor") isn't one; asking to move a visit
+("¿Se podría adelantar?") doesn't call it off, "Al final lo dejamos" does; the day we pick up is a visit even with the delivery
+time in the same message ("Se puede recoger el lunes. La entrega es de 7 a 10 días"); a window is kept from its start ("de 9 a
+13,30": 9:00). Without the AI (no key, no credit, the chat out of reach) the rules below read each message as it comes. The AI's
+reading costs an estimated $1–3 a month (one reading is about 2,500 tokens in and 40 out, for each message that may be about a
+visit). What's kept, by the AI and by the rules alike:
+
+| In the chat | Kept |
+|---|---|
+| Staff: "¿Le viene bien el jueves 24 a las 10?" - the customer: "Sí, perfecto" | the visit, Thursday 24 at 10:00 |
+| Staff: "Le confirmo la cita para el lunes 28 a las 9" ("queda agendado", "le esperamos el...") | the visit, straight away |
+| The customer: "¿Podría ser el viernes por la mañana?" - staff: "Sí, sin problema" | the visit, Friday "por la mañana" |
+| The customer: "No puedo ese día, mejor el martes 29" | nothing yet: their day waits for staff's yes |
+| "Viernes 18" or "Lunes 26 entonces" as the answer, the day after the visit was talked about | the visit, that day |
+| "¿El martes o el jueves?", "la semana que viene", a day months away | nothing |
+| "Mañana le llamamos", "Mañana le paso el presupuesto", "¡Hasta mañana!", "Tengo que cancelar la cita de mañana" | nothing |
+| "Mañana está completo", "Le confirmo que el lunes no podemos ir", "dame un momento y le confirmo" | nothing |
+| "El sofá de 3-4 plazas", "el secado es de 2-4 horas", "portal 1, 8-2" | nothing: not dates |
+| Staff: "El jueves a las 10" - the customer: "Sí, pero mejor a las 11" | nothing yet: the hour offered back waits for staff's yes ("Vale": Thursday at 11:00); the same the other way round ("A las 11 no podemos, a las 10") |
+| Staff: "¿Le viene bien el jueves a las 10 o no?" - the customer: "Me viene perfecto" ("nos parece bien", "está bien") | the visit: "o no" asks, it doesn't say no |
+| Staff: "¿Le viene bien el jueves a las 10?" - the customer: "Vale, hasta el jueves" | the visit: a goodbye, not "del lunes hasta el jueves" |
+| "¿Para cuándo lo necesitaría?" (the bot's or staff's) - the customer: "Para el viernes" | nothing: when they need it by, not the visit's day |
+| A visit noted, then "Al final lo dejamos", "Cancele la cita, por favor", "El lunes al final no puedo, ya le diré" | with the AI, the visit removed (no reminder for it); without it, it stays until staff remove it in the panel |
+| A visit noted, then "¿Se podría adelantar al viernes?" - staff: "Sí, el viernes a las 10" - the customer: "Perfecto" | the visit moved to Friday 25 at 10:00 (with the AI); asked only, it stays as it was |
+
+Without the AI, the rules read each sentence clause by clause (split at commas and at "pero", "aunque"...): a clause that says no, cancels, moves or is
+full counts for nothing, nor does one about calling, sending, the price, a photo or the address; a booking word ("agendado",
+"le confirmo la cita") makes the day a visit. A yes settles the day offered; a yes that only defers ("lo veo y le confirmo")
+doesn't. Days are read: "hoy", "mañana", "pasado mañana", "el martes", "el martes de la semana que viene", "el 23",
+"el día 23", "el 23 de diciembre", "23/12". So are hours: "a las 10", "a las 17:30", "a las 5" (17:00), "a las diez y media", "por
+la mañana", "a mediodía". A later day moves the visit (and its reminder goes for the new day); it doesn't add a second one; a new
+hour alone moves it to that hour, and an hour agreed alone keeps the day agreed. "Sí, pero la semana que viene" ("después de
+Reyes", "en enero") doesn't take the day offered; "Le confirmo si pasaremos el jueves" puts the answer off, it doesn't book; an
+hour the customer gives for something else ("Estoy en casa hasta las 14:00") isn't an offer; "... o prefiere otro día" at the end still offers the day; "¿Cuándo quiere que
+pasemos?" asks for the visit's day, not for when they need it. Replayed
+on 863 real chats of the older number (local rules, nothing sent to the AI). The panel lists the visits, where one agreed by phone
+can be added and a wrong one corrected or removed.
+
+With the visit kept, two sends are ready: **the reminder the day before** and **the yearly message** a year after. Both are off
+until the client gives their texts ("tengo que darte el mensaje a mandar"). So is the **bedbug preparation text**, sent after
+staff's price for a bedbug treatment ("PENDIENTE POR MI PARTE PASARTE EL TEXTO"). The client switches each on in the panel once
+its text is in. Their texts can use `{fecha}` and `{hora}` (the visit's day and hour) and `{dias}`; a visit corrected while its reminder is going
+out isn't marked as reminded, so the reminder goes again with the right day and hour; each needs its template for
+outside the 24 hours, made the same way.
+
+**Notices** (`app/notices.py`): "Cerramos del 24 al 26 de diciembre", with a first and a last day. While one is in force, the
+first reply the bot sends each customer is followed by the notice, as a message of its own once all of the reply has gone (a
+request completed gets its closing, the method and "En breve le daremos su presupuesto personalizado." first; a reply held
+while the customer is still writing, once it's sent): once per customer,
+and not part of what the bot asked.
+
+**Alerts** (`app/alerts.py`): the AI with no credit (429 "insufficient_quota") or an expired key (401); a 360dialog number whose
+key is refused (401/403) or that WhatsApp says can't send (account locked, number not registered, payment) - when a send fails,
+and every half hour from WhatsApp's health status of the number (`GET /health_status`: BLOCKED), so a number cut off is noticed
+even when nobody writes to it; messages WhatsApp took and didn't deliver for a reason of the number's own (a failed status with
+such a code; in Odoo, an account error, or the latest three to two customers or more); the number in Odoo unreadable for ten
+minutes. Each shows in the panel while it lasts and goes to `STAFF_NOTIFY_NUMBERS` by WhatsApp when it starts, at most every six
+hours - also when it comes and goes. It goes as the template `aviso_bot` from whichever working number has it approved ("Enviar la
+plantilla a Meta" on the Alertas page); otherwise as a plain message from the number that staff member wrote to within the last
+24 hours - WhatsApp delivers nothing else -, tried again every half hour while nobody could be told. A number that works again
+ends its alert; it stays listed as over. In the number in Odoo, a number cut off with nobody writing goes unnoticed: Odoo gives no
+health status the bot can read. A reply that WhatsApp or Odoo certainly didn't take is tried once more; if it still doesn't go,
+it isn't counted as said (nor as their last reply) and staff get an alert to write to that customer.
+
+**The number in Odoo.** A reply or template whose answer from Odoo was lost (it may have gone) is kept in the database as maybe
+the bot's: read back, after a restart or a while with Odoo down too, it is the bot's - once: staff writing the same words after
+it are staff, and the bot stops for them. When the bot stops (an update, "Aplicar cambios"), the reader finishes the read under
+way, and a message of staff's is marked read only once handled: their price being read when it stopped is read again when it's
+back. A notice doesn't go to a customer staff are writing to, or the bot is stopped for: it goes with the next reply it sends.
+
+### The admin panel
+
+At `https://<the bot's ngrok domain>/admin`, in Spanish, behind `ADMIN_PASSWORD` (`.env`). Without the password there's no
+panel. The client's 13 functions:
+
+| Page | What it changes | In force |
+|---|---|---|
+| Textos | the method texts (Lavado Premium, chinches) with their links; the CV address | at once |
+| Frases | the bot's own phrases (117): greeting, questions, closings, goodbyes. `{items}`-style blanks are the bot's to fill | after "Aplicar cambios" |
+| Preguntas | the 372 FAQ entries: search, change, add, take out, back to the original | after "Aplicar cambios" |
+| Avisos | temporary notices with a first and a last day | at once |
+| Recordatorios | each send on or off, its days, hour and text; its templates' state on each number; "Enviar a Meta". An hour no template that can go fits is refused (one that opens "Buenos días" can't go at 16:00; rejected, paused or missing ones don't count): another hour, or a text for Meta that doesn't open that way. "Enviar a Meta" refuses a text that couldn't go at the hour saved, and the page warns when no template fits it. A send switched off takes any hour | at once |
+| Envíos y citas | what goes in the next 7 days, cancelled per customer; the visits, added, corrected, removed | at once |
+| Precios | the price table by zone, by hand or as an Excel file (download it, change it, upload it) | after "Aplicar cambios" |
+| Recargos | surcharges and discounts by zone (white upholstery, heavy dirt, pet urine, several chairs, several items); extra euros by town, kept under the town's name as the bot reads it ("La Moraleja" as typed, not Moraleja in Cáceres; a town of another zone's province refused; a name the bot reads as a town of the list, "Sevilla centro", refused; one not on the list kept with a note that it applies only when written that way, and which town the bot takes it for as a whole answer, if any: "San Pedro de Alcántara" is Alcántara, in Cáceres) | after "Aplicar cambios" |
+| Zonas | where they serve and where not | after "Aplicar cambios" |
+| Clientes | the bot stopped or started for one customer (start = staff's /bot, which the customer sees in the chat); the staff pause (60 minutes) | at once |
+| Estadísticas | per month (in Spain): customers who wrote, requests, prices sent (also those in a PDF or a photo the customer answered: accepted + rejected + "lo pensarán" + no answer = priced), euros accepted, visits, follow-ups and reminders sent (each one logged); how many customers asked for each thing, from each town and zone, on each number - each once, those who stopped half-way too | - |
+| Alertas | what's failing, and what failed | - |
+| Registro | every change made in the panel | - |
+
+**Where it's kept.** `data/panel.json` holds the changes, next to the database, and `data/panel_log.jsonl` logs them. Nothing
+goes in `config/` or `faq_data/`, so a `git pull` neither loses them nor conflicts with them. Back them up with `data/bot.db`.
+Phrases, FAQ, prices and zones are read as the bot starts. "Aplicar cambios" on the Inicio page restarts it: what's under way
+finishes first (a reminder or follow-up being sent goes, and no other starts: cut in the middle, it could go twice), and systemd (`Restart=always`) starts it again within seconds; if something under way holds it open, it exits
+90 seconds later all the same. A phrase changed in the panel is still recognised
+in its old wording in earlier chats (`panel_store.as_now`), so "asked once" keeps working. What can't be used (a price that
+isn't one, an FAQ entry without an answer) is refused when saved; in a file edited by hand, only the part that doesn't hold (one
+FAQ entry, one phrase, one zone's field, one price) is skipped and logged, and the bot uses what it ships with there - a price
+left out is listed on Inicio and Precios. An empty (null) entry is taken as absent; a surcharge or an added FAQ entry without
+what it needs is skipped whole.
+
+**Security.** A signed session cookie (12 hours, HttpOnly, SameSite=Strict, Secure over https), signed with the password and a
+random secret made on the first start (`data/panel_secret`, kept with the data): changing the password logs everyone out. Every
+form carries the session's token. Five wrong passwords from one address make it wait 15 minutes; fifty from anywhere, everyone -
+except a browser the password was right in during the last six months (a second cookie), so a guesser can't keep the client out
+of their own panel. What's posted is read up to a cap (2 MB a form, 6 MB the Excel), the rest refused unread. Pages aren't cached
+and can't be framed. The password is the only lock on a public address: make it long.
+
+**On the server:**
+
+```bash
+sudo -u bot git -C /opt/srcleaner-bot pull
+sudo -u bot /opt/srcleaner-bot/.venv/bin/pip install -r /opt/srcleaner-bot/requirements.txt   # openpyxl, for the Excel file
+sudo nano /opt/srcleaner-bot/.env        # ADMIN_PASSWORD=<a long password>
+sudo systemctl restart srcleaner-bot
+```
+
+ngrok's free plan shows its own warning page the first time a browser opens the address ("You are about to visit..."): "Visit
+Site" once, and the panel opens.
+
+`FOLLOW_UPS=false` stops all the bot's own sends except the next day's reminder, and its checks of the numbers (for a copy of
+the bot used for tests). Checked by `tests/panel_check.py`: 215 checks covering each page, what it saves and when the bot uses it,
+the login's lockout, the visits, the sends on their day and their hours, notices, alerts, statistics; and `tests/review_fixes_check.py`:
+501 checks on the visits read clause by clause, two items asked about at once, a hand-edited data/panel.json, the statistics,
+templates that may have gone, staff told of an alert, the numbers' health and undelivered messages, the sends stopped in between,
+greetings however they're written, Odoo's answers and what may have gone through it, the reader at a stop, replies that didn't go,
+a stopped customer's file, a notice after a held reply, places named with an article. Nothing is sent: the sends, 360dialog, Odoo
+and Meta are faked. The AI's part was checked with the real model (gpt-6-luna) on invented replies, twice.
+
+## Two more reviews (2026-12-23)
+
+A review of the 2026-12-22 work found 36 problems, and a review of their fixes 53 more (shapes the fixes missed, or broke). Each
+was reproduced, fixed and checked again: the checks below fail on the code before the fix.
+
+**The visits read from the chat.** The AI reads them now (see "The visits" above); the rules read them as before when it can't
+be asked, and better. An agreed day is kept when the yes comes with a goodbye or a wish ("Ok, pues hasta mañana", "¡Felices fiestas
+y hasta el lunes!", "así lo tengo limpio para Navidad"), with a question of its own ("Sí, perfecto. ¿Tengo que quitar los
+cojines?"), with the hour left for later ("Nos vemos el jueves y le confirmo la hora": Thursday, no hour), with a length or the
+time something takes ("El sofá tiene 2.10 de largo", "El secado tarda unas 4h": not hours), or with the customer's own hour ("A las
+10 no puedo, a las 11 estoy disponible" + "Perfecto": 11:00; "estoy en casa desde las 12" + "Vale, pues a las 12": 12:00). "A las
+10,30" is 10:30. No visit is made from "Mañana le pasaremos el presupuesto", from a day for a call ("¿Cuándo quiere que le
+llamemos?" + "Mañana") or for when it must be ready ("¿Para cuándo quiere que esté lista la alfombra?" + "Para el viernes"): a visit
+already agreed stays as it was, its reminder too. "Mañana o pasado no podemos, ¿le viene bien el lunes?" + "Sí" is Monday; "El
+jueves no puedo, ¿y el lunes?" + "Sí, sin problema" is Monday; "¿Qué día le mando a los chicos?" asks for the visit's day. Checked
+with 306 invented chats (177 that the code before read wrong, 129 it read right) and 14 of a visit already noted that the chat
+calls off, moves or keeps: the AI (gpt-6-luna) read 306 and 305 of the 306 in two runs, and 14 of the 14 twice (the one miss: "Vale,
+pero mejor el lunes" to "el jueves a las 10" kept at 10:00, a reading the case itself allows); the rules alone, 296 of the 306 and
+6 of the 14 (they don't call a visit off). The rules replayed on the older number's chats (863, read on this PC only): no visit they
+set before is lost, and 5 more are set.
+
+**Numbers go to the item they're said of.** "Un colchón de 150 y tengo chinches en un piso de 90 metros" is one mattress of 150
+and a house of 90 m², not two mattresses - and so whatever words come between the house and its number ("tendrá unos 90", "La
+casa tendrá 90", "alrededor de 90", "Una casa antigua de 150", "un piso pequeño de 90"). "Mi casa tiene más de 90" is 90 m², not
+"in more than one room"; "Tengo chinches desde hace 2 semanas" is a time; "en más de una" is the yes to "¿Ha encontrado chinches en
+más de una habitación?", and "Sí, en el colchón y en el sofá" to it is a yes too - no mattress or sofa added to clean. A place said
+of an item is the item's ("El de casa es de 135": the mattress's size). With the house's questions waiting, an answer to another
+item's ("Son dos, uno de 135 y otro de 90", "2, 135 y 90", "3 plazas, 2,10 de largo y 90 de fondo", "Mide 2 metros", "No tiene
+manchas") isn't read as the house's metres, rooms or its no; nor the AI's reading added to with it. "135 x 190" or "135 x 1,90" is
+the size, not 190 or 90 mattresses; "Uno de 1,35", one of 135; "colchones, son dos, de 135", two of 135; "Dos, de 135, y otro de
+90", three; "Colchón de 135 y sofá", one sofa (not 135). "90,3,si" is 90 m², 3 rooms and yes. A trailing "sí" or "no" answers the
+item's own question ("150, pis de gato, sí"): only the other items of the chat can take a word from it. Stains told with "No tengo
+foto" are read, not asked. A first message's count goes with the item it's said before ("Tengo chinches y quiero limpiar 2
+colchones": no house of 2 m²), and "dos colchones uno de 1,35 y otro de 0,90" is two, of 135 and 90.
+
+**Sending.** A follow-up or reminder that Meta turns down (the account, or the template) isn't marked as sent: it's tried again
+ten minutes later, then twenty, then every half hour, so a refusal isn't repeated every minute and one that ends at midday still
+lets the day's send go; its template's state is asked once per try. Stopped while Odoo is slow to say which templates it has, a
+follow-up isn't marked; stopped once Odoo was asked to send it, it may have gone and is marked (not sent twice). One with nothing to
+send it as (no template approved yet; only "Buenos días" in the afternoon) leaves the chat as it was. The bot's question that
+WhatsApp or Odoo refused twice isn't counted as asked: the customer's next message gets it; the same for "Vamos a revisar
+disponibilidad...", the "¿Para cuándo lo necesitaría?" after it and "En breve un comercial se pondrá en contacto con usted.".
+360dialog answering 502 or 504 (its gateway lost Meta's answer) is "may have gone", like a timeout: not sent twice.
+
+**Messages read late.** What Odoo brings after the bot was stopped, or out of reach, goes as it would have gone then: both
+directions in the order they were written (a customer's yes after the price staff sent before it accepts that price; a price sent
+after the yes comes after it), and each customer message judged as of when it was written: one staff answered meanwhile gets
+nothing from the bot (staff are told of what it asks), one written while staff's pause ran is as while staff write, and only one
+written once the pause would have ended gets the bot's reply. That holds for every reply: to the request, to a comment on the price
+("Es muy caro"), to "Lo pienso y le digo", to a CV, to thanks, to a yes to a price sent as a voice note, and for the panel's notices
+after it. Stopped while Odoo brings a customer's message, the bot leaves it unread and answers it after the restart. Staff's
+message is dated when they wrote it, to the last millisecond of its second: the pause for their writing ran from then, and "mañana"
+in a message sent at 23:59:59 is the day after that day.
+
+**Greetings.** A text opening with both parts' greetings fits any hour, and is sent as written: "Buenos días/tardes", "Buenas
+tardes o noches", "Buenos días, buenas tardes, ...", "Buenos días - Buenas tardes", "Buenos días y buenas tardes" ("Buenos días,
+buenas noticias" isn't one). A neutral opener ("Buenas,", "¡Buenas!", "Hola,", "Hola buenas", "Muy buenas,") gets the hour's
+greeting in its place or after it, never a second line of greeting; a part's greeting after one ("Buenas, buenos días, ...",
+"Hola, buenas, buenos días, ...") is changed where it stands, and "¡Hola!" keeps its "!". "Buenas" opens as a greeting only as one:
+"Buenas noticias: ..." gets the hour's greeting on a line before it. A part's greeting reworded in the panel ("Hola" for the morning)
+doesn't make every "Hola" a morning greeting. The next day's reminder text is sent as the client writes it (blank lines, no
+greeting of its own: the hour's is added), and is still recognised as the reminder when the customer answers it. In Recordatorios,
+every hour a send may go at is checked, on each number: an hour none of its templates can go at is refused, unless the text being
+saved fits it - then it's saved, with a warning that outside the customer's 24 hours it waits for Meta to approve that text, and the
+"Enviar este texto a Meta como plantilla" button; a refused save keeps what was typed on the page. An hour at which a send can go
+but not later in its window (a visit noted after 14:00 for tomorrow, with only a «Buenos días» template) is warned of; a newer
+template that can't go at that hour, while an older one is sent instead, is said. Only approved, pending or in-appeal templates
+count (not draft, rejected or paused ones). "Enviar a Meta" refuses a text that couldn't go at the hour saved. The page's note says
+what's done with texts opening "Hola,", "Buenas," or "Muy buenas,".
+
+**Places.** A town said with an article its name hasn't is that town where something places them in its province: "El Arahal"
+after "Sevilla" (or with Sevilla named, or the AI's Sevilla), "Estoy en El Padul" after "Granada", "En el Rincón de la Victoria"
+after "Málaga", "La Cala de Mijas" (Mijas), "En un pueblo, el Arahal" - and only where it's said as a place: "En la ciudad, vivo en
+el quinto" after "Zaragoza" is Zaragoza (not Quinto), "La blanca tiene manchas" after "Murcia" isn't Blanca; "La Moraleja" isn't
+Moraleja (Cáceres). "Ciudad Real" (or Ciudad Rodrigo) isn't "la ciudad": "¿ciudad o pueblo?" is asked, and "En un pueblo,
+Tomelloso" read. A town named with its province, however they're joined ("Priego, Córdoba", "Priego (Córdoba)", "Priego -
+Córdoba", "Priego/Córdoba", "priego cordoba", "Priego, provincia de Córdoba"; in a first message too), is the province's town of
+that name, or the one whose name begins so: Priego de Córdoba - its surcharge too -, and staff see "el cliente escribió «Priego»:
+se toma como Priego de Córdoba - comprobar". Named with a province it isn't in, it's the town in its own province, with a note for
+staff: "Benidorm, Valencia" is Benidorm (Alicante), and "Tarancón, Madrid" is told "no damos servicio en Cuenca". A name the files
+lack is kept as said, in the province named ("Ciudad Quesada (Alicante)"), with "«Ciudad Quesada» no está en los ficheros de
+códigos postales (provincia de Alicante, la que dijo el cliente) - comprobar si es Alicante o un pueblo de la provincia" (or
+"comprobar de qué municipio es", in a zone with no main city); a town we don't know, in a province named where the client doesn't
+go, is told so (Teruel). The AI's province (it gives one only when sure) picks among towns of a name too. An Odoo contact is kept
+as the chat read it ("Ciudad Quesada, Alicante") and read the same way later. "Sevilla" with the postal code 41600 is Arahal (out
+of the city), unless they said "Sevilla capital"; with a code the files lack, the capital only when its third digit is 0 (41019),
+else "el municipio no se sabe: fuera de Sevilla". A shared location's town is the part with the postal code ("41310 Brenes,
+Sevilla": Brenes, even where the files lack it). "Tacoronte" is Tacoronte, not «San Cristóbal de La Laguna / Tacoronte».
+
+**The panel's surcharges and FAQ.** A town's surcharge applies however the town is spelled: "La Almunia de Doña Godina" (the
+postal code's) is «Almunia de Doña Godina (La)» (the list's), and Tacoronte's surcharge reaches its postal code 38350 and a customer
+who writes "Tacoronte". A name the bot reads as another town of the zone ("El Arahal") is refused ("Póngalo a Arahal"), and so is
+"Priego" in zone Córdoba, with "Un cliente que escriba «Priego, Córdoba» queda en Priego de Córdoba: póngalo a Priego de Córdoba.";
+one it reads as a town of another province when said alone ("Ciudad Quesada", Quesada in Jaén) is saved as typed, with that said.
+An FAQ entry added by hand without a question is left out of the panel's list as the bot leaves it out (it was an error page).
+
+Checked by `tests/review_fixes_check.py` (501 checks), `tests/visits_ai_check.py` (128), `tests/places_r6_check.py`
+(83), `tests/intake_r6_check.py` (183) and the checks added to the other test files. Nothing is sent: the sends, 360dialog, Odoo and Meta are faked. The AI's part was checked with the real
+model (gpt-6-luna) on invented chats, twice: the visits as above; the places and intake answers on 52 chats.
+
 ## Known limits of this version
 
 - Conversation state and seen-message ids live in a local SQLite file, which assumes one server process. Running several workers would need a shared database (e.g. PostgreSQL) and a shared per-customer lock.
@@ -2048,14 +2339,34 @@ still are, a few with another of their numbers (a postal code where a length was
 - With the AI, the FAQ answer is its pick, checked by a second question to it. Without it, the match is local (stemming + TF-IDF + fuzzy): fine for a focused FAQ set, but it answers less.
 - Someone who writes to the wrong number, or to sell us something, is asked what they'd like cleaned, like anyone who names nothing.
 - The local reader (no AI) only understands what's stated outright or answers our own question, in words its patterns know: a colour that isn't on its list is asked again (twice at most). With the AI on, this doesn't arise.
-- The price is read from staff's text message: a price sent as a photo, PDF or voice note isn't read (the request stays in price review). The customer's yes to it still counts once they come back to it (see "Customers who come back"). The appointment isn't recorded yet (next steps).
+- The price is read from staff's text message: a price sent as a photo, PDF or voice note isn't read (the request stays in price review). The customer's yes to it still counts once they come back to it (see "Customers who come back"). The visit is kept when the chat agrees a day ("The visits" above); one agreed by phone, only if it's added in the panel.
 - On a 360dialog number, what the customer and staff said before 2026-12-10 isn't available to the bot (WhatsApp gives no past messages). A customer who comes back to that is recognised by what they write, and staff are told to look at the chat. On the number in Odoo, the whole chat is read.
 - On a 360dialog number, a photo from long ago can't be downloaded any more (WhatsApp keeps files for a limited time). It counts as sent, and staff see it in the chat.
 - A customer who simply stops answering half-way isn't reported to staff (only one who says they give up). They get one reminder the next day; after that, nothing more is sent.
 - The AI reads "¿Hacéis limpieza de alfombras a domicilio?" as "¿limpiáis alfombras?": it gets "Sí." and the questions, not where
   rugs are washed (which "¿Laváis las alfombras a domicilio?" gets).
 - Two photos of the same sofa from different angles, both whole, count as two sofas shown: each photo is read on its own. Staff see every photo.
-- Tests: `python tests/smoke_360dialog_check.py`, `python tests/returning_customer_check.py`, `python tests/photo_feedback_check.py`, `python tests/job_and_other_work_check.py`, `python tests/odoo_number_check.py`, `python tests/earlier_chat_check.py`, `python tests/told_once_check.py`, `python tests/no_photo_check.py`, `python tests/reminder_check.py`, `python tests/first_message_check.py`, `python tests/two_numbers_check.py` (local rules, the AI and Odoo faked, nothing sent). They aren't needed on the server, and aren't in the repository: they're only on the PC the bot is written on (`tests/` is in `.gitignore`), to be copied by hand to another.
+- With local rules only (the AI out of credit, or its key expired), some places stay unread or are read as another: a town said
+  with an article its name hasn't, with no province anywhere ("en el Rincón de la Victoria" in a first message, "El Ferrol" alone);
+  a town missing from the client's files said with its province ("Encinas Reales, Córdoba" is kept as Córdoba, "¿ciudad o pueblo?"
+  follows, and "En un pueblo, Encinas Reales" then gets "¿En qué pueblo se encuentra?"); after "Córdoba", "Priego" alone (Priego de
+  Córdoba by its everyday name) is Priego, in Cuenca; after "Alicante", "Ciudad Quesada" isn't read (the place stays Alicante);
+  "Priego en Córdoba" is Córdoba, and "¿ciudad o pueblo?" follows. The AI reads all of these (checked with the real model,
+  twice). An Odoo contact "El Arahal" with no state isn't read, with the AI or without it (staff see the contact).
+- With local rules only, a first message's numbers are lost when a size is vague ("Hola, un colchón de matrimonio y dos de 90": one
+  mattress of 90) or has no unit ("Mi sofá es de 3 plazas y el de mi madre de 2": one sofa); "90 tiene la casa" (the number before
+  the house) is a mattress of 90, and "El piso tiene cerca de 90" reads nothing. The AI reads these.
+- With local rules only, a visit called off in the chat stays until staff remove it in the panel (Citas), and these aren't read:
+  the hour given as when they're home ("no estoy en casa hasta las 12", "vuelvo a las 6"); an hour said after the day was agreed;
+  a yes after a question of theirs, or not at the start ("Y el jueves sí, perfecto"); "a la misma hora" on another day. The AI reads
+  them (checked with the real model, twice).
+- A visit noted after 14:00 for the next day, when the only template approved for its reminder opens with «Buenos días», gets no
+  reminder outside the customer's 24 hours: the panel warns of it when the hour is saved, nothing at the time.
+- A text Meta approved as a template on one number counts as sent for both: one approved on «nuevo» but missing or rejected on
+  «antiguo» can't be sent again from the panel (Recordatorios).
+- Read late from Odoo, a burst of messages is judged as of its latest one: one written while staff wrote and another an hour later,
+  read in the same poll, are answered together, as of the later.
+- Tests: `python tests/smoke_360dialog_check.py`, `python tests/returning_customer_check.py`, `python tests/photo_feedback_check.py`, `python tests/job_and_other_work_check.py`, `python tests/odoo_number_check.py`, `python tests/earlier_chat_check.py`, `python tests/told_once_check.py`, `python tests/no_photo_check.py`, `python tests/reminder_check.py`, `python tests/first_message_check.py`, `python tests/two_numbers_check.py`, `python tests/place_answer_check.py`, `python tests/unread_answer_check.py`, `python tests/seen_in_photo_check.py`, `python tests/panel_check.py`, `python tests/review_fixes_check.py`, `python tests/visits_ai_check.py`, `python tests/places_r6_check.py`, `python tests/intake_r6_check.py` (local rules, the AI and Odoo faked, nothing sent). They aren't needed on the server, and aren't in the repository: they're only on the PC the bot is written on (`tests/` is in `.gitignore`), to be copied by hand to another.
 
 ## Odoo
 
@@ -2104,6 +2415,9 @@ app:
   WhatsApp's `*bold*` (the method texts) is posted as HTML bold: Odoo's window shows
   asterisks as typed and never bold (client, 2026-12-09), and Odoo turns `<b>` back into
   `*bold*` in the message it sends;
+- a post or template Odoo didn't answer (a timeout, a 5xx) may have gone: it counts as sent, so it isn't sent twice, and its
+  echo is taken as the bot's own, not as staff writing; one Odoo refused (4xx) or never got (no connection) didn't go, and is
+  tried again or told another way;
 - an outgoing message the bot didn't post is staff writing from Odoo: the bot pauses
   for that customer, reads the price, and `/bot` hands the chat back - as with a message
   from the WhatsApp Business App;
@@ -2155,6 +2469,6 @@ bot uses the API key, so that doesn't affect it).
 
 ## Next steps (toward the Odoo integration)
 
-1. Follow-ups for no answer, rejected or postponed requests; scheduling once accepted - the price staff send and the customer's answer are recorded already (`app/budget.py`), the request record has the fields for the appointment.
+1. The texts of the visit's reminder, the yearly message and the bedbug preparation, from the client (each is off until then); the visit in Odoo's Calendar.
 2. Odoo: live once the bot restarts with the `ODOO_*` settings (see "Odoo" above). Later: a draft quotation from their products once staff approve the price, and the appointment in their Calendar/Appointments.
 3. Deploy the server somewhere persistent (small VPS, Render, Fly.io) instead of ngrok, with a real domain + HTTPS.
