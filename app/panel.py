@@ -78,9 +78,21 @@ _LOG_NAMES = {**_PART_NAMES, "phrases_before": "frases", "process_info": "textos
 
 _CSS = """
 body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#f5f6f8;color:#1d2330;font-size:15px}
-header{background:#1f3b57;color:#fff;padding:10px 16px}header b{font-size:17px}
-nav{display:flex;flex-wrap:wrap;gap:4px;padding:8px 12px;background:#fff;border-bottom:1px solid #dde1e6}
-nav a{padding:5px 9px;border-radius:6px;color:#1f3b57;text-decoration:none}nav a.on{background:#1f3b57;color:#fff}
+.top{position:sticky;top:0;z-index:20;box-shadow:0 1px 3px rgba(16,24,40,.08)}
+.bar{max-width:1212px;margin:0 auto;padding:0 16px;display:flex;align-items:center;gap:12px;box-sizing:border-box}
+header{background:#1f3b57;color:#fff}header .bar{min-height:56px;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;color:#fff;text-decoration:none}
+.brand .logo{flex:none;width:32px;height:32px;border-radius:8px;background:#fff;color:#1f3b57;display:flex;align-items:center;justify-content:center}
+.brand b{font-size:16px;white-space:nowrap}
+.brand .sub{color:#c3d1df;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:1px solid rgba(255,255,255,.3);padding-left:10px}
+button.exit{flex:none;background:transparent;border-color:rgba(255,255,255,.55);color:#fff;padding:6px 16px}
+button.exit:hover{background:rgba(255,255,255,.14);border-color:#fff}
+nav{background:#fff;border-bottom:1px solid #dde1e6;position:relative}nav .bar{gap:2px;flex-wrap:wrap;padding:0 6px;position:relative}
+nav a{padding:12px 10px 10px;color:#475467;text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap;font-size:14px;font-weight:500}
+nav a:hover{color:#1f3b57;border-bottom-color:#c5ccd6}nav a.on{color:#1f3b57;border-bottom-color:#1f3b57}
+@media (max-width:760px){header .bar{min-height:52px}.brand .sub{display:none}
+nav .bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}nav .bar::-webkit-scrollbar{display:none}
+nav::after{content:"";position:absolute;top:0;right:0;bottom:1px;width:28px;background:linear-gradient(90deg,rgba(255,255,255,0),#fff);pointer-events:none}}
 main{max-width:1180px;margin:0 auto;padding:16px}
 h1{font-size:21px;margin:6px 0 14px}h2{font-size:17px;margin:22px 0 8px}
 .box{background:#fff;border:1px solid #dde1e6;border-radius:8px;padding:12px 14px;margin:10px 0}
@@ -97,6 +109,12 @@ th{background:#eef1f5;font-weight:600}td.num{text-align:right}
 form.inline{display:inline}label{display:block;margin:6px 0 3px;font-weight:600}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
 """
+_BRAND = ('<a class="brand" href="/admin"><span class="logo"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">'
+          '<path fill="currentColor" d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-4.5 3.6a.5.5 0 0 1-.8-.4V17H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/>'
+          '</svg></span><b>SR Cleaner</b><span class="sub">Panel del bot de WhatsApp</span></a>')
+# on a phone the tabs are one row that scrolls: the open one is brought into view - the row only, never the page
+_NAV_SCRIPT = ('<script>(function(){var n=document.querySelector("nav .bar"),a=n&&n.querySelector("a.on");'
+               'if(a&&n.scrollWidth>n.clientWidth)n.scrollLeft=a.offsetLeft-(n.clientWidth-a.offsetWidth)/2;})();</script>')
 
 
 # ---- helpers -------------------------------------------------------------------------------------------------------
@@ -277,12 +295,12 @@ def _page(request: Request, session: str, title: str, body: str) -> Response:
     if active and path not in ("/admin", "/admin/alertas"):
         flash += f'<div class="box err">Hay {len(active)} alerta(s): <a href="/admin/alertas">ver</a>.</div>'
     nav = "".join(f'<a href="{href}" class="{"on" if href == path else ""}">{_e(name)}</a>' for href, name in _NAV)
-    logout = _button(session, "/admin/salir", "Salir", {})
+    logout = _button(session, "/admin/salir", "Salir", {}, "exit")
     return _headers(HTMLResponse(
         f'<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<meta name="robots" content="noindex"><title>{_e(title)} - Panel SR Cleaner</title><style>{_CSS}</style></head><body>'
-        f'<header><b>Panel del bot de WhatsApp</b> <span style="float:right">{logout}</span></header><nav>{nav}</nav>'
-        f'<main><h1>{_e(title)}</h1>{flash}{body}</main></body></html>'))
+        f'<div class="top"><header><div class="bar">{_BRAND}{logout}</div></header><nav><div class="bar">{nav}</div></nav></div>'
+        f'<main><h1>{_e(title)}</h1>{flash}{body}</main>{_NAV_SCRIPT}</body></html>'))
 
 
 def _plain(text: str) -> str:
@@ -295,9 +313,11 @@ def _login_page(error: str = "") -> Response:
     message = f'<div class="box err">{_e(error)}</div>' if error else ""
     return _headers(HTMLResponse(
         f'<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        f'<meta name="robots" content="noindex"><title>Panel SR Cleaner</title><style>{_CSS}</style></head><body><main style="max-width:420px">'
-        f'<h1>Panel del bot de WhatsApp</h1>{message}<form method="post" action="/admin/login" class="box">'
-        f'<label for="password">Contraseña</label><input id="password" type="password" name="password" autofocus style="width:100%">'
+        f'<meta name="robots" content="noindex"><title>Panel SR Cleaner</title><style>{_CSS}</style></head><body>'
+        f'<div class="top"><header><div class="bar">{_BRAND}</div></header></div><main style="max-width:420px;padding-top:40px">'
+        f'<h1>Acceso al panel</h1>{message}<form method="post" action="/admin/login" class="box">'
+        f'<label for="password">Contraseña</label><input id="password" type="password" name="password" autofocus '
+        f'style="width:100%;box-sizing:border-box">'
         f'<p><button>Entrar</button></p></form></main></body></html>'))
 
 
