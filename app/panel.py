@@ -37,7 +37,6 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app import (alerts, faq, followups, jobs, locations, notices, panel_store, pricing, services, stats, store, templates,
                  visits)
-from app.channels import all_channels
 from app.config import settings
 from app import conversation as conversations
 from app.intake import opening_greeting, part_of_day, spain_salutation, with_greeting
@@ -67,10 +66,11 @@ _secret: Optional[bytes] = None
 _STATES_TIMEOUT = 12  # asking 360dialog and Odoo for the templates' state
 _WHATSAPP_LIMIT = 4096  # the longest text WhatsApp sends
 
-_NAV = (("/admin", "Inicio"), ("/admin/textos", "Textos"), ("/admin/frases", "Frases"), ("/admin/faq", "Preguntas"),
+_NAV = (("/admin/textos", "Textos"), ("/admin/frases", "Frases"), ("/admin/faq", "Preguntas"),
         ("/admin/avisos", "Avisos"), ("/admin/recordatorios", "Recordatorios"), ("/admin/envios", "Envíos y citas"),
         ("/admin/precios", "Precios"), ("/admin/recargos", "Recargos"), ("/admin/zonas", "Zonas"), ("/admin/clientes", "Clientes"),
         ("/admin/estadisticas", "Estadísticas"), ("/admin/alertas", "Alertas"), ("/admin/registro", "Registro"))
+_HOME = _NAV[0][0]  # the page the panel opens on: after the login, from /admin and from the logo
 _PART_NAMES = {"phrases": "frases", "faq": "preguntas frecuentes", "prices": "precios y recargos", "zones": "zonas"}
 _LOG_NAMES = {**_PART_NAMES, "phrases_before": "frases", "process_info": "textos generales", "process_info_before": "textos generales",
               "cv_email": "correo para currículums", "notices": "avisos", "reminders": "recordatorios", "templates": "plantillas",
@@ -109,7 +109,7 @@ th{background:#eef1f5;font-weight:600}td.num{text-align:right}
 form.inline{display:inline}label{display:block;margin:6px 0 3px;font-weight:600}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
 """
-_BRAND = ('<a class="brand" href="/admin"><span class="logo"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">'
+_BRAND = ('<a class="brand" href="' + _HOME + '"><span class="logo"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">'
           '<path fill="currentColor" d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-4.5 3.6a.5.5 0 0 1-.8-.4V17H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/>'
           '</svg></span><b>SR Cleaner</b><span class="sub">Panel del bot de WhatsApp</span></a>')
 # on a phone the tabs are one row that scrolls: the open one is brought into view - the row only, never the page
@@ -265,7 +265,7 @@ async def _posted(request: Request) -> Tuple[Dict[str, str], Optional[Response]]
         return {}, denied
     form = await _form(request)
     if not hmac.compare_digest(form.get("csrf", ""), _csrf(session)):
-        return {}, _redirect("/admin", error="El formulario ha caducado: vuelva a intentarlo.")
+        return {}, _redirect(_HOME, error="El formulario ha caducado: vuelva a intentarlo.")
     return form, None
 
 
@@ -288,11 +288,15 @@ def _page(request: Request, session: str, title: str, body: str) -> Response:
         ok = error = ""
     flash = (f'<div class="box ok">{_e(ok)}</div>' if ok else "") + (f'<div class="box err">{_e(error)}</div>' if error else "")
     waiting = panel_store.waiting()
-    if waiting and path != "/admin":
-        flash += (f'<div class="box warn">Cambios guardados que esperan a «Aplicar cambios» (en <a href="/admin">Inicio</a>): '
-                  f'{_e(", ".join(_PART_NAMES[p] for p in waiting))}.</div>')
+    if waiting:  # phrases, FAQ, prices and zones are read as the bot starts: on every page, with the button
+        flash += (f'<div class="box warn"><b>Cambios guardados que el bot aún no usa:</b> {_e(", ".join(_PART_NAMES[p] for p in waiting))}. '
+                  f'<span class="muted">Los usará al reiniciarse: tarda unos segundos, y lo que esté contestando termina antes.</span><div style="margin-top:10px">'
+                  + _button(session, "/admin/aplicar", "Aplicar cambios (reinicia el bot)", {"back": path}, "",
+                            "¿Reiniciar el bot ahora para aplicar los cambios?") + '</div></div>')
+    if pricing.LEFT_OUT and path != "/admin/precios":  # listed there (_left_out)
+        flash += '<div class="box warn">Hay precios guardados que el bot no usa: <a href="/admin/precios">ver Precios</a>.</div>'
     active = alerts.active()
-    if active and path not in ("/admin", "/admin/alertas"):
+    if active and path != "/admin/alertas":
         flash += f'<div class="box err">Hay {len(active)} alerta(s): <a href="/admin/alertas">ver</a>.</div>'
     nav = "".join(f'<a href="{href}" class="{"on" if href == path else ""}">{_e(name)}</a>' for href, name in _NAV)
     logout = _button(session, "/admin/salir", "Salir", {}, "exit")
@@ -326,7 +330,7 @@ async def login_page(request: Request) -> Response:
     if not _enabled():
         return _not_found()
     if _session(request):
-        return _redirect("/admin")
+        return _redirect(_HOME)
     return _login_page()
 
 
@@ -350,7 +354,7 @@ async def login(request: Request) -> Response:
         return _login_page("Contraseña incorrecta.")
     _failures.pop(address, None)
     logger.info("panel: logged in (%s)", address)
-    response = _redirect("/admin")
+    response = _redirect(_HOME)
     secure = request.headers.get("x-forwarded-proto") == "https" or request.url.scheme == "https"
     response.set_cookie(_COOKIE, _new_session(), max_age=_SESSION_SECONDS, httponly=True, samesite="strict", secure=secure, path="/admin")
     response.set_cookie(_DEVICE_COOKIE, _new_device(), max_age=_DEVICE_SECONDS, httponly=True, samesite="strict", secure=secure, path="/admin")
@@ -367,52 +371,27 @@ async def logout(request: Request) -> Response:
     return response
 
 
-# ---- Inicio ----------------------------------------------------------------------------------------------------------
+# ---- /admin: the first page ------------------------------------------------------------------------------------------
 
 @router.get("/admin")
 async def home(request: Request) -> Response:
-    session, denied = _guard(request)
+    _, denied = _guard(request)
     if denied is not None:
         return denied
-    body = ""
-    active = alerts.active()
-    if active:
-        body += '<div class="box err"><b>Alertas</b><ul>' + "".join(
-            f'<li>{_e(a["title"])} <span class="muted">(desde {_e(_when(a["first_at"]))})</span></li>' for a in active) + \
-            '</ul><a href="/admin/alertas">Ver alertas</a></div>'
-    waiting = panel_store.waiting()
-    if waiting:
-        body += (f'<div class="box warn"><b>Cambios guardados que aún no usa el bot:</b> {_e(", ".join(_PART_NAMES[p] for p in waiting))}.'
-                 f'<p class="muted">El bot los usará al reiniciarse. Reiniciar tarda unos segundos; lo que esté contestando en ese momento '
-                 f'termina antes.</p>'
-                 + _button(session, "/admin/aplicar", "Aplicar cambios (reinicia el bot)", {}, "", "¿Reiniciar el bot ahora para aplicar los cambios?")
-                 + '</div>')
-    elif not pricing.LEFT_OUT:
-        body += '<div class="box ok">El bot usa todos los cambios guardados.</div>'
-    body += _left_out()
-    numbers = ", ".join(c.label for c in all_channels() if c.enabled and not c.is_sandbox) or "ninguno"
-    reminders = ", ".join(followups.NAMES[k].split(" (")[0] for k in followups.KINDS if followups.is_on(k)) or "ninguno"
-    in_force = notices.in_force()
-    stopped = sum(1 for _, record in store.conversations_since(time.time() - 90 * 86400) if record.get("bot_off_at"))
-    body += ('<div class="box"><table>'
-             f'<tr><th>Números</th><td>{_e(numbers)}</td></tr>'
-             f'<tr><th>IA (OpenAI)</th><td>{"configurada" if settings.openai_api_key else "sin clave: el bot usa solo sus reglas"}</td></tr>'
-             f'<tr><th>Envíos activados</th><td>{_e(reminders)}</td></tr>'
-             f'<tr><th>Avisos en vigor</th><td>{len(in_force)}</td></tr>'
-             f'<tr><th>Clientes con el bot parado</th><td>{stopped}</td></tr>'
-             f'<tr><th>Pausa cuando escriben ustedes</th><td>{conversations.pause_minutes():.0f} minutos</td></tr>'
-             '</table></div>')
-    return _page(request, session, "Inicio", body)
+    query = request.url.query  # what a redirect here said goes on with it (signed: _page checks it)
+    return _headers(RedirectResponse(_HOME + ("?" + query if query else ""), status_code=303))
 
 
 @router.post("/admin/aplicar")
 async def apply_changes(request: Request) -> Response:
-    _, denied = await _posted(request)
+    form, denied = await _posted(request)
     if denied is not None:
         return denied
     panel_store.apply()
+    back = form.get("back", "")
+    back = back if back in {href for href, _ in _NAV} else _HOME  # the page it was pressed on - only one of the panel's
     return _headers(HTMLResponse(
-        f'<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta http-equiv="refresh" content="12;url=/admin">'
+        f'<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta http-equiv="refresh" content="12;url={back}">'
         f'<title>Reiniciando</title><style>{_CSS}</style></head><body><main><div class="box warn">Reiniciando el bot para aplicar los '
         f'cambios... Esta página volverá al panel en unos segundos.</div></main></body></html>'))
 

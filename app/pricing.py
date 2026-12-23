@@ -113,7 +113,7 @@ def _written(value: Any) -> str:
 
 
 # what the admin panel's prices have that the bot doesn't use - a value that isn't a price (data/panel.json edited by hand: the panel
-# checks what it saves) - in Spanish, for the panel's Inicio and Precios
+# checks what it saves) - in Spanish, for the panel: listed on Precios, said on its other pages
 LEFT_OUT: List[str] = []
 
 

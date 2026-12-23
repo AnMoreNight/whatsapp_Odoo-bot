@@ -2172,7 +2172,7 @@ back. A notice doesn't go to a customer staff are writing to, or the bot is stop
 ### The admin panel
 
 At `https://<the bot's ngrok domain>/admin`, in Spanish, behind `ADMIN_PASSWORD` (`.env`). Without the password there's no
-panel. The client's 13 functions:
+panel. It opens on Textos. The client's 13 functions:
 
 | Page | What it changes | In force |
 |---|---|---|
@@ -2192,13 +2192,14 @@ panel. The client's 13 functions:
 
 **Where it's kept.** `data/panel.json` holds the changes, next to the database, and `data/panel_log.jsonl` logs them. Nothing
 goes in `config/` or `faq_data/`, so a `git pull` neither loses them nor conflicts with them. Back them up with `data/bot.db`.
-Phrases, FAQ, prices and zones are read as the bot starts. "Aplicar cambios" on the Inicio page restarts it: what's under way
+Phrases, FAQ, prices and zones are read as the bot starts. While saved ones wait, every page says which, with "Aplicar cambios":
+it restarts the bot, and the page comes back once it's up. What's under way
 finishes first (a reminder or follow-up being sent goes, and no other starts: cut in the middle, it could go twice), and systemd (`Restart=always`) starts it again within seconds; if something under way holds it open, it exits
 90 seconds later all the same. A phrase changed in the panel is still recognised
 in its old wording in earlier chats (`panel_store.as_now`), so "asked once" keeps working. What can't be used (a price that
 isn't one, an FAQ entry without an answer) is refused when saved; in a file edited by hand, only the part that doesn't hold (one
 FAQ entry, one phrase, one zone's field, one price) is skipped and logged, and the bot uses what it ships with there - a price
-left out is listed on Inicio and Precios. An empty (null) entry is taken as absent; a surcharge or an added FAQ entry without
+left out is listed on Precios, and every other page says so. An empty (null) entry is taken as absent; a surcharge or an added FAQ entry without
 what it needs is skipped whole.
 
 **Security.** A signed session cookie (12 hours, HttpOnly, SameSite=Strict, Secure over https), signed with the password and a
