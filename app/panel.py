@@ -6,7 +6,9 @@
  5-6 each send on or off, its days, hour, text       12 statistics (Estadísticas)
      (Recordatorios)                                 13 alerts: a number disconnected, the AI without credit (Alertas)
  7 what will be sent, cancelled per customer; the visits (Envíos)
-At /admin on the bot's own address, in Spanish, behind ADMIN_PASSWORD - without it, there's no panel. What it changes is kept
+At /admin on the bot's own address, in Spanish, behind ADMIN_PASSWORD - without it, there's no panel. The password can be changed
+in the panel (Contraseña, next to Salir): kept hashed in data/panel_password, in force until ADMIN_PASSWORD changes in .env - the
+way back in when it's forgotten. What it changes is kept
 by app/panel_store.py: phrases, FAQ, prices and zones once the bot restarts ("Aplicar cambios"), the rest at once.
 
 Security: a signed session cookie (HttpOnly, SameSite=Strict, Secure over https), a token of the session in every form, logins
@@ -63,6 +65,10 @@ _MAX_FORM = 2 * 1024 * 1024  # any form of the panel, the longest (the FAQ, the 
 _MAX_FIELDS = 5000
 _MAX_LOGIN = 4096
 _secret: Optional[bytes] = None
+_PASSWORD_ITERATIONS = 600_000  # PBKDF2-SHA256, for the password set in the panel: about 0.15 s - in a thread, the bot goes on
+_PASSWORD_MIN, _PASSWORD_MAX = 10, 200
+_password: Optional[dict] = None  # that password, as data/panel_password keeps it - read once (_panel_password)
+_password_read = False
 _STATES_TIMEOUT = 12  # asking 360dialog and Odoo for the templates' state
 _WHATSAPP_LIMIT = 4096  # the longest text WhatsApp sends
 
@@ -71,10 +77,12 @@ _NAV = (("/admin/textos", "Textos"), ("/admin/frases", "Frases"), ("/admin/faq",
         ("/admin/precios", "Precios"), ("/admin/recargos", "Recargos"), ("/admin/zonas", "Zonas"), ("/admin/clientes", "Clientes"),
         ("/admin/estadisticas", "Estadísticas"), ("/admin/alertas", "Alertas"), ("/admin/registro", "Registro"))
 _HOME = _NAV[0][0]  # the page the panel opens on: after the login, from /admin and from the logo
+_PASSWORD_PAGE = "/admin/contrasena"  # not a tab: a button next to "Salir"
 _PART_NAMES = {"phrases": "frases", "faq": "preguntas frecuentes", "prices": "precios y recargos", "zones": "zonas"}
 _LOG_NAMES = {**_PART_NAMES, "phrases_before": "frases", "process_info": "textos generales", "process_info_before": "textos generales",
               "cv_email": "correo para currículums", "notices": "avisos", "reminders": "recordatorios", "templates": "plantillas",
-              "pause": "pausa", "customers": "clientes", "visits": "citas", "sends": "envíos"}
+              "pause": "pausa", "customers": "clientes", "visits": "citas", "sends": "envíos",
+              "password": "contraseña"}
 
 _CSS = """
 body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#f5f6f8;color:#1d2330;font-size:15px}
@@ -86,11 +94,13 @@ header{background:#1f3b57;color:#fff}header .bar{min-height:56px;justify-content
 .brand b{font-size:16px;white-space:nowrap}
 .brand .sub{color:#c3d1df;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:1px solid rgba(255,255,255,.3);padding-left:10px}
 button.exit{flex:none;background:transparent;border-color:rgba(255,255,255,.55);color:#fff;padding:6px 16px}
-button.exit:hover{background:rgba(255,255,255,.14);border-color:#fff}
+button.exit:hover,a.exit:hover,a.exit.on{background:rgba(255,255,255,.14);border-color:#fff}
+.acts{flex:none;display:flex;align-items:center;gap:8px}
+a.exit{border:1px solid rgba(255,255,255,.55);border-radius:6px;color:#fff;text-decoration:none;padding:6px 16px}
 nav{background:#fff;border-bottom:1px solid #dde1e6;position:relative}nav .bar{gap:2px;flex-wrap:wrap;padding:0 6px;position:relative}
 nav a{padding:12px 10px 10px;color:#475467;text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap;font-size:14px;font-weight:500}
 nav a:hover{color:#1f3b57;border-bottom-color:#c5ccd6}nav a.on{color:#1f3b57;border-bottom-color:#1f3b57}
-@media (max-width:760px){header .bar{min-height:52px}.brand .sub{display:none}
+@media (max-width:760px){header .bar{min-height:52px}.brand .sub{display:none}button.exit,a.exit{padding:6px 10px}
 nav .bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}nav .bar::-webkit-scrollbar{display:none}
 nav::after{content:"";position:absolute;top:0;right:0;bottom:1px;width:28px;background:linear-gradient(90deg,rgba(255,255,255,0),#fff);pointer-events:none}}
 main{max-width:1180px;margin:0 auto;padding:16px}
@@ -155,7 +165,66 @@ def _server_secret() -> bytes:
 
 
 def _key() -> bytes:
-    return hmac.new(_server_secret(), b"srcleaner-panel:" + (settings.admin_password or "").encode(), hashlib.sha256).digest()
+    """What signs the panel's cookies and links: the server's secret with the password in force - the one set in the panel (its
+    hash), else ADMIN_PASSWORD."""
+    record = _panel_password()
+    secret = "set:" + record["hash"] if record else (settings.admin_password or "")
+    return hmac.new(_server_secret(), b"srcleaner-panel:" + secret.encode(), hashlib.sha256).digest()
+
+
+def _env_mark() -> str:
+    """ADMIN_PASSWORD (.env) as the record of the panel's password notes it, keyed by the server's secret: once it's another - put
+    on the server when the panel's is forgotten -, that one is in force again."""
+    return hmac.new(_server_secret(), b"admin-env:" + (settings.admin_password or "").encode(), hashlib.sha256).hexdigest()
+
+
+def _panel_password() -> Optional[dict]:
+    """The password set in the panel (_set_password) - None when there's none, or ADMIN_PASSWORD has changed since."""
+    global _password, _password_read
+    if not _password_read:
+        try:
+            record = json.loads(panel_store.PATH.with_name("panel_password").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            record = None
+        fits = (isinstance(record, dict) and all(isinstance(record.get(k), str) for k in ("salt", "hash", "env"))
+                and isinstance(record.get("iterations"), int))
+        _password, _password_read = (record if fits else None), True
+    return _password if _password and hmac.compare_digest(_password["env"], _env_mark()) else None
+
+
+def _hashed(password: str, salt: str, iterations: int) -> str:
+    """The password's hash: salted, and with the server's secret - the file alone lets no one try passwords. NFKC: an "ñ" is one
+    whatever keyboard typed it."""
+    return hashlib.pbkdf2_hmac("sha256", unicodedata.normalize("NFKC", password).encode(), bytes.fromhex(salt) + _server_secret(),
+                               iterations).hex()
+
+
+def _password_ok(given: str) -> bool:
+    """Whether it's the password in force: the panel's - slow on purpose, so it's asked in a thread -, else ADMIN_PASSWORD."""
+    record = _panel_password()
+    if record:
+        return hmac.compare_digest(_hashed(given, record["salt"], record["iterations"]), record["hash"])
+    return hmac.compare_digest(given.encode(), (settings.admin_password or "").encode())
+
+
+def _set_password(new: str) -> None:
+    """The new password, kept hashed in data/panel_password, readable by the bot's user only: whatever was signed with the one
+    before - every session, every browser known - is no longer valid."""
+    global _password, _password_read
+    salt = secrets.token_hex(16)
+    record = {"salt": salt, "iterations": _PASSWORD_ITERATIONS, "hash": _hashed(new, salt, _PASSWORD_ITERATIONS), "env": _env_mark(),
+              "at": time.time()}
+    path = panel_store.PATH.with_name("panel_password")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        try:
+            os.chmod(temporary, 0o600)  # one left over from before keeps its own
+        except OSError:
+            pass
+        json.dump(record, f)
+    os.replace(temporary, path)
+    _password, _password_read = record, True
 
 
 def _sign(value: str) -> str:
@@ -189,6 +258,21 @@ def _too_many(address: str, known_device: bool = False) -> bool:
     for key in (address, "*"):
         _failures[key] = [at for at in _failures[key] if now - at < _FAILURE_WINDOW]
     return len(_failures[address]) >= _MAX_FAILURES_PER_ADDRESS or (not known_device and len(_failures["*"]) >= _MAX_FAILURES)
+
+
+def _attempt(address: str) -> float:
+    """A password tried: counted as a failure before it's checked (in a thread), so many sent at once count at once."""
+    now = time.time()
+    _failures[address].append(now)
+    _failures["*"].append(now)
+    return now
+
+
+def _right(address: str, tried: float) -> None:
+    """It was right: that address starts afresh, and the try isn't a failure from everywhere either."""
+    _failures.pop(address, None)
+    if tried in _failures["*"]:
+        _failures["*"].remove(tried)
 
 
 def _new_device() -> str:
@@ -300,10 +384,12 @@ def _page(request: Request, session: str, title: str, body: str) -> Response:
         flash += f'<div class="box err">Hay {len(active)} alerta(s): <a href="/admin/alertas">ver</a>.</div>'
     nav = "".join(f'<a href="{href}" class="{"on" if href == path else ""}">{_e(name)}</a>' for href, name in _NAV)
     logout = _button(session, "/admin/salir", "Salir", {}, "exit")
+    account = (f'<div class="acts"><a class="exit{" on" if path == _PASSWORD_PAGE else ""}" href="{_PASSWORD_PAGE}">Contraseña</a>'
+               f'{logout}</div>')
     return _headers(HTMLResponse(
         f'<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<meta name="robots" content="noindex"><title>{_e(title)} - Panel SR Cleaner</title><style>{_CSS}</style></head><body>'
-        f'<div class="top"><header><div class="bar">{_BRAND}{logout}</div></header><nav><div class="bar">{nav}</div></nav></div>'
+        f'<div class="top"><header><div class="bar">{_BRAND}{account}</div></header><nav><div class="bar">{nav}</div></nav></div>'
         f'<main><h1>{_e(title)}</h1>{flash}{body}</main>{_NAV_SCRIPT}</body></html>'))
 
 
@@ -339,26 +425,29 @@ async def login(request: Request) -> Response:
     if not _enabled():
         return _not_found()
     address = _address(request)
-    # read first - a few bytes at most -, then checked, compared and noted with nothing awaited in between: many sent at once
-    # don't all pass the check before any is noted
+    # read first - a few bytes at most -, then checked and counted with nothing awaited in between, compared after (in a thread:
+    # slow with the panel's own password): many sent at once don't all pass the check before any counts
     form = await _form(request, _MAX_LOGIN, 5)
     if _too_many(address, _known_device(request)):
         logger.warning("panel: login refused - too many failed attempts (%s)", address)
         return _login_page("Demasiados intentos fallidos. Espere unos minutos.")
-    if not hmac.compare_digest(form.get("password", "").encode(), (settings.admin_password or "").encode()):
-        now = time.time()
-        _failures[address].append(now)
-        _failures["*"].append(now)
+    tried = _attempt(address)
+    if not await asyncio.to_thread(_password_ok, form.get("password", "")):
         logger.warning("panel: wrong password (%s)", address)
         await asyncio.sleep(1)
         return _login_page("Contraseña incorrecta.")
-    _failures.pop(address, None)
+    _right(address, tried)
     logger.info("panel: logged in (%s)", address)
     response = _redirect(_HOME)
+    _signed_in(request, response)
+    return response
+
+
+def _signed_in(request: Request, response: Response) -> None:
+    """The cookies of a browser the password was right in: its session, and the browser's own (_known_device)."""
     secure = request.headers.get("x-forwarded-proto") == "https" or request.url.scheme == "https"
     response.set_cookie(_COOKIE, _new_session(), max_age=_SESSION_SECONDS, httponly=True, samesite="strict", secure=secure, path="/admin")
     response.set_cookie(_DEVICE_COOKIE, _new_device(), max_age=_DEVICE_SECONDS, httponly=True, samesite="strict", secure=secure, path="/admin")
-    return response
 
 
 @router.post("/admin/salir")
@@ -369,6 +458,69 @@ async def logout(request: Request) -> Response:
     response = _redirect("/admin/login")
     response.delete_cookie(_COOKIE, path="/admin")
     return response
+
+
+# ---- the password ----------------------------------------------------------------------------------------------------
+
+@router.get(_PASSWORD_PAGE)
+async def password_page(request: Request) -> Response:
+    session, denied = _guard(request)
+    if denied is not None:
+        return denied
+    field = 'style="width:100%;box-sizing:border-box" required'
+    body = (f'<form method="post" action="{_PASSWORD_PAGE}" class="box" style="max-width:420px">{_hidden(session)}'
+            f'<label for="current">Contraseña actual</label><input id="current" type="password" name="current" '
+            f'autocomplete="current-password" {field}>'
+            f'<label for="new">Contraseña nueva</label><input id="new" type="password" name="new" autocomplete="new-password" '
+            f'minlength="{_PASSWORD_MIN}" maxlength="{_PASSWORD_MAX}" {field}>'
+            f'<label for="again">Repita la contraseña nueva</label><input id="again" type="password" name="again" '
+            f'autocomplete="new-password" {field}>'
+            f'<p class="muted">Al menos {_PASSWORD_MIN} caracteres. Al cambiarla, en los demás dispositivos hay que volver a entrar, '
+            f'con la nueva.</p><p><button>Cambiar la contraseña</button></p></form>'
+            f'<p class="muted">¿La ha olvidado? Quien mantiene el servidor puede ponerle una nueva.</p>')
+    return _page(request, session, "Cambiar la contraseña", body)
+
+
+@router.post(_PASSWORD_PAGE)
+async def change_password(request: Request) -> Response:
+    form, denied = await _posted(request)
+    if denied is not None:
+        return denied
+    address = _address(request)
+    if _too_many(address, _known_device(request)):  # the login's count: the current password isn't guessed here either
+        logger.warning("panel: password change refused - too many failed attempts (%s)", address)
+        return _redirect(_PASSWORD_PAGE, error="Demasiados intentos fallidos. Espere unos minutos.")
+    current, new = form.get("current", ""), form.get("new", "")
+    tried = _attempt(address)
+    if not await asyncio.to_thread(_password_ok, current):
+        logger.warning("panel: wrong password, changing it (%s)", address)
+        await asyncio.sleep(1)
+        return _redirect(_PASSWORD_PAGE, error="La contraseña actual no es correcta.")
+    _right(address, tried)
+    problem = _weak(new, form.get("again", ""), current)
+    if problem:
+        return _redirect(_PASSWORD_PAGE, error=problem)
+    await asyncio.to_thread(_set_password, new)
+    panel_store.note("password", "contraseña cambiada")
+    logger.info("panel: password changed (%s)", address)
+    response = _redirect(_PASSWORD_PAGE, ok="Contraseña cambiada. En los demás dispositivos se entra ya con la nueva.")
+    _signed_in(request, response)  # signed with the new one: this browser stays in, the others are out
+    return response
+
+
+def _weak(new: str, again: str, current: str) -> str:
+    """What's wrong with the new password - "" when nothing."""
+    if len(new) < _PASSWORD_MIN:
+        return f"La contraseña nueva debe tener al menos {_PASSWORD_MIN} caracteres."
+    if len(new) > _PASSWORD_MAX:
+        return f"La contraseña nueva puede tener {_PASSWORD_MAX} caracteres como mucho."
+    if new != new.strip():
+        return "La contraseña nueva no puede empezar ni terminar con un espacio."
+    if new != again:
+        return "Las dos contraseñas nuevas no coinciden."
+    if new == current:
+        return "La contraseña nueva es la misma que la actual."
+    return ""
 
 
 # ---- /admin: the first page ------------------------------------------------------------------------------------------

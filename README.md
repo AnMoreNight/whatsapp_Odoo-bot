@@ -2210,6 +2210,13 @@ except a browser the password was right in during the last six months (a second 
 of their own panel. What's posted is read up to a cap (2 MB a form, 6 MB the Excel), the rest refused unread. Pages aren't cached
 and can't be framed. The password is the only lock on a public address: make it long.
 
+**Changing the password.** "Contraseña", next to "Salir": the current password and the new one twice (10 characters at
+least, no space at either end). It's in force at once: the browser it was changed in stays in, every other one has to log in
+again with the new one. It's kept hashed in `data/panel_password` (PBKDF2-SHA256, 600,000 rounds, salted, with the server's
+secret; only the bot's user can read it), and `.env` doesn't change. Wrong current passwords count as the login's do. Registro
+says "contraseña cambiada", never the password. Forgotten: put a new `ADMIN_PASSWORD` in the server's `.env` and restart -
+that one is in force again, and the one set in the panel is no longer used. Checked by `tests/panel_password_check.py`.
+
 **On the server:**
 
 ```bash
