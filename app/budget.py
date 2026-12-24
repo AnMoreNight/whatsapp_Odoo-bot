@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from typing import Dict, Optional
 
 from app import ai_match, services
-from app.faq import is_acknowledgement
+from app.faq import is_acknowledgement, thanks_in
 from app.intake import lines, mentions_time, month_to_come, only_when, plain, when_with, without_questions
 from app.panel_store import phrase
 
@@ -173,6 +173,29 @@ def price_label(request: dict) -> str:
     return f"{amount:g}-{up_to:g} €" if up_to is not None else f"{amount:g} €"
 
 
+def asks_something(text: str) -> bool:
+    """A question in it - not a link's "?" ("...?igsh=")."""
+    return "?" in re.sub(r"https?://\S+", " ", text or "")
+
+
+def thanks_for_price(text: str, asked: bool = False) -> bool:
+    """They thank us for the price staff sent, and that's all: "Vale, perfecto, gracias", "Ok, muchas gracias", "Gracias". It
+    decides nothing - it isn't a yes, so "¿Para cuándo lo necesitaría?" isn't asked: the client (2026-12-24), "cuando nos dicen,
+    vale perfecto gracias, no veo bien que pregunte para cuándo lo necesitaría". A bare "Vale" or "Ok" still is a yes
+    (read_answer_locally). `asked`: what they answer asked them something ("¿Qué tal 110?", "¿Le parece bien?") - "Vale, gracias"
+    may say yes to it: not this."""
+    return not asked and is_acknowledgement(text) and thanks_in(text)
+
+
+def thanked(request: dict) -> bool:
+    """We've answered their thanks for the price they have now (aftercare.THANKS_FOR_PRICE): once for each price."""
+    return (request.get("thanked_at") or 0) >= ((request.get("price") or {}).get("approved_ts") or 0) > 0
+
+
+def mark_thanked(request: dict) -> None:
+    request["thanked_at"] = time.time()
+
+
 # ---- staff's price ---------------------------------------------------------------------
 
 async def read_price(text: str, request: dict) -> Optional[Dict]:
@@ -288,6 +311,7 @@ class FollowUp:
                                     # "¿me lo dejan en 80?") - staff's to answer
     wants: bool = False             # they say they want it done ("Sí, quiero el servicio") - whatever the price's state
     earlier: bool = False           # it comes back to something talked about before (app/returning.py)
+    thanks: bool = False            # they thank us for the price, and that's all (thanks_for_price)
 
 
 def _situation(request: dict, when_asked: bool, in_chat: bool = False, staff_said: str = "") -> str:
@@ -318,8 +342,11 @@ async def read_follow_up(text: str, request: dict, when_asked: bool, just_asked:
     """What the message says about the request: their answer to the price (only while it
     awaits one; a bare "ok" / "vale" / "sí" to it is a yes, and asking for a date is too),
     when they need it, whether they ask for a date, and whether they comment on the price
-    without deciding. All empty for anything else (a question, a thanks) - the usual
-    replies take it. `just_asked`: "¿Para cuándo lo necesitaría?" is the last thing we
+    without deciding. A thanks for the price and nothing more is `thanks`: "Vale, perfecto,
+    gracias" read here, before the AI, which took it for a yes and asked when (thanks_for_price);
+    in other words ("..., y feliz Navidad"), the AI's "agradece". All
+    empty for anything else (a question, a thanks for something else) - the usual replies
+    take it. `just_asked`: "¿Para cuándo lo necesitaría?" is the last thing we
     said - a short reply is its answer even without a day in it ("Me da igual").
     `in_chat`: the price was given by hand where the bot couldn't read it - it awaits their
     answer all the same, but only a yes said in words counts ("Vale, adelante"), not a bare
@@ -327,6 +354,9 @@ async def read_follow_up(text: str, request: dict, when_asked: bool, just_asked:
     adelante" after turning it down is a yes - said in words, not a bare "vale" to our
     goodbye."""
     awaiting, priced = awaits_answer(request) or in_chat, price_given(request)
+    asked = asks_something((request.get("price") or {}).get("message"))  # "¿Le parece bien?": their "Vale, gracias" says yes
+    if awaiting and thanks_for_price(text, asked):
+        return FollowUp(thanks=True)
     changing_mind = request.get("status") == REJECTED
     if ai_match.is_configured():
         try:
@@ -335,6 +365,9 @@ async def read_follow_up(text: str, request: dict, when_asked: bool, just_asked:
             read = None
         else:
             read = read or {}
+            if (awaiting and read.get("decision") == "agradece" and not asked and not asks_something(text)
+                    and read.get("pide_fecha") is not True and not _said(read.get("cuando"), 120)):
+                return FollowUp(thanks=True)  # the same thanks in other words: "Vale, perfecto, gracias y feliz Navidad"
             wants = read.get("decision") == "acepta"
             decision = _DECISIONS.get(read.get("decision")) if awaiting else None
             if (in_chat or changing_mind) and wants and is_acknowledgement(text):

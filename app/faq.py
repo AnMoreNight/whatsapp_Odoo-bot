@@ -561,6 +561,12 @@ def is_acknowledgement(text: str) -> bool:
     return bool(words) and all(_is_ack_word(word) for word in words) and not _NOT_ALONE.issuperset(words)
 
 
+def thanks_in(text: str) -> bool:
+    """It thanks us: "gracias" - "muchas gracias", "mil gracias", "grasias" too (a typo, as is_acknowledgement takes it)."""
+    words = [re.sub(r"(\w)\1+", r"\1", word) for word in _clean_for_greeting(text).split()]
+    return any(word == "gracias" or (len(word) >= 5 and Levenshtein.distance(word, "gracias") <= 1) for word in words)
+
+
 def _is_ack_word(word: str) -> bool:
     if word in _ACK_WORDS:
         return True

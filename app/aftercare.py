@@ -42,6 +42,11 @@ QUESTION_PASSED_ON = phrase("question_passed_on", "Lo consultaremos y en breve l
                             "Pregunta algo que solo ustedes saben")
 PRICE_GIVEN = phrase("price_given", "El precio que le indicamos es de {price}.", _AFTER, "Pregunta cuánto era",
                      "{price}: el precio que le dieron")  # "¿Cuánto era?" once staff sent it
+# a thanks for the price staff sent, and nothing more ("Vale, perfecto, gracias") - the client (2026-12-24): "no veo bien que pregunte
+# para cuándo lo necesitaría, tendría que decir. Muy bien, muchas gracias, para cualquier duda nos indica." It offers help, as
+# "¿Tiene alguna otra pregunta?" does (note_said)
+THANKS_FOR_PRICE = phrase("thanks_for_price", "Muy bien, muchas gracias. Para cualquier duda nos indica.", _AFTER,
+                          "Da las gracias por el precio", "\"Vale, perfecto, gracias\": no se le pregunta para cuándo lo necesita")
 THANKS_PASSED_ON = phrase("thanks_passed_on", "¡Gracias! La tendremos en cuenta.", _AFTER, "Manda una foto o su ubicación",
                           "Cuando ya tienen ustedes la solicitud")  # a photo or location for staff
 # what only the person dealing with them can answer - the price they were given, their appointment, their job
@@ -133,7 +138,7 @@ def goodbye(words: frozenset = frozenset()) -> str:
 def note_said(conversation: Conversation, body: str) -> None:
     """What we've just sent them asks if they've any other question, or says goodbye: when, as neither is for saying
     again after every thanks (courtesy)."""
-    if ANYTHING_ELSE in body:
+    if ANYTHING_ELSE in body or THANKS_FOR_PRICE in body:
         conversation.offered_at = time.time()
     if any(bye in body for bye in _GOODBYES.values()):
         conversation.goodbye_at = time.time()

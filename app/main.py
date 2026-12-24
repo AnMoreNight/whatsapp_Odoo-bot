@@ -33,6 +33,7 @@ from app.faq import (
     matches_both_ways,
     names,
     normalize_text,
+    thanks_in,
     without_asking,
 )
 from app.intake import (
@@ -589,8 +590,9 @@ async def _follow_up(channel: Channel, conversation: Conversation, message: dict
         return False  # something new to clean - or "otro sofá": a new request (or an item added), not this one
     if not (budget.awaits_answer(request) or _staff_writing(conversation)) and await _new_other_work(conversation, text):
         return False  # "¿Y limpian ventanas?": a specialist's (_other_work) - with a price to answer, the yes comes first
-    if aftercare.answers_offer(conversation, text) or (is_acknowledgement(text) and _waiting(conversation).get("said_at")):
-        return False  # "No, gracias" / "Sí" to "¿Tiene alguna otra pregunta?" - "Vale" to "En breve un comercial..."
+    if aftercare.answers_offer(conversation, text) or (is_acknowledgement(text) and (
+            _waiting(conversation).get("said_at") or _thanked_last(conversation, request))):
+        return False  # "No, gracias" / "Sí" to "¿Tiene alguna otra pregunta?" - "Vale" to "En breve un comercial..." or to our thanks
     # "¿Para cuándo...?" asked - or about to be, by the date step held for this burst ("Ok" + "Para el viernes") -
     # or they're waiting for the day, and say another ("Mejor el sábado")
     when_asked = budget.awaits_when(request) or bool((_held.get(conversation.phone) or {}).get("date_step")) \
@@ -607,6 +609,8 @@ async def _follow_up(channel: Channel, conversation: Conversation, message: dict
     read = await budget.read_follow_up(text, request, when_asked, just_asked=_own_question_pending(conversation),
                                        in_chat=in_chat,
                                        staff_said=returning.staff_said(conversation) if in_chat else "")
+    if read.thanks:
+        return _thanks_for_price(channel, conversation, message, request)
     decision = read.decision
     if read.wants_date and (request.get("status") in ("price_sent", "postponed", "rejected") or in_chat):
         decision = budget.ACCEPTED  # asking for a date is a yes - also days later
@@ -653,6 +657,53 @@ async def _follow_up(channel: Channel, conversation: Conversation, message: dict
     _date_step(channel, conversation, request, text, hello, asks=read.wants_date, answered=answers_when,
                accepted=decision == budget.ACCEPTED, moved_on=moved_on, when=read.when)
     return True
+
+
+def _thanks_for_price(channel: Channel, conversation: Conversation, message: dict, request: dict) -> bool:
+    """They thank us for the price staff sent, and that's all (budget.thanks_for_price): "Muy bien, muchas gracias. Para cualquier
+    duda nos indica." - the client's words (2026-12-24), where "¿Para cuándo lo necesitaría?" went. Once for each price, while
+    they haven't answered it. Held for the burst like any reply: anything else in it that needs one is the reply - but said while
+    staff's pause runs too, as the date step is, since their price always starts it (_say_thanks_for_price). Not when it's for
+    what staff wrote since - a question, the day ("Podemos ir el jueves") -, nor once staff have answered it (read late). True
+    when taken care of here."""
+    last_by_staff = returning.staff_said(conversation)
+    if (request.get("status") != "price_sent" or budget.thanked(request) or budget.asks_something(last_by_staff)
+            or budget.staff_talks_date(last_by_staff) or conversation.bot_off_at is not None
+            or (_current.get(conversation.phone) or {}).get("staffs") == _ANSWERED):
+        return False
+    text = message["text"]["body"].strip()
+    logger.info("[%s] %s thanks us for the price - no date step: %s", channel.id, conversation.phone, text)
+    if channel.send_read_receipts:
+        mark_as_read(channel, message["id"])
+    if settings.reply_wait_seconds > 0:
+        _held_for(channel, conversation)["thanks_for_price"] = request["id"]
+        _hold(channel, conversation, hello_back(text), answer=(aftercare.THANKS_FOR_PRICE, aftercare.OFFERED))
+    else:
+        _say_thanks_for_price(channel, conversation, {"answer": (aftercare.THANKS_FOR_PRICE, aftercare.OFFERED),
+                                                      "thanks_for_price": request["id"]}, _greeting_in(hello_back(text)))
+    return True
+
+
+def _say_thanks_for_price(channel: Channel, conversation: Conversation, held: dict, greeting: str) -> bool:
+    """The reply held for a thanks to the price (_thanks_for_price), said once for that price - while staff are writing too, but not
+    over something else in the burst that's theirs to answer (`noted`: _note_while_paused). True when that's the reply held."""
+    answer, request_id = held.get("answer"), held.get("thanks_for_price")
+    if not (answer and answer[0] == aftercare.THANKS_FOR_PRICE and request_id):
+        return False
+    request = next((r for r in conversation.requests if r.get("id") == request_id), None)
+    if (request is None or held.get("noted") or held.get("staffs") == _ANSWERED or budget.thanked(request)
+            or request.get("status") != "price_sent"):
+        return True
+    if _send_reply(channel, conversation, _greeted(greeting, aftercare.THANKS_FOR_PRICE), aftercare.OFFERED) is not None:
+        budget.mark_thanked(request)
+    return True
+
+
+def _thanked_last(conversation: Conversation, request: dict) -> bool:
+    """Our reply to their thanks for the price (_thanks_for_price) is the last thing said to them: an "ok" now is to that, not a yes
+    to the price."""
+    return (budget.thanked(request) and aftercare.THANKS_FOR_PRICE in conversation.last_reply
+            and returning.staff_wrote_at(conversation) <= request["thanked_at"])
 
 
 def _yes_to_price(conversation: Conversation, message: dict) -> bool:
@@ -911,11 +962,17 @@ async def _back_to_chat(channel: Channel, conversation: Conversation, message: d
     if wants == history.COURTESY and not by_photo:
         ours = chat.last_ours()
         to_staff = bool(ours) and ours[-1].who == history.STAFF
-        thanks = aftercare.thanks_back(text) if to_staff else ""
+        # a thanks to the price staff wrote, with no request of the bot's to keep it ("Vale, perfecto, gracias", "..., y felices
+        # fiestas" - read as nothing to answer): the client's closing, as _thanks_for_price says it - not when what staff wrote
+        # since asked something or went on to the day
+        for_price = to_staff and any(t.who == history.STAFF and budget.read_price_locally(t.text) is not None for t in ours) \
+            and not any(budget.asks_something(t.text) for t in ours) and not budget.staff_talks_date(ours[-1].text) \
+            and thanks_in(text) and not budget.asks_something(text)
+        thanks = (aftercare.THANKS_FOR_PRICE if for_price else aftercare.thanks_back(text)) if to_staff else ""
         if read.decision or thanks:  # "Lo pienso y os digo" - "Gracias" to what staff told them
             _take(channel, conversation, message)
             _hold(channel, conversation, hello_back(text), answer=_answer_to(read.decision) if read.decision
-                  else (thanks, aftercare.SAID_GOODBYE))
+                  else (thanks, aftercare.OFFERED if for_price else aftercare.SAID_GOODBYE))
             return True
         if kind in _PHOTO_TYPES or to_staff:
             logger.info("[%s] %s: nothing to answer: %s", channel.id, conversation.phone, text or f"[{kind}]")
@@ -2895,6 +2952,7 @@ def _say_held(channel: Channel, conversation: Conversation, held: dict) -> None:
                 "go_ahead": None, "for_staff": None, "answer": None,  # "Buenas" + "Sí, quiero el servicio": no "Dígame." after
                 "photo": held["photo"] and not thanks}
     if _staff_writing(conversation, held):
+        _say_thanks_for_price(channel, conversation, held, greeting)  # the bot's own reply to their price, as the date step
         return  # staff are talking to them
     # looking for work, or something only staff can answer: said also when an FAQ answer went out mid-burst
     said, for_staff, details = _answers_held(conversation, held), held.get("for_staff"), held.get("details")
@@ -2935,6 +2993,8 @@ def _say_held(channel: Channel, conversation: Conversation, held: dict) -> None:
             _send_reply(channel, conversation, aftercare.go_ahead(greeting), aftercare.OFFERED)
         return
     if held.get("answer") and (not held["force"] or conversation.stage == "idle"):  # "Quiero presupuesto" + "Perdone, ya no lo necesito"
+        if _say_thanks_for_price(channel, conversation, held, greeting):
+            return
         said, courtesy = held["answer"]
         # "Lo pienso" said again gets nothing more - a thanks does: it's for what staff have written since our last reply
         if said not in budget.REPLIES.values() or said not in conversation.last_reply:
@@ -3867,6 +3927,9 @@ async def _note_while_paused(channel: Channel, conversation: Conversation, messa
     request staff have ("También quiero limpiar este colchón de 135", and its photo) goes
     into it too. A greeting is kept for the reply to the rest of the burst (_keep_greeting)."""
     kind = message.get("type")
+    said = _said_in(message)
+    if settings.reply_wait_seconds > 0 and kind in _SENT_TYPES and not (kind == "text" and (only_greets(said) or is_acknowledgement(said))):
+        _held_for(channel, conversation)["noted"] = True  # something for staff in the burst: no thanks for the price over it
     if kind == "text":
         text = message["text"]["body"].strip()
         if only_greets(text):

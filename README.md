@@ -861,11 +861,12 @@ new request instead.
 |---|---|---|
 | "Quisiera confirmar la fecha de la limpieza", "¿Qué día pueden venir?" - before the price, after it, or days later | the date step (below); after the price, accepted too | "Vamos a revisar disponibilidad y en un momento le indicamos. ¿Para cuándo lo necesitaría?" |
 | "¿Tienen hueco esta semana?" (the when said) | the date step, with the when | "Vamos a revisar disponibilidad y en un momento le indicamos." |
-| "Sí, adelante", "Ok", "Vale", "Sí" (a bare yes to the price - "¿Qué tal 110?" / "ok") | accepted - the date step | "Muy bien. ¿Para cuándo lo necesitaría?" - even while staff are writing (see below) |
+| "Sí, adelante", "Ok", "Vale", "Sí" (a bare yes to the price - "¿Qué tal 110?" / "ok"), "Vale, gracias" to a price that asked ("¿Le parece bien?") | accepted - the date step | "Muy bien. ¿Para cuándo lo necesitaría?" - even while staff are writing (see below) |
 | "Genial, el sábado me viene bien", or a yes after an "Es urgente" earlier | accepted, with the when - the date step | "Muy bien. Vamos a revisar disponibilidad y en un momento le indicamos." |
 | "Lo pienso y le digo algo", "Lo consulto con mi pareja" | postponed (with the reason) | "De acuerdo, quedamos a la espera." (not while staff are writing) |
 | "No, gracias, es demasiado caro", "Ya lo he encontrado más barato" | rejected (with the reason) | "Entendido, muchas gracias por consultarnos." (not while staff are writing: what to say to a no is theirs) |
-| "Gracias", "Vale, gracias", "¿Incluye IVA?", "Depende de cuándo puedan venir" | nothing - not a decision | the usual reply (above) |
+| "Vale perfecto gracias", "Gracias", "Ok, muchas gracias. Felices fiestas" (a thanks, and nothing more) | nothing - not a decision | "Muy bien, muchas gracias. Para cualquier duda nos indica." - once for each price, while staff are writing too (see "A thanks for the price isn't a yes") |
+| "¿Incluye IVA?", "Depende de cuándo puedan venir" | nothing - not a decision | the usual reply (above) |
 | "Uf, es un poco caro", "¿Me lo dejan en 80?" | nothing - a comment on the price (`sobre_precio`) | "De acuerdo, lo tendremos en cuenta." / "Lo consultaremos y en breve le responderemos." - staff's to answer, maybe with an offer |
 | "No" / "Sí" to "¿Tiene alguna otra pregunta?" | nothing - it answers that question, not the price | the goodbye / "Sí, dígame." |
 
@@ -2329,6 +2330,30 @@ An FAQ entry added by hand without a question is left out of the panel's list as
 Checked by `tests/review_fixes_check.py` (501 checks), `tests/visits_ai_check.py` (128), `tests/places_r6_check.py`
 (83), `tests/intake_r6_check.py` (183) and the checks added to the other test files. Nothing is sent: the sends, 360dialog, Odoo and Meta are faked. The AI's part was checked with the real
 model (gpt-6-luna) on invented chats, twice: the visits as above; the places and intake answers on 52 chats.
+
+## A thanks for the price isn't a yes (2026-12-24)
+
+The client: to staff's price, "Vale perfecto gracias" got "Muy bien. ¿Para cuándo lo necesitaría?"; it should get "Muy bien,
+muchas gracias. Para cualquier duda nos indica." The AI took "perfecto" for a yes. Now a thanks for the price, and nothing more,
+gets that closing: "Vale perfecto gracias", "Gracias", "Ok, muchas gracias. Felices fiestas", "Genial, gracias por la
+información". On both numbers, and also with no request in the bot (a price staff wrote in the chat). The wording is in the
+panel: Frases → "Cuando la solicitud ya la tienen ustedes" → "Da las gracias por el precio".
+
+- The plain wordings are read by the rules, before the AI is asked: an acknowledgement with a "gracias"
+  (`budget.thanks_for_price`). For the rest, the AI's reading of an answer to a price has a decision of its own, `agradece`;
+  in a chat with no request, a courtesy that thanks after staff's price gets the closing too.
+- Said once for each price (a new price, a new closing), also while staff are writing: their price always starts the pause, and
+  the date step is said through it too. Not over anything else in the burst that is for staff ("¿Cómo se paga?"), and not once
+  staff have answered it.
+- Not a thanks: a bare "Vale" or "Ok" (a yes: the date step, as before); "Vale, gracias" to a price that asked ("¿Le parece
+  bien?"); a thanks after staff asked something or put a day forward ("Podemos ir el jueves a las 10"): theirs, as before; "Lo
+  pienso, gracias" (postponed); a thanks with a question ("Vale, gracias. ¿Hacen factura?"): the answer.
+- Staff get no notice and the request doesn't change. The 3-day follow-up still goes; for a customer who wants it after the
+  holidays, staff cancel it in the panel (Envíos y citas → Cancelar), or switch it off for everyone (Recordatorios).
+
+Checked by `tests/price_thanks_check.py` (45 checks). Nothing is sent: the sends, 360dialog and Odoo are faked. The AI's part
+was checked with the real model (gpt-6-luna) on invented messages, twice: 36 answers to a price, every decision (before, "Vale
+perfecto, gracias y feliz Navidad" was a yes), and 11 chats end to end on both numbers.
 
 ## Known limits of this version
 

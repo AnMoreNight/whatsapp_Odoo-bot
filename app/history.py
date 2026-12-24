@@ -467,6 +467,8 @@ async def understand(chat: Chat, message: dict, request: Optional[dict] = None) 
             locally = _understand_locally(chat, text, media).wants if is_acknowledgement(text) else None
             if wants == COURTESY and locally == DATE:
                 wants = DATE  # "Vale, perfecto" to the price: a yes
+            elif wants == DATE and budget.thanks_for_price(text, any(budget.asks_something(t.text) for t in chat.last_ours())):
+                wants = COURTESY  # "Vale, perfecto, gracias" to the price: thanks, not a yes - nothing asked (budget.thanks_for_price)
             elif wants == PERSON and locally == COURTESY and not decision and "gracias" in plain(text):
                 # a thanks for what we told them is for nobody to answer: the AI took it as staff's one time in four after
                 # "...en un momento le indicamos." - and "Gracias" got "De acuerdo, lo tendremos en cuenta."
