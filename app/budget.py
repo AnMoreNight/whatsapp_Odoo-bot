@@ -43,10 +43,6 @@ ACCEPTED, POSTPONED, REJECTED = "accepted", "postponed", "rejected"
 _DECISIONS = {"acepta": ACCEPTED, "lo_pensara": POSTPONED, "rechaza": REJECTED}
 
 # what the bot says (without "equipo": what we'll do, not who does it)
-REPLIES = {
-    POSTPONED: "De acuerdo, quedamos a la espera.",
-    REJECTED: "Entendido, muchas gracias por consultarnos.",
-}
 WHEN_QUESTION = phrase("when_question", "¿Para cuándo lo necesitaría?", "Cuando acepta el precio", "Para cuándo lo necesita",
                        "Cuando dice que sí al precio")  # the client's words, asked once they want it done
 ASK_WHEN = lines("Muy bien.", WHEN_QUESTION)  # a yes, no when said yet - the question on its own line
@@ -55,6 +51,16 @@ ASK_WHEN = lines("Muy bien.", WHEN_QUESTION)  # a yes, no when said yet - the qu
 CHECKING_AVAILABILITY = phrase("checking_availability", "Vamos a revisar disponibilidad y en un momento le indicamos.",
                                "Cuando acepta el precio", "Pide fecha", "Cuando pide fecha o cita: la fecha la dan ustedes")
 WHEN_NOTED = "Muy bien, lo tendremos en cuenta."  # their when, once we've said we're checking
+# to a "lo pienso" and to a no: to the price, to its follow-up (app/followups.py), to the next day's reminder, half-way through the
+# request (app/main.py _give_up). The no in the client's words (2026-12-26), on "Entendido, muchas gracias por consultarnos." to
+# "de momento no me interesa" after the follow-up: "Buenos días / Entendido. Muchas gracias por su respuesta". In the panel with the
+# goodbyes (app/aftercare.py _GOODBYE): it's the last thing said to them
+REPLIES = {
+    POSTPONED: "De acuerdo, quedamos a la espera.",
+    REJECTED: phrase("said_no", "Entendido. Muchas gracias por su respuesta.", "Despedida", "Dice que no",
+                     "Al precio o a su seguimiento (\"De momento no me interesa\"), o deja la solicitud a medias",
+                     before=("Entendido, muchas gracias por consultarnos.",)),
+}
 BOT, STAFF = "bot", "staff"  # who asked "¿Para cuándo...?" (request["when_asked"]["by"])
 
 

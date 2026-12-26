@@ -3711,8 +3711,8 @@ async def _handle_intake_reply(channel: Channel, conversation: Conversation, tex
 
 def _give_up(channel: Channel, conversation: Conversation, text: str) -> None:
     """They don't want the quote any more, half-way through asking for it ("Ok, déjelo", "Ya he encontrado a
-    otro", "No, gracias"), or it wasn't for us ("Me he equivocado de número"): "Entendido, muchas gracias por
-    consultarnos.", nothing else is asked, nor reminded of the next day, and staff are told - they may still win
+    otro", "No, gracias"), or it wasn't for us ("Me he equivocado de número"): "Entendido. Muchas gracias por su
+    respuesta.", nothing else is asked, nor reminded of the next day, and staff are told - they may still win
     them back. What they were adding to a request staff have is dropped; that one is staff's."""
     logger.info("[%s] %s gives up half-way through: %s", channel.id, conversation.phone, text)
     if conversation.adding_to:

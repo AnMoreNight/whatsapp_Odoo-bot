@@ -271,12 +271,13 @@ _NOW: Dict[str, str] = {}  # an earlier wording of a phrase -> its wording now, 
 _CURRENT: Dict[str, str] = {}  # each phrase's wording now, as sent (none with a blank to fill in) - read as itself (as_now)
 
 
-def phrase(key: str, default: str, group: str, label: str, note: str = "") -> str:
+def phrase(key: str, default: str, group: str, label: str, note: str = "", before: tuple = ()) -> str:
     """One of the bot's own phrases (the greeting's questions, the closings...): what the client set in the panel, if anything,
     else `default`. Read as the bot starts (RESTART): the modules keep it as a constant - laid out as the bot sends it, so a
     phrase reworded into a question and a sentence ("¿En qué ciudad se encuentra? Si lo prefiere, su código postal.") is found
-    in what the bot said ("CITY_QUESTION in conversation.last_asked") as it went out: on two lines."""
-    PHRASES[key] = {"default": default, "group": group, "label": label, "note": note, "order": len(PHRASES)}
+    in what the bot said ("CITY_QUESTION in conversation.last_asked") as it went out: on two lines. `before`: what an earlier
+    version of the bot said instead of `default` - a message it sent then still reads as this phrase."""
+    PHRASES[key] = {"default": default, "group": group, "label": label, "note": note, "order": len(PHRASES), "before": before}
     said = (_AT_START.get("phrases") or {}).get(key)
     now = lines(said.strip() if isinstance(said, str) and said.strip() else default)
     if "{" not in now:  # one with a blank to fill in ({items}) is never sent as written
@@ -286,10 +287,11 @@ def phrase(key: str, default: str, group: str, label: str, note: str = "") -> st
 
 
 def phrase_versions(key: str) -> tuple:
-    """Every wording a phrase has had - what the bot ships with, what the panel set, before and now: a message the bot sent before
-    a change still reads as that phrase."""
+    """Every wording a phrase has had - what the bot ships with, now and in earlier versions, what the panel set, before and now: a
+    message the bot sent before a change still reads as that phrase."""
     info = PHRASES.get(key) or {}
-    versions = [info.get("default"), (_AT_START.get("phrases") or {}).get(key), *((_AT_START.get("phrases_before") or {}).get(key) or [])]
+    versions = [info.get("default"), *(info.get("before") or ()), (_AT_START.get("phrases") or {}).get(key),
+                *((_AT_START.get("phrases_before") or {}).get(key) or [])]
     return tuple(dict.fromkeys(v for v in versions if isinstance(v, str) and v.strip()))
 
 

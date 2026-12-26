@@ -864,7 +864,7 @@ new request instead.
 | "Sí, adelante", "Ok", "Vale", "Sí" (a bare yes to the price - "¿Qué tal 110?" / "ok"), "Vale, gracias" to a price that asked ("¿Le parece bien?") | accepted - the date step | "Muy bien. ¿Para cuándo lo necesitaría?" - even while staff are writing (see below) |
 | "Genial, el sábado me viene bien", or a yes after an "Es urgente" earlier | accepted, with the when - the date step | "Muy bien. Vamos a revisar disponibilidad y en un momento le indicamos." |
 | "Lo pienso y le digo algo", "Lo consulto con mi pareja" | postponed (with the reason) | "De acuerdo, quedamos a la espera." (not while staff are writing) |
-| "No, gracias, es demasiado caro", "Ya lo he encontrado más barato" | rejected (with the reason) | "Entendido, muchas gracias por consultarnos." (not while staff are writing: what to say to a no is theirs) |
+| "No, gracias, es demasiado caro", "Ya lo he encontrado más barato" | rejected (with the reason) | "Entendido. Muchas gracias por su respuesta." (not while staff are writing: what to say to a no is theirs) |
 | "Vale perfecto gracias", "Gracias", "Ok, muchas gracias. Felices fiestas" (a thanks, and nothing more) | nothing - not a decision | "Muy bien, muchas gracias. Para cualquier duda nos indica." - once for each price, while staff are writing too (see "A thanks for the price isn't a yes") |
 | "¿Incluye IVA?", "Depende de cuándo puedan venir" | nothing - not a decision | the usual reply (above) |
 | "Uf, es un poco caro", "¿Me lo dejan en 80?" | nothing - a comment on the price (`sobre_precio`) | "De acuerdo, lo tendremos en cuenta." / "Lo consultaremos y en breve le responderemos." - staff's to answer, maybe with an offer |
@@ -1588,7 +1588,7 @@ rules without it. What they want decides the reply (`main._back_to_chat`):
 | done what they talked about: "¿Mañana podrías limpiar el sofá?" | "Vamos a revisar disponibilidad y en un momento le indicamos." Staff get the date notice with the item, where, the price and the day it was given, and the photos that are in the chat |
 | something only the person dealing with them can answer: the quote they were given, their appointment, a complaint | "En breve un comercial se pondrá en contacto con usted." Staff are told. If nobody had answered them before: "Disculpe la espera. En breve un comercial…" |
 | to say yes to the day staff proposed, or give the address staff asked for | "Muy bien. En breve se lo confirmaremos." Staff are told |
-| to call off or put off what they had agreed | "Entendido, muchas gracias por consultarnos." / "De acuerdo, quedamos a la espera." Staff are told |
+| to call off or put off what they had agreed | "Entendido. Muchas gracias por su respuesta." / "De acuerdo, quedamos a la espera." Staff are told |
 | to go on with a quote left half-way | The questions go on from what they told and sent then: only what's missing is asked. The photos from then are read like new ones, and go to staff with the card |
 | something else cleaned | A request like any other, without asking where they are |
 | to ask something anyone could ask ("¿Hacen factura?") | The FAQ's answer |
@@ -1625,7 +1625,7 @@ no es necesario pedir más fotos"*, *"con eso ya se puede decir precio"*.
 | In the middle of the questions, a message with a question mark was only read as a question: "Mide 2x3, ¿hacéis factura?" lost the size, and it was asked again | What a message tells is kept, whatever it asks |
 | "No sé de qué material es" was taken as not knowing the size either, so a photo of the whole rug was wanted | "No sé" counts for what it names |
 | Some FAQ answers ask for a photo or the measurements themselves ("Nos pasas las medidas (ancho por largo) y te damos presupuesto…") | During a request, the sentence is left out if they've given it (`faq.without_asking`) |
-| "Déjelo" got the next question | It ends there: "Entendido, muchas gracias por consultarnos.", and staff are told, who can still write to them |
+| "Déjelo" got the next question | It ends there: "Entendido. Muchas gracias por su respuesta.", and staff are told, who can still write to them |
 
 Staff's own chats say the same: in the older number's history they asked for a second photo of none of 214 rugs,
 33 mattresses, 19 armchairs and 14 chairs, and of 21 of 931 sofas. Until 2026-12-12 a cut-off photo still got another
@@ -1795,7 +1795,7 @@ messages):
 | "¿Qué información?", "¿De qué presupuesto?", "Sí", "Dígame" | Asks for everything that's missing - the photo as the first time, not "Quedamos a la espera de la foto…" again |
 | "¿Quién es?" | "Somos SR Cleaner.", and the same |
 | "Luego te la mando", "Ahora no puedo", "Lo estoy pensando" | "De acuerdo.", and asks for nothing |
-| "No, gracias", "De momento no", "No me escriban más", "Se ha equivocado de número" | "Entendido, muchas gracias por consultarnos.", and staff are told if there was a request |
+| "No, gracias", "De momento no", "No me escriban más", "Se ha equivocado de número" | "Entendido. Muchas gracias por su respuesta.", and staff are told if there was a request |
 
 "Lo necesito para mañana", said the day before, isn't passed on as the date any more: it's asked again once they have the price.
 
@@ -1814,7 +1814,7 @@ charged as any other reply of the bot ([360dialog's prices](https://docs.360dial
   sus servicios" got "¿Para cuándo lo necesitaría?" and "Hola, ¿cómo funciona?" got "Lo consultaremos…". They all get "¿Qué
   desea lavar? / ¿En qué ciudad se encuentra?" now.
 - "No, gracias", "Me he equivocado de número" and "Era solo curiosidad" to our questions got "Quedamos a la espera de la
-  foto…". They now get "Entendido, muchas gracias por consultarnos." (`intake.turns_down`). "No, gracias" to "¿Tiene algún tipo
+  foto…". They now get "Entendido. Muchas gracias por su respuesta." (`intake.turns_down`). "No, gracias" to "¿Tiene algún tipo
   de mancha…?" is still the answer to that.
 - "¿Hacen presupuestos enviando fotos por WhatsApp?" gets "¿sobre qué es su pregunta: sofás y sillas, colchones…?", and "Para
   un sofá" then got "Disculpe, no le he entendido bien." when the FAQ had nothing on it. It now starts the request, with the
@@ -2361,6 +2361,18 @@ panel: Frases → "Cuando la solicitud ya la tienen ustedes" → "Da las gracias
 Checked by `tests/price_thanks_check.py` (45 checks). Nothing is sent: the sends, 360dialog and Odoo are faked. The AI's part
 was checked with the real model (gpt-6-luna) on invented messages, twice: 36 answers to a price, every decision (before, "Vale
 perfecto, gracias y feliz Navidad" was a yes), and 11 chats end to end on both numbers.
+
+## The reply to a no (2026-12-26)
+
+The client: a customer answered the 3-day follow-up with "de momento no me interesa, el precio es elevado, gracias" and got
+"Entendido, muchas gracias por consultarnos."; it should be "Entendido. Muchas gracias por su respuesta." That is now the
+reply to every no: to the price and its follow-up, to the next day's reminder, half-way through a request ("Ok, déjelo", "No me
+escriban más"), or calling off what was agreed. With their greeting as before ("Buenos días," on its own line).
+
+The wording is in the panel: Frases → "Despedida" → "Dice que no". A chat that got the old wording still reads it as this
+reply, so a second no isn't answered twice (`panel_store.phrase(..., before=...)`).
+
+Checked by `tests/said_no_check.py`. Nothing is sent: the sends, 360dialog and Odoo are faked.
 
 ## Known limits of this version
 
